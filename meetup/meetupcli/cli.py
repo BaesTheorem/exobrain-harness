@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import json
+import os
 import sys
 import textwrap
 from datetime import datetime
@@ -234,8 +235,13 @@ def print_group(g: Json) -> None:
 # -- plumbing --------------------------------------------------------------------------------
 
 
+# Set by the top-level --anon flag or MEETUP_ANON=1. The login cookie then goes only on calls
+# that need it, so a public read shows what a logged-out visitor sees.
+ANON = False
+
+
 def make_client() -> MeetupClient:
-    return MeetupClient(cookie=store.load_cookie())
+    return MeetupClient(cookie=store.load_cookie(), anon=ANON or os.environ.get("MEETUP_ANON") == "1")
 
 
 def tz() -> ZoneInfo:
@@ -597,6 +603,21 @@ def cmd_publish(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_edit_event(args: argparse.Namespace) -> int:
+    event_id = parse_event_ref(args.ref)
+    description = Path(args.desc_file).read_text() if args.desc_file else args.desc
+    result = make_client().edit_event(
+        event_id, title=args.title, description=description, start=args.start,
+        duration=args.duration, venue_id=args.venue, how_to_find_us=args.how_to_find_us,
+    )
+    if args.json:
+        emit_json(result)
+        return 0
+    ev = result.get("event") or {}
+    print(f"edited ({str(ev.get('status') or '?').lower()}): {ev.get('title')} · {ev.get('dateTime')} · {ev.get('eventUrl')}")
+    return 0
+
+
 def cmd_delete_event(args: argparse.Namespace) -> int:
     event_id = parse_event_ref(args.ref)
     confirm(f"Delete event {event_id}?", args.yes)
@@ -677,6 +698,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="meetup",
         description="Unofficial meetup.com CLI. Searching and reading need no login; personal commands use your browser cookie.",
     )
+    p.add_argument("--anon", action="store_true",
+                   help="keep the login cookie off calls that work without it (goes before the command)")
     sub = p.add_subparsers(dest="command", required=True, metavar="command")
 
     s = sub.add_parser("search", parents=[common, location, when], help="search upcoming events by keyword")
@@ -789,6 +812,18 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
     s.set_defaults(func=cmd_publish)
 
+    s = sub.add_parser("edit-event", parents=[common],
+                       help="change fields of an event (a new time or venue notifies the RSVPs of a published one)")
+    s.add_argument("ref", help="event id or URL")
+    s.add_argument("--title")
+    s.add_argument("--start", metavar="WHEN", help="local start, 'YYYY-MM-DDTHH:MM'")
+    s.add_argument("--desc", help="description text")
+    s.add_argument("--desc-file", dest="desc_file", help="read the description from a file")
+    s.add_argument("--duration", help="ISO-8601 duration, e.g. PT2H")
+    s.add_argument("--venue", help="Meetup venue id (see `venues`)")
+    s.add_argument("--how-to-find-us", dest="how_to_find_us")
+    s.set_defaults(func=cmd_edit_event)
+
     s = sub.add_parser("delete-event", parents=[common], help="delete an event (asks first)")
     s.add_argument("ref", help="event id or URL")
     s.add_argument("--series", action="store_true", help="delete the whole recurring series")
@@ -811,7 +846,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    global ANON  # noqa: PLW0603  (one process, one command: the flag is read by make_client)
     args = build_parser().parse_args(argv)
+    ANON = bool(args.anon)
     try:
         return int(args.func(args) or 0)
     except MeetupError as e:

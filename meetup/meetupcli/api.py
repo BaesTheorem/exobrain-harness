@@ -32,6 +32,16 @@ INVARIANTS:
   one when it disagrees with the real address.
 - ``announceEvent`` emails the group and is deliberately not implemented; see the note above
   the organizer mutations.
+- Every request carries an ``apollographql-client-name`` header. Without it the edge answers
+  403 with an empty body. A dead cookie gives ``self: null`` with HTTP 200, so an empty 403 on
+  every call is a sign that this edge rule changed again.
+- ``anon=True`` keeps the login cookie off every call that is not marked ``authed``. Public
+  reads then show what a logged-out visitor sees, which is the independent read side for
+  checking an organizer write.
+- ``editEvent`` with a new time or venue on a published event notifies the members who
+  RSVP'd (Meetup's help page "What notifications Meetup can send"). The caller decides, as
+  with ``publish``. Without ``publishStatus`` in the input a draft stays a draft (checked
+  live), although the schema text says that the field defaults to PUBLISHED.
 """
 
 from __future__ import annotations
@@ -48,6 +58,10 @@ GQL_URL = "https://www.meetup.com/gql2"
 SITE = "https://www.meetup.com"
 # gql2 accepts any User-Agent (checked: python-urllib's default gets a 200), so say who we are.
 UA = "meetup-cli/1.0 (+https://github.com/BaesTheorem/exobrain-harness)"
+# The edge refuses a POST to gql2 that has no ``apollographql-client-name`` header: HTTP 403
+# with an empty body, whatever the User-Agent, cookie or query (found 2026-11-29). The web
+# app sends "nextjs-web". This client's own name passes too, so that is what it sends.
+CLIENT_NAME = "meetup-cli"
 PAGE_SIZE = 50
 MAX_RESULTS = 500  # what ``limit=0`` (everything) actually means, so a bad query cannot run away
 
@@ -282,6 +296,12 @@ mutation PublishEventDraft($input: PublishEventDraftInput!) {
 }
 """
 
+M_EDIT_EVENT = EVENT_WRITE_RESULT + """
+mutation EditEvent($input: EditEventInput!) {
+  editEvent(input: $input) { errors { code field message } event { ...EventWriteResult } }
+}
+"""
+
 M_DELETE_EVENT = """
 mutation DeleteEvent($input: DeleteEventInput!) {
   deleteEvent(input: $input) { errors { code field message } success }
@@ -321,8 +341,10 @@ class MeetupClient:
         timeout: float = 30.0,
         transport: Transport | None = None,
         page_size: int = PAGE_SIZE,
+        anon: bool = False,
     ):
         self.cookie = cookie
+        self.anon = anon
         self.timeout = timeout
         self.page_size = page_size
         self._transport: Transport = transport or self._urllib_transport
@@ -354,8 +376,9 @@ class MeetupClient:
             "User-Agent": UA,
             "Origin": SITE,
             "Referer": SITE + "/",
+            "apollographql-client-name": CLIENT_NAME,
         }
-        if self.cookie:
+        if self.cookie and (authed or not self.anon):
             headers["Cookie"] = self.cookie
         body = json.dumps({"query": query, "variables": variables or {}}).encode()
         status, raw = self._transport("POST", GQL_URL, body, headers)
@@ -617,6 +640,25 @@ class MeetupClient:
     def publish_draft(self, event_id: str) -> Json:
         """Flip a DRAFT to PUBLISHED. This makes it member-visible; gate it on the user."""
         return self._mutate(M_PUBLISH_DRAFT, "publishEventDraft", {"input": {"eventId": event_id}})
+
+    def edit_event(self, event_id: str, *, title: str | None = None, description: str | None = None,
+                   start: str | None = None, duration: str | None = None,
+                   venue_id: str | None = None, how_to_find_us: str | None = None) -> Json:
+        """Change the named fields of one event and leave every other field alone.
+
+        Only the fields passed go on the wire, so a hand edit to a field this call does not
+        name survives."""
+        changes = _clean({
+            "title": title,
+            "description": description,
+            "startDateTime": start,
+            "duration": duration,
+            "venueId": venue_id,
+            "howToFindUs": how_to_find_us,
+        })
+        if not changes:
+            raise MeetupError("edit_event needs at least one field to change")
+        return self._mutate(M_EDIT_EVENT, "editEvent", {"input": {"eventId": event_id, **changes}})
 
     def delete_event(self, event_id: str, *, series: bool = False) -> Json:
         payload = _clean({"eventId": event_id, "updateSeries": series or None})

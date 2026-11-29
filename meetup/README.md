@@ -145,7 +145,9 @@ meetup create-venue --name "Pawn and Pint" --address "613 Walnut St" --city "Kan
 meetup create-event kc_rat_ea --title "Coworking" --start 2026-09-14T11:00 \
     --duration PT4H --venue 25566301 --desc-file coworking.txt
 meetup publish 316471432                            # asks first; makes it member-visible
+meetup edit-event 316471432 --start 2026-09-14T12:00 --duration PT3H   # only the named fields change
 meetup delete-event 316471432                       # asks first
+meetup --anon group-events kc_rat_ea --json         # what a logged-out visitor sees
 ```
 
 - **Drafts are unannounced, not secret.** A draft never reaches the group page, the group's
@@ -160,6 +162,17 @@ meetup delete-event 316471432                       # asks first
   Overland Park ahead of the KC one). Records are member-entered and go stale, too: Meetup's
   `Pawn and Pint` still carries a Southwest Blvd address the venue moved away from. When the
   stored address disagrees with the real one, `create-venue` a correct record instead.
+- **`edit-event` sends only the fields you name** (`--title`, `--start`, `--duration`,
+  `--venue`, `--desc`, `--how-to-find-us`), so a hand edit to any other field survives. On a
+  published event, a new time or venue notifies the members who RSVP'd Yes or Maybe, the
+  waitlist, hosts and commenters: push at once, email and inbox within 15 minutes
+  ([Meetup help](https://help.meetup.com/hc/en-us/articles/40708711774221-What-notifications-Meetup-can-send)).
+  Checked on a draft on 2026-11-29: the organizer drafts list showed the new title, start and
+  duration, the logged-out read showed the new title and start, and the draft stayed a draft.
+- **`--anon` goes before the command** and keeps the login cookie off every call that works
+  without it (`MEETUP_ANON=1` does the same). Use it to check an organizer write through the
+  public side. This group is private, so a logged-out read returns id, title, time and status,
+  with `venue` null.
 - **`announceEvent` is not implemented on purpose.** It emails the whole group, and a blast
   needs an explicit go-ahead for that specific send, which a CLI flag cannot stand in for.
   Publishing is as far as this client goes.
@@ -169,6 +182,7 @@ meetup delete-event 316471432                       # asks first
 | | |
 | --- | --- |
 | Endpoint | `POST https://www.meetup.com/gql2`, JSON `{query, variables}`, HTTP 200 even on GraphQL errors |
+| Required header | `apollographql-client-name`. Without it the edge answers **HTTP 403 with an empty body** to every POST, whatever the User-Agent, cookie, query or client. Two values were tried and both passed: the web app's `nextjs-web` and this client's `meetup-cli`, which is the one it sends. See "The empty 403" below |
 | Auth | Cookie header; no CSRF token was needed for anonymous reads |
 | Introspection | On. `meetup raw '{ __schema { queryType { fields { name } } } }'` lists 90+ root fields; `eventSearch`, `recommendedEvents`, `groupByUrlname`, `groupSearch`, `event`, `events(where: {ids})`, `similarEvents`, `locationSearch`, `self` are the ones used here |
 | `eventSearch` | Needs a non-empty `query`; an empty one returns nothing. `filter: {query, lat, lon, radius, startDateRange, endDateRange, eventType}`, `sort: {sortField: RELEVANCE\|DATETIME}` |
@@ -186,7 +200,26 @@ meetup delete-event 316471432                       # asks first
 | Hosted invoices | `invoice.taxamo.com` pages, public capability URLs, no cookie. Plain HTML with the invoice number, billing cycle, order date, product and totals. Money is written `US$\u00a098.94` on pre-2023 invoices and `98.94 USD` after; both shapes are parsed |
 | `self.memberships` | Includes dead and blocked groups (`metadata.status` DEAD, GROUP_BLOCKED, ...); filter `{status: [ACTIVE, LEADER]}` for the live ones. `metadata.role` reads ORGANIZER on a group you run |
 | Chrome cookies | yt-dlp `--cookies-from-browser chrome` decrypted the store with no Keychain prompt on this machine (the grant already existed from another tool); the export is the same trick the Instagram toolkit uses |
-| Mutations | `rsvp(input: {eventId, response: YES\|NO, guestsCount})`, `saveEvent`, `unsaveEvent`, `joinGroup`; organizer-side `createEvent`, `editEvent`, `announceEvent`, `deleteEvent` exist and are not built |
+| Mutations | `rsvp(input: {eventId, response: YES\|NO, guestsCount})`, `saveEvent`, `unsaveEvent`; organizer-side `createEvent`, `editEvent(input: {eventId, title, description, startDateTime, duration, venueId, howToFindUs, publishStatus, ...})`, `publishEventDraft`, `deleteEvent`, `createVenue` are built. `joinGroup`, `createGroupEventPhoto` (cover photos, with `featuredPhotoId` on create and edit) and `closeEventRsvps` exist and are not built. `announceEvent` is left out on purpose |
+
+### The empty 403 (2026-11-29)
+
+Every command failed with `HTTP 403: non-JSON response:` and an empty body. The cause was a
+new rule at Meetup's edge. Four curl requests with no login cookie narrowed it:
+
+| Request | Result |
+| --- | --- |
+| `POST /gql2`, this client's headers, no cookie | 403, 0 bytes |
+| The same with a normal Chrome User-Agent | 403, 0 bytes |
+| `GET` of the public group page with plain curl | 200, full page |
+| `POST /gql2` with `apollographql-client-name` added, this client's User-Agent | 200 |
+
+Two logged-out page views in headless Chrome gave the positive control. The site's own
+calls passed, a hand-written query sent from that page with the header passed, and one of the
+site's own operations sent from that page without the header got the 403. The same IP
+address, TLS client, User-Agent and query that failed got 200 once the header was there. If
+the empty 403 comes back, compare a browser's request headers with this client's before
+anything else, and keep the login cookie off the test requests.
 
 ## Tests
 

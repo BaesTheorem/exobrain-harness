@@ -197,6 +197,57 @@ def test_mutations_surface_payload_errors():
 # -- normalization ---------------------------------------------------------------------------
 
 
+def test_every_request_names_the_client_or_the_edge_answers_403():
+    client, t = make((200, {"data": {"locationSearch": []}}))
+    client.location_search("Kansas City")
+    assert t.calls[0][3]["apollographql-client-name"] == "meetup-cli"
+
+
+def test_anon_keeps_the_cookie_off_public_reads_only():
+    t = FakeTransport((200, {"data": {"locationSearch": []}}), (200, {"data": {"self": {"id": "1"}}}))
+    client = MeetupClient(cookie="c=1", transport=t, anon=True)
+    client.location_search("Kansas City")
+    assert "Cookie" not in t.calls[0][3]
+    client.self_member()
+    assert t.calls[1][3]["Cookie"] == "c=1"
+
+    client, t = make((200, {"data": {"locationSearch": []}}), cookie="c=1")
+    client.location_search("Kansas City")
+    assert t.calls[0][3]["Cookie"] == "c=1"
+
+
+def test_edit_event_sends_only_the_named_fields():
+    ok = (200, {"data": {"editEvent": {"errors": [], "event": {"id": "9", "title": "New"}}}})
+    client, t = make(ok, cookie="c=1")
+    assert client.edit_event("9", title="New", start="2026-12-06T11:00")["event"]["title"] == "New"
+    sent = t.calls[0][2]["variables"]["input"]
+    assert sent == {"eventId": "9", "title": "New", "startDateTime": "2026-12-06T11:00"}
+
+    client, t = make(cookie="c=1")
+    with pytest.raises(MeetupError):
+        client.edit_event("9")
+    assert t.calls == []
+
+    client, _ = make(ok)
+    with pytest.raises(MeetupError) as err:
+        client.edit_event("9", title="New")
+    assert err.value.auth
+
+
+def test_cli_anon_flag_reaches_the_client(monkeypatch):
+    monkeypatch.setattr(store, "load_cookie", lambda: "c=1")
+    monkeypatch.delenv("MEETUP_ANON", raising=False)
+    cli.ANON = False
+    assert cli.make_client().anon is False
+    monkeypatch.setenv("MEETUP_ANON", "1")
+    assert cli.make_client().anon is True
+    monkeypatch.delenv("MEETUP_ANON")
+    monkeypatch.setattr(cli, "cmd_home", lambda args: 0)
+    parser = cli.build_parser()
+    assert parser.parse_args(["--anon", "home"]).anon is True
+    assert parser.parse_args(["home"]).anon is False
+
+
 def test_normalize_event_flattens_venue_fee_and_extras():
     online = normalize_event(node(1, isOnline=True, venue={"name": "Online event", "venueType": "online", "lat": -8.5, "lon": 179.2}))
     assert online["online"] and online["venue"] is None and online["free"] and online["going"] == 1
