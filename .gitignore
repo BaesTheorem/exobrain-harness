@@ -380,3 +380,10 @@ claytablet/out/
 
 # Lottery scanner: local ledger of readings (see lottery/README.md)
 lottery/data/
+
+# eventsync: forum login tokens, the Facebook browser profile, the ledger and the traces
+# (see eventsync/secrets/README.md and eventsync/data/README.md)
+eventsync/secrets/*
+!eventsync/secrets/README.md
+eventsync/data/*
+!eventsync/data/README.md

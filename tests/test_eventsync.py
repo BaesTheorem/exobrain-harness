@@ -1,0 +1,843 @@
+"""Tests for eventsync: the engine's rules, the text rendering, and each adapter's wire shapes.
+
+Every platform is a fake here. Nothing touches the network or a browser.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "eventsync"))
+
+from evsync import canon, facebook, forummagnum, luma, meetup  # noqa: E402
+from evsync.canon import Event, epoch  # noqa: E402
+from evsync.ledger import Ledger  # noqa: E402
+from evsync.reconcile import BY_HAND, DONE, Adapter, ByHand, LaneError, Remote, Run  # noqa: E402
+
+NOW = epoch("2026-11-29T20:00:00Z")
+DAY = 86400
+CROWS, PIZZA = "ChIJcrows", "ChIJpizza"
+VENUES = {
+    CROWS: {"name": "Crows Coffee", "address": "304 E 51st St, Kansas City, MO 64112, USA", "lat": 39.03, "lng": -94.58,
+            "meetup_venue_id": "25566301"},
+    PIZZA: {"name": "Minsky's Pizza", "address": "427 Main St, Kansas City, MO 64105, USA", "lat": 39.1, "lng": -94.58,
+            "meetup_venue_id": "2954661"},
+}
+CFG = {"skip_slugs": {"homeslug": "private address"}, "max_cancels_per_run": 2}
+DOC = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Bring a laptop."}]}]}
+
+
+def event(n: int = 1, *, title: str = "Coworking", days: float = 8, hours: int = 4, place: str | None = CROWS,
+          **over) -> Event:
+    start = NOW + int(days * DAY)
+    base = dict(api_id=f"evt-{n}", slug=f"slug{n}", title=title, start=start, end=start + hours * 3600,
+                timezone="America/Chicago", online=False, public=True, place_id=place, venue_label="Crows Coffee",
+                address="304 E 51st St", venue_note="Table sign", address_shown=True, cover_url=None, guests=0)
+    base.update(over)
+    return Event(**base)
+
+
+class Source:
+    """Stands in for luma.Luma."""
+
+    def __init__(self, events, states=None, error=None):
+        self.events, self.states, self.error = list(events), states or {}, error
+        self.asked: list[str] = []
+
+    def future(self):
+        if self.error:
+            raise self.error
+        return sorted(self.events, key=lambda e: e.start)
+
+    def state(self, api_id):
+        self.asked.append(api_id)
+        return self.states.get(api_id, luma.UNKNOWN), {}
+
+    def doc(self, ev):
+        return DOC
+
+    def save_cache(self, keep):
+        pass
+
+
+class Fake(Adapter):
+    name = "fake"
+    label = "Fake"
+    loud = ("start", "minutes", "venue")
+    quiet = ("title", "description")
+
+    def __init__(self, cfg=None, remotes=(), **over):
+        super().__init__(cfg or {}, VENUES)
+        self.store = {r.id: r for r in remotes}
+        self.calls: list[tuple] = []
+        self.n = 0
+        self.list_error: LaneError | None = None
+        self.lists = 0
+        self.skew = 0
+        self.budget: dict[str, int] | None = None
+        self.by_hand = False
+        for key, value in over.items():
+            setattr(self, key, value)
+
+    def want(self, ev, doc):
+        return {"title": ev.title, "start": ev.start, "minutes": ev.minutes, "venue": ev.place_id,
+                "description": canon.body(ev, doc, markdown=False)}
+
+    def pace(self, ledger, now):
+        return dict(self.budget) if self.budget is not None else None
+
+    def list_remote(self):
+        self.lists += 1
+        if self.list_error:
+            raise self.list_error
+        return [copy.deepcopy(r) for r in self.store.values()]
+
+    def fetch(self, remote_id):
+        return copy.deepcopy(self.store.get(remote_id))
+
+    def create(self, ev, want):
+        self.n += 1
+        fields = dict(want)
+        fields["start"] += self.skew
+        made = Remote(id=f"r{self.n}", status="draft", fields=fields, url=f"https://fake.test/{self.n}", slug=ev.slug)
+        self.store[made.id] = made
+        self.calls.append(("create", ev.api_id))
+        return copy.deepcopy(made)
+
+    def update(self, remote, changes, want, ev):
+        if self.by_hand:
+            raise ByHand("change it on the page")
+        self.store[remote.id].fields.update(changes)
+        self.calls.append(("update", remote.id, dict(changes)))
+
+    def publish(self, remote):
+        self.store[remote.id].status = "published"
+        self.calls.append(("publish", remote.id))
+
+    def cancel(self, remote, title):
+        del self.store[remote.id]
+        self.calls.append(("cancel", remote.id))
+        return "deleted"
+
+    def public_view(self, remote_id):
+        found = self.store.get(remote_id)
+        return {"start": found.fields["start"]} if found else None
+
+
+def mirror(ev: Event, rid: str = "m1", *, status: str = "published", marked: bool = True, **fields) -> Remote:
+    base = {"title": ev.title, "start": ev.start, "minutes": ev.minutes, "venue": ev.place_id,
+            "description": canon.body(ev, DOC, markdown=False) if marked else "Bring a laptop."}
+    base.update(fields)
+    return Remote(id=rid, status=status, fields=base, url=f"https://fake.test/{rid}", slug=ev.slug if marked else None)
+
+
+def go(events, adapter, ledger, *, apply=True, now=NOW, states=None, cfg=CFG, **kw) -> Run:
+    source = events if isinstance(events, Source) else Source(events, states)
+    return Run(cfg=cfg, venues=VENUES, ledger=ledger, adapters=[adapter], source=source, now=now, apply=apply, **kw).go()
+
+
+def kinds(run: Run) -> list[str]:
+    return [a.kind for a in run.actions]
+
+
+@pytest.fixture
+def ledger(tmp_path):
+    return Ledger.load(tmp_path / "ledger.json")
+
+
+# -- the engine ------------------------------------------------------------------------------
+
+
+def test_new_event_is_drafted_checked_and_published(ledger):
+    fake, ev = Fake(), event()
+    run = go([ev], fake, ledger)
+    assert [c[0] for c in fake.calls] == ["create", "publish"]
+    assert [a.outcome for a in run.actions] == [DONE, DONE]
+    assert ledger.link(ev.api_id, "fake")["state"] == "published"
+    assert go([ev], fake, ledger).actions == []
+    assert [c[0] for c in fake.calls] == ["create", "publish"]
+
+
+def test_plan_calls_no_write_and_saves_nothing(ledger):
+    fake, ev = Fake(), event()
+    run = go([ev], fake, ledger, apply=False)
+    assert kinds(run) == ["create", "publish"]
+    assert fake.calls == [] and not ledger.path.exists()
+    assert ledger.link(ev.api_id, "fake") is None
+
+
+def test_existing_mirror_is_adopted_by_its_luma_link_and_its_time_is_corrected(ledger):
+    ev = event()
+    fake = Fake(remotes=[mirror(ev, start=ev.start - 3600)])
+    run = go([ev], fake, ledger)
+    assert kinds(run) == ["adopt", "update"]
+    assert fake.calls == [("update", "m1", {"start": ev.start})]
+    assert go([ev], fake, ledger).actions == []
+
+
+def test_mirror_without_a_link_is_adopted_by_title_and_start(ledger):
+    ev = event()
+    fake = Fake(remotes=[mirror(ev, marked=False)])
+    assert kinds(go([ev], fake, ledger)) == ["adopt"]
+    assert fake.calls == []
+
+
+def test_a_mirror_that_names_another_luma_event_is_not_adopted(ledger):
+    ev, other = event(1), event(2)
+    fake = Fake(remotes=[mirror(other, "m2", start=ev.start)])
+    go([ev], fake, ledger)
+    assert ("create", ev.api_id) in fake.calls
+
+
+def test_two_matching_mirrors_hold_the_event(ledger):
+    ev = event()
+    fake = Fake(remotes=[mirror(ev, "a", marked=False), mirror(ev, "b", marked=False)])
+    run = go([ev], fake, ledger)
+    assert run.actions == [] and fake.calls == []
+    assert "more than one event" in run.held_lines()[0]
+
+
+def test_adopt_only_links_and_then_a_plan_is_empty(ledger):
+    a, b = event(1), event(2, title="Life Debugging Over Coffee", days=9, hours=2)
+    fake = Fake(remotes=[mirror(a, "ma"), mirror(b, "mb")])
+    assert kinds(go([a, b], fake, ledger, adopt_only=True)) == ["adopt", "adopt"]
+    assert go([a, b], fake, ledger, apply=False).actions == []
+    assert fake.calls == []
+
+
+def test_adopt_only_creates_nothing(ledger):
+    fake = Fake()
+    assert go([event()], fake, ledger, adopt_only=True).actions == []
+    assert fake.calls == []
+
+
+def test_a_creating_row_finds_the_mirror_and_makes_no_second_one(ledger):
+    ev = event()
+    ledger.put(ev, "fake", state="creating")
+    fake = Fake(remotes=[mirror(ev, status="draft")])
+    run = go([ev], fake, ledger)
+    assert kinds(run) == ["adopt", "publish"]
+    assert not any(c[0] == "create" for c in fake.calls)
+
+
+def test_feed_error_stops_the_run_before_any_read(ledger):
+    fake = Fake()
+    run = go(Source([], error=luma.FeedError("HTTP 500")), fake, ledger)
+    assert run.aborted and run.actions == [] and fake.lists == 0
+
+
+def test_empty_feed_with_live_mirrors_stops_the_run(ledger):
+    ev = event()
+    fake = Fake()
+    go([ev], fake, ledger)
+    run = go([], fake, ledger)
+    assert run.aborted and "empty" in run.aborted
+    assert [c[0] for c in fake.calls] == ["create", "publish"]
+
+
+def test_absent_event_is_reported_once_and_not_removed(ledger):
+    ev = event()
+    fake = Fake()
+    go([ev, event(2)], fake, ledger)
+    for state in (luma.UNKNOWN, luma.MISSING, luma.LIVE):
+        ledger.data["reported"].clear()
+        run = go([event(2)], fake, ledger, states={ev.api_id: state})
+        assert "cancel" not in kinds(run)
+        assert any("left alone" in n for n in run.notes)
+        assert not go([event(2)], fake, ledger, states={ev.api_id: state}).notes
+    assert ledger.link(ev.api_id, "fake")["state"] == "published"
+
+
+def test_cancelled_events_lose_their_mirrors_two_for_each_run(ledger):
+    gone = [event(n, days=5 + n) for n in (1, 2, 3)]
+    keep = event(9)
+    fake = Fake()
+    go([*gone, keep], fake, ledger)
+    states = {e.api_id: luma.CANCELLED for e in gone}
+    first = go([keep], fake, ledger, states=states)
+    assert kinds(first) == ["cancel", "cancel"] and first.waiting == {"fake": 1}
+    second = go([keep], fake, ledger, states=states)
+    assert kinds(second) == ["cancel"]
+    assert len(fake.store) == 1
+
+
+def test_event_that_took_place_is_marked_past_and_luma_is_not_asked(ledger):
+    ev, keep = event(1, days=1), event(9)
+    fake = Fake()
+    go([ev, keep], fake, ledger)
+    source = Source([keep])
+    run = go(source, fake, ledger, now=NOW + 2 * DAY)
+    assert run.actions == [] and source.asked == []
+    assert ledger.link(ev.api_id, "fake")["state"] == "past"
+
+
+def test_mirror_removed_by_hand_is_marked_gone_and_never_made_again(ledger):
+    ev = event()
+    fake = Fake()
+    go([ev], fake, ledger)
+    fake.store.clear()
+    run = go([ev], fake, ledger)
+    assert run.actions == [] and "no longer there" in run.notes[0]
+    assert go([ev], fake, ledger).notes == []
+    assert [c[0] for c in fake.calls] == ["create", "publish"]
+
+
+def test_hand_edited_title_stays_when_luma_is_unchanged_and_when_luma_changes(ledger):
+    ev = event()
+    fake = Fake()
+    go([ev], fake, ledger)
+    fake.store["r1"].fields["title"] = "Coworking (bring snacks)"
+    assert go([ev], fake, ledger).actions == []
+    renamed = event(title="Coworking at Crows")
+    run = go([renamed], fake, ledger)
+    assert run.actions == [] and "edited by hand" in run.notes[0]
+    assert fake.store["r1"].fields["title"] == "Coworking (bring snacks)"
+    assert go([renamed], fake, ledger).notes == []
+
+
+def test_a_new_luma_title_goes_to_a_mirror_that_nobody_edited(ledger):
+    fake = Fake()
+    go([event()], fake, ledger)
+    run = go([event(title="Coworking at Crows")], fake, ledger)
+    assert kinds(run) == ["update"]
+    assert fake.calls[-1] == ("update", "r1", {"title": "Coworking at Crows"})
+
+
+def test_luma_wins_on_time_and_venue_even_after_a_hand_edit(ledger):
+    ev = event()
+    fake = Fake()
+    go([ev], fake, ledger)
+    fake.store["r1"].fields.update(start=ev.start + 1800, venue=PIZZA)
+    go([ev], fake, ledger)
+    assert fake.calls[-1] == ("update", "r1", {"start": ev.start, "venue": CROWS})
+
+
+def test_unlisted_venue_holds_and_is_reported_one_time(ledger):
+    ev = event(place="ChIJunknown")
+    fake = Fake()
+    run = go([ev], fake, ledger)
+    assert fake.calls == [] and "not in venues.json" in run.notes[0]
+    again = go([ev], fake, ledger)
+    assert again.notes == [] and again.held_lines()
+
+
+@pytest.mark.parametrize("over", [{"slug": "homeslug"}, {"public": False}])
+def test_skipped_and_private_events_are_left_out_with_no_report(ledger, over):
+    run = go([event(**over)], Fake(), ledger)
+    assert run.actions == [] and run.notes == [] and run.held_lines() == []
+
+
+@pytest.mark.parametrize("over,reason", [({"online": True}, "online"), ({"address_shown": False}, "hides its address")])
+def test_online_and_hidden_address_events_are_held(ledger, over, reason):
+    run = go([event(**over)], Fake(), ledger)
+    assert run.actions == [] and reason in run.held_lines()[0]
+
+
+def test_lead_days_keeps_a_far_event_back(ledger):
+    fake = Fake(cfg={"lead_days": 14})
+    near, far = event(1, days=10), event(2, days=20)
+    go([near, far], fake, ledger)
+    assert [c for c in fake.calls if c[0] == "create"] == [("create", near.api_id)]
+
+
+def test_publish_cap_spreads_new_mirrors_over_runs(ledger):
+    fake = Fake(cfg={"max_publishes_per_run": 1})
+    events = [event(n, days=3 + n) for n in (1, 2, 3)]
+    first = go(events, fake, ledger)
+    assert kinds(first) == ["create", "publish"] and first.waiting == {"fake": 2}
+    assert len(fake.store) == 1
+    go(events, fake, ledger)
+    go(events, fake, ledger)
+    assert sorted(r.status for r in fake.store.values()) == ["published"] * 3
+
+
+def test_new_mirror_that_shows_another_time_is_held_as_a_draft(ledger):
+    ev = event()
+    fake = Fake(skew=3600)
+    run = go([ev], fake, ledger)
+    assert [c[0] for c in fake.calls] == ["create"]
+    assert ledger.link(ev.api_id, "fake")["state"] == "held" and "left as it is" in run.notes[0]
+    again = go([ev], fake, ledger)
+    assert again.actions == [] and "eventsync release" in again.held_lines()[0]
+
+
+def test_lane_error_is_reported_on_the_change_of_state_only(ledger):
+    fake = Fake(list_error=LaneError("HTTP 500"))
+    first = go([event()], fake, ledger)
+    assert "lane down" in first.notes[0]
+    second = go([event()], fake, ledger)
+    assert "lane stopped" in second.notes[0]
+    third = go([event()], fake, ledger)
+    assert third.notes == [] and fake.lists == 2 and "eventsync probe fake" in third.held_lines()[0]
+
+
+def test_block_stops_the_lane_at_once_and_recovery_is_reported(ledger):
+    fake = Fake(list_error=LaneError("HTTP 403", stop=True))
+    assert "lane stopped" in go([event()], fake, ledger).notes[0]
+    assert ledger.lane("fake")["state"] == "stopped"
+
+    other = Fake(list_error=LaneError("timeout"))
+    other.name = "other"
+    go([event()], other, ledger)
+    other.list_error = None
+    assert "other: lane works again" in go([event()], other, ledger).notes
+
+
+def test_write_error_stops_that_target_for_the_run(ledger):
+    class Broken(Fake):
+        def create(self, ev, want):
+            raise LaneError("create refused")
+
+    fake = Broken()
+    run = go([event(1), event(2)], fake, ledger)
+    assert kinds(run) == ["create"] and run.actions[0].outcome == "failed"
+    assert ledger.link("evt-1", "fake")["state"] == "creating"
+
+
+def test_a_paced_lane_corrects_and_cancels_before_it_creates(ledger):
+    old, dead, keep = event(1), event(2), event(9)
+    fake = Fake()
+    go([old, dead, keep], fake, ledger)
+    fake.calls.clear()
+    fake.budget = {"create": 1, "urgent": 2}
+    moved = event(1, days=8.5)
+    go([moved, keep, event(3), event(4)], fake, ledger, states={dead.api_id: luma.CANCELLED})
+    assert [c[0] for c in fake.calls] == ["update", "cancel", "create"]
+
+    fake.calls.clear()
+    fake.budget = {"create": 0, "urgent": 0}
+    run = go([event(1, days=7), keep, event(3), event(4)], fake, ledger)
+    assert fake.calls == [] and run.waiting["fake"] >= 1
+
+
+def test_step_for_a_person_is_reported_once_and_the_lane_keeps_running(ledger):
+    ev = event()
+    fake = Fake()
+    go([ev], fake, ledger)
+    fake.by_hand = True
+    moved = event(days=8.5)
+    run = go([moved], fake, ledger)
+    assert run.actions[0].outcome == BY_HAND and "BY HAND" in run.notes[0]
+    assert go([moved], fake, ledger).notes == []
+    assert ledger.lane("fake")["state"] == "ok"
+
+
+def test_digest_has_what_was_done_and_what_is_new(ledger):
+    fake = Fake(remotes=[mirror(event(2), "m2")])
+    run = go([event(1), event(2), event(3, place="ChIJunknown")], fake, ledger)
+    text = "\n".join(run.digest())
+    assert "fake: create Coworking" in text and "linked 1 existing mirror(s)" in text and "held on fake" in text
+    assert go([event(1), event(2), event(3, place="ChIJunknown")], fake, ledger).digest() == []
+
+
+# -- text and time ---------------------------------------------------------------------------
+
+
+def test_instants_and_wall_clock_across_the_start_of_daylight_time():
+    before, after = epoch("2027-03-07T17:00:00.000Z"), epoch("2027-03-14T16:00:00.000Z")
+    assert canon.wall(before, "America/Chicago") == "2027-03-07T11:00"
+    assert canon.wall(after, "America/Chicago") == "2027-03-14T11:00"
+    assert epoch("2027-03-07T11:00:00-06:00") == before and epoch("2027-03-14T11:00:00-05:00") == after
+    assert canon.iso_z(after) == "2027-03-14T16:00:00.000Z"
+    assert canon.pretty(after, "America/Chicago") == "Sun Mar 14, 11:00 AM"
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("Coworking", "Coworking"),
+    ("x" * 80, "x" * 80),
+    ("The AI Does Not Hate You (a briefing on current events in artificial intelligence, with questions)",
+     "The AI Does Not Hate You"),
+    ("A very long title that keeps going well past the limit that Meetup puts on the title of an event today",
+     "A very long title that keeps going well past the limit that Meetup puts on..."),
+])
+def test_meetup_title_matches_the_old_mirror_script(name, expected):
+    out = canon.meetup_title(name)
+    assert out == expected and len(out) <= 80
+
+
+def test_slug_is_read_from_a_mirror_text():
+    assert canon.slug_in("Also on Luma: https://luma.com/lb7av04v\n\nText") == "lb7av04v"
+    assert canon.slug_in('<a href="https://lu.ma/abc123x">Luma</a>') == "abc123x"
+    assert canon.slug_in("no link here") is None
+
+
+def test_rich_text_renders_as_markdown_and_as_plain_text():
+    doc = {"type": "doc", "content": [
+        {"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "Plan"}]},
+        {"type": "paragraph", "content": [
+            {"type": "text", "text": "Read "},
+            {"type": "text", "text": "the essay", "marks": [{"type": "link", "attrs": {"href": "https://example.org/a_b"}}]},
+            {"type": "text", "text": " and bring *notes*.", "marks": [{"type": "bold"}]}]},
+        {"type": "bulletList", "content": [
+            {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "One"}]}]},
+            {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Two"}]}]}]},
+        {"type": "paragraph", "content": [{"type": "text", "text": "See https://example.org/x_y for more"}]},
+        {"type": "paragraph"},
+    ]}
+    md = canon.to_markdown(doc)
+    assert md == ("## Plan\n\nRead [the essay](https://example.org/a_b) **and bring \\*notes\\*.**\n\n"
+                  "- One\n- Two\n\nSee https://example.org/x_y for more")
+    assert canon.to_text(doc) == ("Plan\n\nRead the essay (https://example.org/a_b) and bring *notes*.\n\n"
+                                  "- One\n- Two\n\nSee https://example.org/x_y for more")
+    assert canon.to_markdown(None) == ""
+
+
+def test_mirror_text_opens_with_the_luma_link():
+    ev = event(title="T" * 90)
+    text = canon.body(ev, DOC, markdown=False, shown_title=canon.meetup_title(ev.title))
+    assert text.split("\n\n") == [f"Also on Luma: https://luma.com/{ev.slug}", "T" * 90, "Bring a laptop."]
+    assert canon.body(event(), DOC, markdown=True, venue_note=True).endswith("How to find us: Table sign")
+    assert canon.squash("a\n\n b\\*") == "a b*"
+
+
+# -- the Luma reader -------------------------------------------------------------------------
+
+
+def entry(n: int, start: str = "2026-12-07T17:00:00.000Z") -> dict:
+    return {"guest_count": 2, "event": {
+        "api_id": f"evt-{n}", "url": f"slug{n}", "name": " Coworking ", "start_at": start, "end_at": "2026-12-07T21:00:00.000Z",
+        "timezone": "America/Chicago", "visibility": "public", "location_type": "offline", "geo_address_visibility": "public",
+        "cover_url": None, "geo_address_info": {"place_id": CROWS, "address": "Crows Coffee", "full_address": "304 E 51st St",
+                                                "description": "Table sign", "mode": "shown"}}}
+
+
+def feed(pages: dict):
+    calls: list[str] = []
+
+    def fetch(url):
+        calls.append(url)
+        for key, (status, payload) in pages.items():
+            if key in url:
+                return status, json.dumps(payload).encode()
+        return 404, b"{}"
+
+    return fetch, calls
+
+
+def test_luma_feed_follows_the_cursor_and_parses_an_entry():
+    fetch, calls = feed({"pagination_cursor=c2": (200, {"entries": [entry(2, "2026-12-01T17:00:00.000Z")], "has_more": False}),
+                         "get-items": (200, {"entries": [entry(1)], "has_more": True, "next_cursor": "c2"})})
+    events = luma.Luma("cal-x", fetch=fetch).future()
+    assert [e.api_id for e in events] == ["evt-2", "evt-1"] and len(calls) == 2
+    ev = events[1]
+    assert (ev.title, ev.slug, ev.minutes, ev.place_id, ev.venue_note, ev.guests) == ("Coworking", "slug1", 240, CROWS, "Table sign", 2)
+    assert ev.public and ev.address_shown and not ev.online
+
+
+@pytest.mark.parametrize("pages", [
+    {"get-items": (500, {})},
+    {"get-items": (200, {"entries": None})},
+    {"get-items": (200, {"entries": [entry(1)], "has_more": True})},
+    {"get-items": (200, {"entries": [{"event": {"api_id": "evt-1"}}], "has_more": False})},
+])
+def test_luma_feed_that_cannot_be_read_in_full_raises(pages):
+    fetch, _ = feed(pages)
+    with pytest.raises(luma.FeedError):
+        luma.Luma("cal-x", fetch=fetch).future()
+
+
+def test_luma_feed_that_never_ends_raises():
+    fetch, calls = feed({"get-items": (200, {"entries": [entry(1)], "has_more": True, "next_cursor": "again"})})
+    with pytest.raises(luma.FeedError):
+        luma.Luma("cal-x", fetch=fetch, max_pages=3).future()
+    assert len(calls) == 3
+
+
+def test_luma_state_reads_the_cancel_answer_and_nothing_else_as_cancelled():
+    answers = {
+        "evt-live": (200, {"event": {"api_id": "evt-live"}, "description_mirror": DOC}),
+        "evt-gone": (400, {"message": "This event has been deleted.", "code": "event-deleted"}),
+        "evt-never": (404, {"message": "Sorry, we could not find what you were looking for.", "code": None}),
+        "evt-odd": (400, {"message": "Invalid request.", "code": None}),
+        "evt-other": (200, {"event": {"api_id": "evt-someone-else"}}),
+    }
+    fetch, _ = feed(answers)
+    source = luma.Luma("cal-x", fetch=fetch)
+    assert [source.state(k)[0] for k in answers] == [luma.LIVE, luma.CANCELLED, luma.MISSING, luma.UNKNOWN, luma.UNKNOWN]
+
+
+def test_luma_text_is_read_once_inside_its_cache_time(tmp_path):
+    fetch, calls = feed({"evt-1": (200, {"event": {"api_id": "evt-1"}, "description_mirror": DOC})})
+    path = tmp_path / "docs.json"
+    source = luma.Luma("cal-x", fetch=fetch, cache_path=path, now=NOW)
+    assert source.doc(event()) == DOC and source.doc(event()) == DOC and len(calls) == 1
+    source.save_cache({"evt-1"})
+    later = luma.Luma("cal-x", fetch=fetch, cache_path=path, now=NOW + 3600)
+    assert later.doc(event()) == DOC and len(calls) == 1
+    stale = luma.Luma("cal-x", fetch=fetch, cache_path=path, now=NOW + luma.DOC_TTL + 1)
+    assert stale.doc(event()) == DOC and len(calls) == 2
+
+
+# -- Meetup ----------------------------------------------------------------------------------
+
+
+class Cli:
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls: list[tuple[list[str], bool]] = []
+
+    def __call__(self, args, anon=False):
+        self.calls.append((args, anon))
+        code, out, err = self.answers.pop(0)
+        return code, out if isinstance(out, str) else json.dumps(out), err
+
+
+ROW = {"id": "316471813", "title": "Coworking", "start": "2027-03-14T11:00:00-05:00", "end": "2027-03-14T15:00:00-05:00",
+       "url": "https://www.meetup.com/g/events/316471813/", "status": "ACTIVE", "going": 3,
+       "venue": {"id": "25566301", "name": "Crows Coffee"}}
+
+
+def test_meetup_list_reads_published_and_drafts_as_remotes():
+    draft = dict(ROW, id="9", status="DRAFT", venue={"id": "777"})
+    cli = Cli((0, [ROW], ""), (0, [draft], ""))
+    remotes = meetup.Meetup({"group": "g"}, VENUES, run=cli).list_remote()
+    assert [(r.id, r.status, r.fields["venue"], r.rsvps, r.complete) for r in remotes] == [
+        ("316471813", "published", CROWS, 3, False), ("9", "draft", "meetup:777", 3, False)]
+    assert remotes[0].fields["start"] == epoch("2027-03-14T16:00:00Z") and remotes[0].fields["minutes"] == 240
+    assert cli.calls[1][0] == ["group-events", "g", "--drafts", "--json", "--limit", "200"]
+
+
+def test_meetup_create_sends_group_wall_clock_duration_and_venue_id():
+    ev = event(start=epoch("2027-03-14T16:00:00Z"), end=epoch("2027-03-14T20:00:00Z"))
+    made = {"event": {"id": "5", "title": "Coworking", "dateTime": "2027-03-14T11:00:00-05:00", "endTime": "2027-03-14T15:00:00-05:00",
+                      "eventUrl": "https://www.meetup.com/g/events/5/", "status": "DRAFT", "venue": {"id": "25566301"}}}
+    cli = Cli((0, made, ""))
+    ad = meetup.Meetup({"group": "g", "timezone": "America/Chicago"}, VENUES, run=cli)
+    want = ad.want(ev, DOC)
+    remote = ad.create(ev, want)
+    args = cli.calls[0][0]
+    assert args[:2] == ["create-event", "g"] and "--publish" not in args
+    assert args[args.index("--start") + 1] == "2027-03-14T11:00" and args[args.index("--duration") + 1] == "PT240M"
+    assert args[args.index("--venue") + 1] == "25566301" and args[args.index("--how-to-find-us") + 1] == "Table sign"
+    assert (remote.status, remote.fields["start"], remote.fields["minutes"], remote.fields["venue"]) == ("draft", ev.start, 240, CROWS)
+
+
+def test_meetup_update_names_only_the_changed_fields_and_reads_back_without_the_cookie():
+    cli = Cli((0, {"event": {}}, ""), (0, [ROW], ""))
+    ad = meetup.Meetup({"group": "g"}, VENUES, run=cli)
+    remote = Remote("316471813", "published", {})
+    ad.update(remote, {"start": epoch("2027-03-14T17:00:00Z"), "venue": PIZZA}, {}, event())
+    assert cli.calls[0][0] == ["edit-event", "316471813", "--json", "--start", "2027-03-14T12:00", "--venue", "2954661"]
+    assert ad.public_view("316471813") == {"title": "Coworking", "start": epoch("2027-03-14T16:00:00Z")}
+    assert cli.calls[1][1] is True
+
+
+@pytest.mark.parametrize("answer,stop", [((3, "", "meetup: this command needs a Meetup login"), True),
+                                         ((1, "", "meetup: HTTP 403: non-JSON response:"), True),
+                                         ((1, "", "meetup: POST https://www.meetup.com/gql2: timed out"), False)])
+def test_meetup_errors_say_whether_the_lane_must_stop(answer, stop):
+    with pytest.raises(LaneError) as err:
+        meetup.Meetup({"group": "g"}, VENUES, run=Cli(answer)).list_remote()
+    assert err.value.stop is stop
+
+
+def test_meetup_holds_a_venue_with_no_meetup_id():
+    venues = {**VENUES, "ChIJcafe": {"name": "Cafe", "address": "1 Main St", "lat": 1, "lng": 2}}
+    ad = meetup.Meetup({"group": "g"}, venues)
+    assert ad.hold_reason(event()) is None
+    assert "meetup_venue_id" in ad.hold_reason(event(place="ChIJcafe"))
+
+
+def test_meetup_draft_text_cannot_be_read_back_and_is_not_asked_twice():
+    cli = Cli((1, [], "meetup: no event with id 9 (deleted, draft, or private)"))
+    full = meetup.Meetup({"group": "g"}, VENUES, run=cli).detail(Remote("9", "draft", {"title": "T"}, complete=False))
+    assert full.complete and "description" not in full.fields
+
+
+# -- LessWrong and the EA Forum --------------------------------------------------------------
+
+
+class Wire:
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls: list[tuple[str, dict, dict]] = []
+
+    def __call__(self, url, payload, headers):
+        self.calls.append((url, json.loads(payload), headers))
+        status, data = self.answers.pop(0) if self.answers else (200, {"data": {}})
+        return status, json.dumps(data).encode()
+
+
+POST = {"_id": "p1", "title": "Coworking", "draft": True, "isEvent": True, "userId": "me", "startTime": "2026-12-07T17:00:00.000Z",
+        "endTime": "2026-12-07T21:00:00.000Z", "googleLocation": {"place_id": CROWS, "geometry": {"location": {"lat": 39.03, "lng": -94.58}}},
+        "htmlBody": '<p>Also on Luma: <a href="https://luma.com/slug1">https://luma.com/slug1</a></p><p>Bring a laptop.</p>',
+        "pageUrl": "https://api.test/events/p1/coworking", "rsvpCounts": {"yes": 2, "maybe": 1, "no": 4}}
+ME = (200, {"data": {"currentUser": {"_id": "me", "slug": "me", "displayName": "Me"}}})
+LW = {"api": "https://api.test/graphql", "site": "https://site.test", "reads": "selector", "group_id": "g1", "types": ["LW"]}
+EAF = {**LW, "reads": "terms", "types": []}
+
+
+def forum(cfg, *answers, token: str | None = "t" * 30):
+    wire = Wire(*answers)
+    return forummagnum.Forum("lesswrong", cfg, VENUES, token=token, post=wire), wire
+
+
+def test_forum_reads_use_each_site_argument_style_and_keep_our_own_events():
+    theirs = dict(POST, _id="p2", userId="someone")
+    for cfg, mark in ((LW, 'posts(selector: {upcomingEvents: {userId: "me"}}, limit: 200)'),
+                      (EAF, 'posts(input: {terms: {view: "upcomingEvents", userId: "me", limit: 200}})')):
+        f, wire = forum(cfg, ME, (200, {"data": {"posts": {"results": [POST, theirs]}}}), (200, {"data": {"posts": {"results": []}}}))
+        remotes = f.list_remote()
+        assert mark in wire.calls[1][1]["query"] and "includeDraftEvents: true" in wire.calls[2][1]["query"]
+        assert [(r.id, r.status, r.slug, r.rsvps, r.url) for r in remotes] == [("p1", "draft", "slug1", 3, "https://site.test/events/p1/coworking")]
+        assert remotes[0].fields == {"title": "Coworking", "start": epoch(POST["startTime"]), "end": epoch(POST["endTime"]),
+                                     "venue": CROWS, "contents": "Also on Luma: https://luma.com/slug1 Bring a laptop."}
+        assert all(c[2]["Cookie"] == "loginToken=" + "t" * 30 for c in wire.calls)
+
+
+def test_forum_create_makes_a_draft_with_a_frozen_map_point_and_no_join_link():
+    f, wire = forum(LW, (200, {"data": {"createPost": {"data": {"_id": "p1"}}}}), (200, {"data": {"post": {"result": POST}}}))
+    ev = event()
+    remote = f.create(ev, f.want(ev, DOC))
+    data = wire.calls[0][1]["variables"]["data"]
+    assert data["draft"] is True and data["isEvent"] is True and "joinEventLink" not in data
+    assert data["googleLocation"]["geometry"]["location"] == {"lat": 39.03, "lng": -94.58}
+    assert data["location"] == "Crows Coffee, 304 E 51st St, Kansas City, MO 64112, USA"
+    assert (data["website"], data["groupId"], data["types"]) == (ev.url, "g1", ["LW"])
+    assert data["contents"]["originalContents"]["type"] == "markdown"
+    assert data["contents"]["originalContents"]["data"].startswith(f"Also on Luma: https://luma.com/{ev.slug}\n\nBring a laptop.")
+    assert remote.status == "draft"
+
+
+def test_forum_update_sends_the_changed_keys_only_and_never_an_empty_value():
+    f, wire = forum(LW)
+    f.update(Remote("p1", "published", {}), {"start": NOW}, {}, event())
+    assert wire.calls[0][1]["variables"] == {"selector": {"_id": "p1"}, "data": {"startTime": canon.iso_z(NOW)}}
+    f.update(Remote("p1", "published", {}), {"title": "New", "venue": PIZZA}, {}, event())
+    assert sorted(wire.calls[1][1]["variables"]["data"]) == ["googleLocation", "location", "title"]
+    with pytest.raises(LaneError):
+        f.update(Remote("p1", "published", {}), {"title": ""}, {}, event())
+    assert len(wire.calls) == 2
+
+
+def test_forum_publish_and_cancel_never_send_a_published_event_back_to_draft():
+    f, wire = forum(LW, (200, {"data": {}}), (200, {"data": {}}),
+                    (200, {"data": {"post": {"result": {"title": "Coworking", "htmlBody": "<p>Text</p>"}}}}), (200, {"data": {}}))
+    f.publish(Remote("p1", "draft", {}))
+    assert wire.calls[0][1]["variables"]["data"] == {"draft": False}
+    assert f.cancel(Remote("p1", "draft", {}), "Coworking").startswith("deleted the draft")
+    assert wire.calls[1][1]["variables"]["data"] == {"deletedDraft": True}
+    assert "marked [Cancelled]" in f.cancel(Remote("p2", "published", {}), "Coworking")
+    data = wire.calls[3][1]["variables"]["data"]
+    assert data["title"] == "[Cancelled] Coworking" and sorted(data) == ["contents", "title"]
+    assert data["contents"]["originalContents"] == {"type": "html", "data": "<p><strong>This event is cancelled.</strong></p><p>Text</p>"}
+
+
+def test_forum_cancel_twice_changes_nothing_the_second_time():
+    f, wire = forum(LW, (200, {"data": {"post": {"result": {"title": "[Cancelled] Coworking", "htmlBody": ""}}}}))
+    assert "already" in f.cancel(Remote("p2", "published", {}), "Coworking") and len(wire.calls) == 1
+
+
+def test_forum_public_view_sends_no_token_and_errors_stop_only_on_a_refusal():
+    f, wire = forum(EAF, (200, {"data": {"post": {"result": {"title": "T", "startTime": POST["startTime"], "endTime": None,
+                                                             "pageUrl": "https://api.test/events/p1/t"}}}}))
+    assert f.public_view("p1") == {"title": "T", "start": epoch(POST["startTime"]), "end": None, "url": "https://site.test/events/p1/t"}
+    assert "Cookie" not in wire.calls[0][2] and 'post(input: {selector: {_id: "p1"}})' in wire.calls[0][1]["query"]
+
+    for status, body_, stop in ((403, {"errors": [{"message": "no"}]}, True), (200, {"errors": [{"message": "bad field"}]}, False),
+                                (429, {}, False)):
+        f, _ = forum(LW, (status, body_))
+        with pytest.raises(LaneError) as err:
+            f.gql("{ x }")
+        assert err.value.stop is stop
+    f, _ = forum(LW, (200, {"data": {"currentUser": None}}))
+    with pytest.raises(LaneError) as err:
+        f.me()
+    assert err.value.stop
+    with pytest.raises(LaneError):
+        forum(LW, token=None)[0].me()
+
+
+def test_forum_token_is_read_from_a_cookie_jar_for_the_right_site_only(tmp_path, monkeypatch):
+    jar = "\n".join([
+        "# Netscape HTTP Cookie File",
+        ".lesswrong.com\tTRUE\t/\tTRUE\t0\tclientId\tabc",
+        "#HttpOnly_www.lesswrong.com\tFALSE\t/\tTRUE\t0\tloginToken\t" + "L" * 43,
+        "forum.effectivealtruism.org\tFALSE\t/\tTRUE\t0\tloginToken\t" + "E" * 43,
+    ])
+    assert forummagnum.token_from_jar(jar, "www.lesswrong.com") == "L" * 43
+    assert forummagnum.token_from_jar(jar, "forum.effectivealtruism.org") == "E" * 43
+    assert forummagnum.token_from_jar(jar, "alignmentforum.org") is None
+    monkeypatch.setattr(forummagnum, "SECRETS", tmp_path)
+    path = forummagnum.save_token("lesswrong", "L" * 43)
+    assert oct(path.stat().st_mode & 0o777) == "0o600" and forummagnum.load_token("lesswrong") == "L" * 43
+    with pytest.raises(LaneError):
+        forummagnum.save_token("lesswrong", "not a token")
+
+
+def test_graphql_literal_and_html_text():
+    assert forummagnum.literal({"view": "drafts", "userId": 'a"b', "on": True, "n": [1, 2]}) == \
+        '{view: "drafts", userId: "a\\"b", on: true, n: [1, 2]}'
+    assert forummagnum.html_text("<p>A &amp; B</p><ul><li>one</li><li>two</li></ul>") == "A & B one two"
+
+
+# -- Facebook --------------------------------------------------------------------------------
+
+FB = {"series_ahead": 3, "oneoff_lead_days": 60, "writes_per_day": 1, "hours": [10, 19], "timezone": "America/Chicago"}
+
+
+def test_facebook_keeps_a_series_three_ahead_and_a_one_off_inside_its_lead():
+    weekly = [event(n, days=7 * n) for n in range(1, 7)]
+    talk, far = event(20, title="A talk", days=30), event(21, title="Solstice", days=90)
+    due = facebook.Facebook(FB, VENUES).due([*weekly, talk, far], NOW)
+    assert due == {"evt-1", "evt-2", "evt-3", "evt-20"}
+
+
+def test_facebook_pace_is_one_new_event_a_day_in_one_run_inside_the_hours(tmp_path):
+    fb, ledger = facebook.Facebook(FB, VENUES), Ledger.load(tmp_path / "l.json")
+    noon = epoch("2026-12-01T18:30:00Z")  # 12:30 in Kansas City: the second run of the day
+    salt = fb.pace(ledger, noon) and ledger.data["pace"]["facebook"]["salt"]
+    slots = {day: facebook.slot_for(day, salt) for day in (f"2026-12-{d:02d}" for d in range(1, 29))}
+    assert set(slots.values()) == {0, 1, 2}
+    on = next(day for day, slot in slots.items() if slot == 1)
+    off = next(day for day, slot in slots.items() if slot != 1)
+    at = lambda day, hhmm: epoch(f"{day}T{hhmm}:00-06:00")  # noqa: E731
+    assert fb.pace(ledger, at(on, "12:30")) == {"create": 1, "urgent": 1}
+    assert fb.pace(ledger, at(off, "12:30")) == {"create": 0, "urgent": 1}
+    assert fb.pace(ledger, at(on, "08:00")) == {"create": 0, "urgent": 0}
+    assert fb.pace(ledger, at(on, "21:00")) == {"create": 0, "urgent": 0}
+    fb.spent(ledger, at(on, "12:30"), "create")
+    fb.spent(ledger, at(on, "12:30"), "urgent")
+    assert fb.pace(ledger, at(on, "12:40")) == {"create": 0, "urgent": 0}
+
+
+class Page:
+    def __init__(self, url="https://www.facebook.com/", text="Home"):
+        self.url, self.text = url, text
+
+    def evaluate(self, _script):
+        return self.text
+
+
+@pytest.mark.parametrize("phrase", facebook.WALL_TEXT)
+def test_facebook_stops_on_each_wall_phrase(phrase):
+    assert phrase in facebook.trip(Page(text=f"Something. {phrase.upper()}. More."))
+
+
+@pytest.mark.parametrize("path", facebook.WALL_URL)
+def test_facebook_stops_on_each_wall_address(path):
+    assert facebook.trip(Page(url=f"https://www.facebook.com{path}/?next=x")) is not None
+
+
+def test_facebook_ordinary_page_does_not_stop_and_the_ledger_is_its_only_memory(tmp_path):
+    assert facebook.trip(Page(text="Kansas City Effective Altruism. Events. Create new event.")) is None
+    fb, ledger = facebook.Facebook(FB, VENUES), Ledger.load(tmp_path / "l.json")
+    fb.ledger = ledger
+    ev = event()
+    ledger.put(ev, "facebook", state="published", remote_id="123", url="https://www.facebook.com/events/123", seen={"start": ev.start})
+    ledger.put(event(2), "facebook", state="cancelled", remote_id="456")
+    assert [(r.id, r.fields) for r in fb.list_remote()] == [("123", {"start": ev.start})]
+    with pytest.raises(ByHand):
+        fb.cancel(fb.list_remote()[0], "Coworking")
+
+
+def test_facebook_stays_closed_away_from_home(monkeypatch):
+    monkeypatch.setattr(facebook, "at_home", lambda: False)
+    with pytest.raises(LaneError) as err:
+        facebook.Facebook(FB, VENUES).create(event(), {})
+    assert "home network" in str(err.value) and not err.value.stop

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.exobrain.eventsync</string>
+
+    <!-- Bring the event mirrors (Meetup, LessWrong, EA Forum, Facebook Page) to what the Luma
+         calendar says. "run" does a plan or an apply, as "mode" in eventsync/config.json says.
+         One digest (banner and Discord) only when a run did or found something. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/alexhedtke/.local/bin/mist-launch</string>
+        <string>/bin/bash</string>
+        <string>/Users/alexhedtke/Documents/Exobrain harness/eventsync/bin/eventsync</string>
+        <string>run</string>
+        <string>--notify</string>
+    </array>
+
+    <!-- Three runs a day: one before noon, one from noon to 4 PM, one after 4 PM. The Facebook
+         lane picks one of the three for the day's new event (evsync/facebook.py RUN_HOURS), so
+         keep one time in each of those windows. launchd runs a missed slot at the next wake. -->
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict>
+            <key>Hour</key><integer>9</integer>
+            <key>Minute</key><integer>40</integer>
+        </dict>
+        <dict>
+            <key>Hour</key><integer>13</integer>
+            <key>Minute</key><integer>20</integer>
+        </dict>
+        <dict>
+            <key>Hour</key><integer>17</integer>
+            <key>Minute</key><integer>50</integer>
+        </dict>
+    </array>
+
+    <key>StandardOutPath</key>
+    <string>/Users/alexhedtke/Library/Logs/exobrain/eventsync.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/alexhedtke/Library/Logs/exobrain/eventsync.err</string>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>com.exobrain.mist-console</string>
+    </array>
+</dict>
+</plist>
