@@ -24,6 +24,22 @@ All commands below are in `~/Documents/duelbot/bin/`. Use `B=~/Documents/duelbot
 
 ## 0. Pick a deck
 
+**If a room is already hosted, read its format first and pick from that format.**
+The host drops a deck that is illegal under the room's Forbidden list, with no
+error to either side (2026-11-29: Tengu Plant into the Edison room left from the
+game before). `mist-duel-room` joins for a second as `MIST (probe)`, reads the
+host's settings and leaves:
+
+```
+$B/mist-duel-room                        # format, mode, time limit of the room on 7911
+$B/mist-duel-roster pick --format "$($B/mist-duel-room --format-only)"
+```
+
+Preflight prints the same as its `room format` line, with the legal decks. If
+Alex asked for a deck or format that the room does not match, tell him to
+rehost; do not swap formats on him. If no room is up yet, pick normally and
+`mist-duel` checks the room when it appears (step 3).
+
 ```
 $B/mist-duel-roster pick                 # a deck from the default format, not the last one played
 $B/mist-duel-roster pick --format "2005.4 GOAT"
@@ -95,6 +111,11 @@ has EDOPro spawn the bot itself; you're joining as a network client instead.
 ```
 $B/mist-duel --wait --deck <CODE>        # run_in_background: true, timeout: 7200000
 ```
+
+`mist-duel` reads the room's Forbidden list before it joins and exits 6 when
+the deck is a different format (it prints the legal codes). `--deck auto`
+picks a legal roster deck for whatever room appears; use it when Alex did not
+ask for a deck. `--force` skips the check.
 
 **Always pass `timeout: 7200000` on this background call.** The default
 background limit is 30 minutes. At that limit the harness kills the command,
