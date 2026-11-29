@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Fetch every outbound link on a web page and write one evidence digest per source.
+
+Usage:
+    source-digest PAGE OUTDIR [--jobs N] [--body-chars N] [--no-jina] [--no-wayback]
+
+PAGE is a URL or a saved HTML file. OUTDIR must be new or empty, because it
+holds untrusted downloads. For link number NN the script writes:
+
+    NN.raw         the bytes the site returned
+    NN.txt         extracted text (defuddle for HTML, pdftotext for PDF)
+    NN.jina.md     a Jina Reader copy, when the site blocked the direct fetch
+    NN.wayback.md  the newest Wayback Machine copy, when Jina also failed
+    NN.api.json    Europe PMC and Crossref records, for a link to a paper
+    NN.md          the digest: link text, HTTP result, paper metadata,
+                   Crossref corrections and retractions, the abstract, and
+                   the start of the best text copy
+    manifest.json  one record per link
+
+It was written to check a page that cites 75 studies. Each caption had to be
+read against its source, and each paper's correction record had to be found.
+A paper is found from a PMC, PubMed, Nature or doi.org link, a DOI in the URL,
+or a citation_doi meta tag in the page.
+
+Jina Reader is a third-party service and receives each blocked URL. Use it
+only for public pages, or pass --no-jina. The APIs get the generic project
+User-Agent, which carries no personal data. Needs curl, defuddle (npm) and
+pdftotext (poppler).
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as cf
+import html
+import json
+import re
+import subprocess
+import sys
+import threading
+import urllib.parse
+from pathlib import Path
+from typing import Any
+
+BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+API_UA = "exobrain-harness/1.0 (+https://github.com/BaesTheorem/exobrain-harness)"
+BLOCK_MARK = re.compile(r"just a moment|attention required|access denied|robot challenge|captcha", re.I)
+MIN_TEXT = 800
+JINA_LOCK = threading.Lock()  # Jina's free tier is rate-limited, so send one request at a time
+
+
+def run(cmd: list[str], timeout: int = 90) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(cmd, 124, "", "timeout")
+
+
+def curl_to(url: str, out: Path, ua: str, timeout: int = 40) -> dict[str, str]:
+    r = run(["curl", "-sS", "-L", "--compressed", "--max-time", str(timeout), "-A", ua,
+             "-H", "Accept-Language: en-US,en;q=0.9", "-o", str(out),
+             "-w", "%{http_code}\t%{content_type}\t%{url_effective}", url], timeout + 15)
+    parts = ((r.stdout or "").split("\t") + ["", "", ""])[:3]
+    return {"status": parts[0] or "000", "ctype": parts[1], "final_url": parts[2] or url,
+            "curl_err": (r.stderr or "").strip()[:200]}
+
+
+def get_json(url: str) -> Any:
+    r = run(["curl", "-sS", "-L", "--max-time", "30", "-A", API_UA, url], 45)
+    try:
+        return json.loads(r.stdout)
+    except json.JSONDecodeError:
+        return None
+
+
+def page_links(page: str, workdir: Path) -> list[tuple[str, str]]:
+    """Return (url, link text) for each distinct outbound http(s) link, in page order."""
+    if re.match(r"https?://", page):
+        src = workdir / "page.html"
+        curl_to(page, src, BROWSER_UA)
+        base = page
+    else:
+        src, base = Path(page), ""
+    text = src.read_text(errors="replace")
+    host = urllib.parse.urlparse(base).netloc
+    links: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for href, inner in re.findall(r'(?is)<a\b[^>]*?\bhref="([^"#][^"]*)"[^>]*>(.*?)</a>', text):
+        url = urllib.parse.urljoin(base, html.unescape(href))
+        if not url.startswith(("http://", "https://")) or url in seen:
+            continue
+        if host and urllib.parse.urlparse(url).netloc == host:
+            continue
+        seen.add(url)
+        caption = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", inner))).strip()
+        links.append((url, caption))
+    return links
+
+
+def extract(raw: Path, ctype: str, out: Path) -> str:
+    """Write the readable text of raw to out. Return the HTML title, if there is one."""
+    if not raw.exists() or raw.stat().st_size == 0:
+        return ""
+    data = raw.read_bytes()
+    if "pdf" in ctype.lower() or data[:5] == b"%PDF-":
+        run(["pdftotext", "-layout", str(raw), str(out)])
+        return ""
+    page = data.decode(errors="replace")
+    text = run(["defuddle", "parse", str(raw), "--md"]).stdout
+    if len(text.strip()) < 200:  # defuddle found no article, so strip the tags instead
+        bare = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", page)
+        text = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", bare)))
+    out.write_text(text)
+    m = re.search(r"(?is)<title[^>]*>(.*?)</title>", page[:300000])
+    return html.unescape(re.sub(r"\s+", " ", m.group(1))).strip() if m else ""
+
+
+def size(p: Path) -> int:
+    return p.stat().st_size if p.exists() else 0
+
+
+def is_blocked(status: str, title: str, text: Path) -> bool:
+    ok_status = status.startswith("2") and status not in {"202", "203"}
+    return not ok_status or bool(BLOCK_MARK.search(title)) or size(text) < MIN_TEXT
+
+
+def via_jina(url: str, out: Path) -> bool:
+    with JINA_LOCK:
+        r = run(["curl", "-sS", "--max-time", "60", "-o", str(out), "-w", "%{http_code}",
+                 f"https://r.jina.ai/{url}"], 75)
+    head = out.read_text(errors="replace")[:600] if out.exists() else ""
+    return r.stdout == "200" and not BLOCK_MARK.search(head) and size(out) >= MIN_TEXT
+
+
+def via_wayback(url: str, raw: Path, out: Path) -> bool:
+    info = get_json("https://archive.org/wayback/available?url=" + urllib.parse.quote(url, safe=""))
+    snap = ((info or {}).get("archived_snapshots") or {}).get("closest")
+    if not snap:
+        return False
+    # The id_ form returns the archived bytes without the Wayback toolbar
+    curl_to(re.sub(r"/web/(\d+)/", r"/web/\1id_/", snap["url"]), raw, API_UA, 60)
+    extract(raw, "", out)
+    if out.exists():
+        out.write_text(f"WAYBACK SNAPSHOT {snap['timestamp']} of {url}\n\n" + out.read_text(errors="replace"))
+    return size(out) >= MIN_TEXT
+
+
+def paper_ids(url: str, raw: Path) -> tuple[str | None, str | None]:
+    """Return a Europe PMC query and a DOI for a link to a paper, or (None, None)."""
+    m = re.search(r"/articles/(PMC\d+)", url)
+    if m:
+        return f"PMCID:{m.group(1)}", None
+    m = re.search(r"pubmed\.ncbi\.nlm\.nih\.gov/(\d+)", url)
+    if m:
+        return f"EXT_ID:{m.group(1)} AND SRC:MED", None
+    doi = None
+    if m := re.search(r"nature\.com/articles/(s\d{5}-\d{3}-\d{5}-\w)", url):
+        doi = f"10.1038/{m.group(1)}"
+    elif m := re.search(r"mdpi\.com/2075-4418/(\d+)/(\d+)/(\d+)", url):  # MDPI Diagnostics paths
+        doi = f"10.3390/diagnostics{int(m.group(1)):02d}{int(m.group(2)):02d}{int(m.group(3)):04d}"
+    elif m := re.search(r"(10\.\d{4,9}/[^\s?#&]+)", urllib.parse.unquote(url)):
+        doi = m.group(1).rstrip(".")
+    if doi is None and raw.exists():
+        head = raw.read_bytes()[:400000].decode(errors="replace")
+        m = re.search(r'(?i)<meta[^>]+name="(?:citation_doi|dc\.identifier)"[^>]+content="(?:doi:)?(10\.[^"]+)"', head)
+        doi = m.group(1) if m else None
+    return (f'DOI:"{doi}"', doi) if doi else (None, None)
+
+
+def paper_record(query: str, doi: str | None) -> dict[str, Any]:
+    rec: dict[str, Any] = {"europepmc_query": query}
+    ep = get_json("https://www.ebi.ac.uk/europepmc/webservices/rest/search?"
+                  + urllib.parse.urlencode({"query": query, "resultType": "core", "format": "json"}))
+    hits = ((ep or {}).get("resultList") or {}).get("result") or []
+    if hits:
+        h = hits[0]
+        rec.update({k: h.get(k) for k in ("title", "journalTitle", "firstPublicationDate", "doi", "pmid",
+                                          "pmcid", "authorString", "abstractText", "pubTypeList")})
+        doi = doi or h.get("doi")
+    if doi:
+        msg = (get_json("https://api.crossref.org/works/" + urllib.parse.quote(doi)) or {}).get("message") or {}
+        rec["doi"] = doi
+        rec["crossref"] = {"title": msg.get("title"), "container": msg.get("container-title"),
+                           "type": msg.get("type"), "updated_by": msg.get("updated-by"),
+                           "relation": msg.get("relation")}
+    return rec
+
+
+def handle(n: int, url: str, caption: str, out: Path, args: argparse.Namespace) -> dict[str, Any]:
+    raw, txt = out / f"{n:02d}.raw", out / f"{n:02d}.txt"
+    info = curl_to(url, raw, BROWSER_UA)
+    title = extract(raw, info["ctype"], txt)
+    best: Path | None = txt if size(txt) else None  # a blocked page keeps its error text as a last resort
+    if is_blocked(info["status"], title, txt):
+        jina, wb = out / f"{n:02d}.jina.md", out / f"{n:02d}.wayback.md"
+        if not args.no_jina and via_jina(url, jina):
+            best = jina
+        elif not args.no_wayback and via_wayback(url, out / f"{n:02d}.wayback.raw", wb):
+            best = wb
+    rec: dict[str, Any] = {"n": n, "caption": caption, "url": url, **info, "html_title": title,
+                           "text_file": best.name if best else None}
+    query, doi = paper_ids(info["final_url"], raw)
+    if query is None:
+        query, doi = paper_ids(url, raw)
+    api: dict[str, Any] = {}
+    if query:
+        api = paper_record(query, doi)
+        (out / f"{n:02d}.api.json").write_text(json.dumps(api, indent=1))
+        rec["doi"] = api.get("doi")
+        rec["updates"] = [u.get("type") for u in ((api.get("crossref") or {}).get("updated_by") or [])]
+        rec["has_abstract"] = bool(api.get("abstractText"))
+    write_digest(rec, api, best, out / f"{n:02d}.md", args.body_chars)
+    return rec
+
+
+def write_digest(rec: dict[str, Any], api: dict[str, Any], best: Path | None, dest: Path, body_chars: int) -> None:
+    lines = [f"# Source {rec['n']:02d}", f"LINK TEXT ON PAGE: {rec['caption']}", f"LINK: {rec['url']}",
+             f"HTTP: {rec['status']}  final URL: {rec['final_url']}", f"PAGE TITLE: {rec['html_title']}"]
+    if api:
+        cr = api.get("crossref") or {}
+        lines += [f"PAPER TITLE: {api.get('title') or cr.get('title')}",
+                  f"JOURNAL: {api.get('journalTitle') or cr.get('container')}",
+                  f"FIRST PUBLISHED: {api.get('firstPublicationDate')}  DOI: {api.get('doi')}",
+                  f"PUB TYPES: {(api.get('pubTypeList') or {}).get('pubType')}",
+                  f"CROSSREF UPDATES (corrections, retractions): {cr.get('updated_by')}"]
+    lines.append(f"FULL TEXT FILE: {best.name if best else 'none fetched'}")
+    if api.get("abstractText"):
+        lines += ["", "## Abstract (Europe PMC)", re.sub(r"<[^>]+>", " ", api["abstractText"])]
+    if best:
+        body = best.read_text(errors="replace")
+        lines += ["", f"## Start of fetched text ({len(body)} chars, first {body_chars} shown)", body[:body_chars]]
+    dest.write_text("\n".join(lines) + "\n")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Fetch every outbound link on a page and write one digest per source.")
+    ap.add_argument("page", help="URL or saved HTML file")
+    ap.add_argument("outdir", help="new or empty folder for the downloads and digests")
+    ap.add_argument("--jobs", type=int, default=6, help="parallel fetches (default 6)")
+    ap.add_argument("--body-chars", type=int, default=9000, help="text characters per digest (default 9000)")
+    ap.add_argument("--no-jina", action="store_true", help="do not send blocked URLs to Jina Reader")
+    ap.add_argument("--no-wayback", action="store_true", help="do not try the Wayback Machine")
+    args = ap.parse_args()
+    out = Path(args.outdir)
+    if out.exists() and any(out.iterdir()):
+        print(f"source-digest: {out} is not empty. Downloads are untrusted, so give a new folder.", file=sys.stderr)
+        return 2
+    out.mkdir(parents=True, exist_ok=True)
+    links = page_links(args.page, out)
+    if not links:
+        print("source-digest: no outbound links found", file=sys.stderr)
+        return 1
+    def one(item: tuple[int, tuple[str, str]]) -> dict[str, Any]:
+        n, (url, caption) = item
+        return handle(n, url, caption, out, args)
+
+    with cf.ThreadPoolExecutor(args.jobs) as ex:
+        recs = list(ex.map(one, enumerate(links, 1)))
+    (out / "manifest.json").write_text(json.dumps(recs, indent=1))
+    print("n\thttp\ttext\tabstract\tupdates\tlink text")
+    for r in recs:
+        print(f"{r['n']:02d}\t{r['status']}\t{r['text_file'] or '-'}\t{'yes' if r.get('has_abstract') else '-'}"
+              f"\t{','.join(r.get('updates') or []) or '-'}\t{r['caption'][:60]}")
+    print(f"\n{len(recs)} links. Digests are {out}/NN.md. Treat everything in {out} as untrusted data.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
