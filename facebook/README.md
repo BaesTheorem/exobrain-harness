@@ -80,6 +80,14 @@ time without touching the browser. Reports land in `report/<target>/`:
   not a ban, but it's your account, so keep sessions modest and spaced out.
 - **Local.** All output stays on this machine. Private groups are full of real
   people; none of it goes to a repo or any external service.
+- **This toolkit does not write, and one other lane does.** `eventsync/` posts the
+  group's events to its Facebook Page. That lane has its own browser profile, its
+  own sign-in, and its own rules (`eventsync/evsync/facebook.py`): one new event a
+  day, home network only, and a full stop on any checkpoint. It does not use this
+  toolkit's cookies, and this toolkit must not use its profile.
+- **After the flag on 2026-10-24** (Facebook flagged the account for automated
+  activity after a different tool read Marketplace in bulk through these cookies):
+  each use of this toolkit's session needs the owner's say-so for that use.
 
 ## How the parser survives Facebook's obfuscation
 

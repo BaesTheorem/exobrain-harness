@@ -82,14 +82,24 @@ means no cookie or a rejected one: re-run `auth import`, don't retry the command
 
 ## Organizer writes
 
-`create-event`, `publish`, `create-venue`, `delete-event`, and `venues` cover the organizer
-lane. `create-event` makes a **draft** unless `--publish`; publishing is its own prompted
-step. `announceEvent` emails the whole group and is deliberately not implemented, same
-per-send approval rule as Luma blasts.
+`create-event`, `publish`, `edit-event`, `create-venue`, `delete-event`, and `venues` cover the
+organizer lane. `create-event` makes a **draft** unless `--publish`; publishing is its own
+prompted step. `edit-event` sends only the fields it is given. `announceEvent` emails the whole
+group and is deliberately not implemented, same per-send approval rule as Luma blasts.
 
-- **Publishing is the gate, drafting is not.** A draft reaches no member, no group page, and
-  no mail, so drafting a batch and reading it back costs nothing. Publishing is visible to
-  all 622 members at once and cannot be unsent, so it needs Alex's explicit go-ahead.
+- **The KC EA mirrors publish automatically through eventsync** (Alex, 2026-11-29). For any
+  other event on any group, publishing by hand still needs his go-ahead for that event: it is
+  visible to every member at once and cannot be unsent. A draft reaches no member, no group
+  page, and no mail.
+- **A new time or venue on a published event notifies the members who RSVP'd** (Meetup's help
+  page "What notifications Meetup can send"). Check the RSVP count before an `edit-event` by
+  hand.
+- **`--anon` goes before the command** and keeps the login cookie off calls that work without
+  it. Use it to check a write from the logged-out side. `kc_rat_ea` is private, so that read
+  shows id, title, time and status, with no venue.
+- **An empty HTTP 403 on every call** means the edge rule changed again, not that the cookie
+  died. See "The empty 403" in `meetup/README.md` (2026-11-29: the edge wants an
+  `apollographql-client-name` header).
 - **A draft is unannounced, not private.** Anyone querying the group for `status: DRAFT` by
   name gets the id and title back (`venue` comes back null). Fine for mirroring listings
   already public elsewhere; not a place to park anything private.
@@ -103,12 +113,15 @@ per-send approval rule as Luma blasts.
 
 ## Mirroring Luma onto Meetup
 
-`bin/luma-to-meetup` (harness root) syncs the KC EA Luma calendar to `kc_rat_ea`. Luma is the
-source of truth; the script only creates, never edits or deletes, so hand edits on the Meetup
-side survive. Each listing opens with a link back to its Luma page. Runs are idempotent
-(matching spans drafts and published alike) and drafts unless `--publish`; `--dry-run` and
-`--until` bound a run. Venues live in a checked lookup table in the script, and an
-unrecognized venue stops the run rather than guessing an address members would drive to.
+`eventsync/` (harness root) keeps `kc_rat_ea` in step with the KC EA Luma calendar: it
+creates, corrects time and venue, and deletes the mirror of an event that Luma reports as
+cancelled. Luma is the source of truth, and a hand edit to a mirror's title or text survives.
+Each listing opens with a link back to its Luma page. Venues come from the checked list
+`eventsync/venues.json`. Rules and commands: the `/luma` skill, section "Mirrors (eventsync)".
+
+Superseded 2026-11-29: `bin/luma-to-meetup` (create-only, drafts unless `--publish`) is
+removed, and the rule "publishing needs Alex's explicit go-ahead" no longer holds for these
+mirrors.
 
 ## Feeding /local-events
 

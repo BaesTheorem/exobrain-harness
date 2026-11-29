@@ -1,6 +1,6 @@
 ---
 name: luma
-description: Manage Luma (luma.com) events for the Kansas City EA calendar through the cookie-auth write lane -- create, clone, update, cancel events and read guest lists on the free plan via bin/luma. Use when the user mentions Luma or lu.ma, wants to create/reschedule/cancel an EA event (coffee, coworking, book club), change venues or times on the events calendar, check RSVPs or guests, or automate anything on luma.com.
+description: Manage Luma (luma.com) events for the Kansas City EA calendar through the cookie-auth write lane -- create, clone, update, cancel events and read guest lists on the free plan via bin/luma. Use when the user mentions Luma or lu.ma, wants to create/reschedule/cancel an EA event (coffee, coworking, book club), change venues or times on the events calendar, check RSVPs or guests, automate anything on luma.com, or keep the event mirrors on Meetup, LessWrong, the EA Forum and the Facebook Page in step with Luma (eventsync: 'sync my events', 'post this event everywhere', 'is the Meetup listing right').
 ---
 
 # Luma -- Event Management Reference
@@ -46,39 +46,51 @@ Every subcommand accepts `--calendar`; without it they act on KC EA. Times are e
 4. **Verify writes through the public read side**, not the write response: re-pull `calendar/get-items` (unauthenticated) or the event page and diff the field you wrote. Same-instrument verification proves nothing.
 5. **Bulk edits touch future events only.** Past events are records; leave them.
 6. **Test events are `--visibility private` and cancelled immediately after.** Creation alone does not email calendar subscribers, and private events never render on the public calendar.
-7. **Mirror every change to Meetup.** Luma is where these events are authored, but the Meetup group is a mirror much of the membership still watches. After *any* create, reschedule, venue move, or cancellation on the Luma side, run `bin/luma-to-meetup` and act on what it reports. See below.
+7. **Every change goes to the mirrors through eventsync.** Luma is where these events are written. Meetup, LessWrong, the EA Forum and the Facebook Page are mirrors. After *any* create, reschedule, venue move, or cancellation on the Luma side, run `eventsync/bin/eventsync apply` and read what it reports, or leave it to the launchd job (three runs a day). See below.
 
-## Mirroring to Meetup
+## Mirrors (eventsync)
 
-The KC EA calendar mirrors onto the Meetup group `kc_rat_ea` (622 members, Alex organizes).
-Luma authors; Meetup follows. `bin/luma-to-meetup` carries the creates.
+`eventsync/` copies the KC EA calendar to the Meetup group `kc_rat_ea`, the LessWrong group
+page, the EA Forum group page and the Facebook Page, and keeps the copies right. Its README
+and the `INVARIANTS` block of each module are the reference.
 
 ```bash
-bin/luma-to-meetup --dry-run     # what it would create, plus any drift
-bin/luma-to-meetup               # create the missing events as drafts
-bin/luma-to-meetup --publish     # create and publish in one pass
-meetup publish EVT               # publish one existing draft
+eventsync/bin/eventsync plan      # the difference, no write
+eventsync/bin/eventsync apply     # do it now (the schedule obeys "mode" in eventsync/config.json)
+eventsync/bin/eventsync status    # each event, each mirror, each lane
 ```
 
-- **Every listing opens with `Also on Luma: https://luma.com/<slug>`.** The script writes that
-  line; keep it on anything created by hand, so the Meetup listing always points back at the
-  Luma event it mirrors.
-- **It only creates.** Reschedules, retitles, and venue moves do **not** propagate, because
-  `editEvent` is unbuilt: fix those on the Meetup listing by hand, or delete the Meetup event
-  and re-run. Runs are idempotent (matching spans drafts and published), so re-running is safe.
-- **Cancellations do not propagate either, so delete the mirror yourself.** Every run reports
-  Meetup events with no matching future Luma event, which is what a Luma cancellation looks like
-  from this side. When the orphan is one you just cancelled on Luma, delete it without asking:
-  `meetup delete-event <id> --yes`, then `meetup event <id>` should report no event (Alex,
-  2026-09-24: "Always"). Mention the RSVP count in your report, since a deletion with RSVPs mails
-  those members. An orphan you did *not* cancel is drift of unknown cause: surface it instead.
-- **Publishing needs Alex's explicit go-ahead, drafting does not.** A draft reaches no member
-  and sends no mail, so drafting a batch and reading it back is free. Publishing is visible to
-  all 622 members at once and cannot be unsent.
-- **Venues are a checked lookup table inside the script, never a search.** An unrecognized venue
-  stops the run instead of guessing a street address members would drive to. Add a new one only
-  after confirming its address against Google; the `/meetup` skill explains why Meetup's own
-  venue search is not trustworthy for this.
+Current rules (Alex, 2026-11-29):
+
+- **All public events go to each platform, and publish, change and cancel are automatic.**
+  No go-ahead for a publish. The tool's guards are correctness checks only.
+- **Every mirror opens with `Also on Luma: https://luma.com/<slug>`.** eventsync writes that
+  line, and it is how eventsync finds a mirror again. Keep it on anything made by hand.
+- **Time and venue: Luma wins. Title and text: a hand edit on the mirror stays.**
+- **A Luma cancellation removes the Meetup mirror and marks the forum mirrors `[Cancelled]`.**
+  The digest gives the RSVP count of each. The evidence is Luma's own `event-deleted` answer.
+  An event that is only absent from the feed is reported and left alone: after Alex confirms,
+  `eventsync cancel EVT --apply`.
+- **Venues are a checked list, `eventsync/venues.json`, keyed by Google place id.** An event at
+  a venue that is not there is held and reported. Add a venue only after its address is
+  confirmed. A private address never goes in (the repo is public): put that event's slug in
+  `skip_slugs` in `eventsync/config.json`.
+- **Group-wide mail is still per-send.** Luma blasts and Meetup's `announceEvent` are not
+  built, and each send needs Alex's go-ahead for that send.
+- **The Facebook Page lane has its own pace** (one new event a day, home network, VPN off,
+  stop on any checkpoint). Any other use of Alex's Facebook session still needs his say-so
+  each time.
+
+### Corrections (superseded rules, kept as data)
+
+- 2026-11-29: `bin/luma-to-meetup` is removed. It could only create, so a reschedule, a venue
+  move and a cancellation did not reach Meetup, and its match on title and start minute broke
+  when an event moved. eventsync replaces it.
+- 2026-11-29: "Publishing needs Alex's explicit go-ahead, drafting does not" (2026-09-08) is
+  superseded. Alex chose automatic publish for every platform when eventsync was planned.
+- 2026-11-29: "When the orphan is one you just cancelled on Luma, delete it without asking:
+  `meetup delete-event <id> --yes`" (Alex, 2026-09-24: "Always") is now what eventsync does.
+  The part that stays: an orphan that nobody cancelled is drift, so report it and do not act.
 
 ## API Map (for extending beyond the CLI)
 
@@ -87,10 +99,12 @@ Host is **`api.luma.com`**. The legacy `api.lu.ma` host still serves some reads 
 | Call | Notes |
 |---|---|
 | `GET /user` | Auth check; returns the logged-in user |
-| `GET /calendar/get-items?calendar_api_id=&period=future\|past&pagination_limit=` | **No auth needed** on public calendars; full event objects incl. venue blocks |
+| `GET /calendar/get-items?calendar_api_id=&period=future\|past&pagination_limit=` | **No auth needed** on public calendars; full event objects incl. venue blocks. Paged: `has_more` and `next_cursor`, passed back as `pagination_cursor=` |
 | (none found) | There is no endpoint that lists *your* calendars. `calendar/list`, `user/get-calendars`, `calendar/list-user-calendars`, `home/get-calendars` all 404. Calendar ids have to be supplied by hand, hence `LUMA_CALENDARS`. |
 | `GET /calendar/get?api_id=` | Calendar metadata; no auth needed |
 | `GET /ics/get?entity=calendar&id=` | iCal feed; no auth needed |
+| `GET /event/get?event_api_id=` | One event by id, **no auth needed**: the same data as the event page, with `description_mirror`. A cancelled event answers **HTTP 400 `{"code":"event-deleted"}`**, an id that never existed answers 404 (checked 2026-11-29 on a private test event). This is the cancel evidence eventsync uses |
+| `GET /url?url=<slug>` | The same data by slug, as `{kind: "event", data}`; no auth needed. 404 after a cancel |
 | `POST /event/create` | Whole event in one request; see payload rules below |
 | `POST /event/admin/update` | `event_api_id` + only the fields to change; accepts `geo_address_json` + `coordinate` for venue moves |
 | `POST /event/admin/cancel-event` | Requires `should_refund` (bool) or it 400s |
@@ -106,7 +120,8 @@ Host is **`api.luma.com`**. The legacy `api.lu.ma` host still serves some reads 
 - **Venues need a fully resolved Google Places block** in `geo_address_json` (place_id, full_address, city/region/country fields, `place_coordinate`) plus a top-level `coordinate`. Plain address strings are rejected. Use `--venue` (which resolves one) or lift a block from an existing event. The venue note ("we'll have a table sign") is the `description` key **inside** `geo_address_json`.
 - **Getting a Google place id without a Google key.** Luma's web venue picker uses the Places JS SDK behind a referrer-restricted browser key, so there is nothing to borrow, and there is no Luma endpoint that searches places by text (only `resolve-place-id`, which needs the id you don't have yet). Google Maps' own **embed** serves the id in plain HTML: `https://maps.google.com/maps?output=embed&q=<address>`, then grep `ChIJ[A-Za-z0-9_-]+`. The main Maps page is JS-rendered and has nothing to grep. `google_place_id()` in `bin/luma` does this.
 - **Cross-check the geocode.** Nominatim (`nominatim.openstreetmap.org/search?format=jsonv2`) is a free second opinion on the coordinates before a bulk venue move. Its business search is weak, so query the bare street address.
-- **Cloudflare blocks non-browser user agents** (error 1010 on python-urllib's default). Send a browser UA on every request.
+- **Cloudflare blocks non-browser user agents** (error 1010 on python-urllib's default). Send a browser UA on every request. A named client passes: `exobrain-harness/1.0 (+repo URL)` got 200 on the API and on an event page (2026-11-29).
+- **`create` with no venue gets the bare 400** (seen 2026-11-29: `location_type: "tbd"` with a null venue block). Until that payload is found, create with `--venue` or `--venue-from EVT`.
 - **Cookie lifecycle**: the session key dies when the user logs out of that browser session. `401`, or `403` mentioning code 1010, means re-copy it: DevTools > Application > Cookies > luma.com > `luma.auth-session-key`, paste into `.env`.
 
 ## If Official Access Is Ever Wanted
