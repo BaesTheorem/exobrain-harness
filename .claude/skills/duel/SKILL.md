@@ -160,6 +160,19 @@ What the prompt kinds mean:
 
 Things the board render makes easy to get wrong anyway:
 
+- **Read the `ATTACK` line in any Battle Phase window.** It names the attacker
+  and its target (or `directly`); `(finished)` means that attack is over. Pick a
+  boost or a battle trap by it, not by a guess.
+- **Never chain `answer <id> 0` blind in a Battle Phase.** In the battle `menu`,
+  option 0 can be a set Icarus Attack or a quick effect, not "Proceed to attack
+  declarations". Read the options first. This fired an Icarus that killed MIST's
+  own monster on 2026-11-29.
+- **Against an Assault Mode dragon (Edison), every activation can be negated
+  and the card destroyed.** It tributes itself to do it and returns in the End
+  Phase. Feed it a cheap activation first, then do the real play or attack in
+  the gap. Optional triggers on a key monster (Armor Master's Wedge Counter)
+  are a liability: decline them. Battle and passive effects do not trigger it.
+
 - **Check `MY s/t` for `{FIELD}` before activating a Field Spell.** A second copy
   destroys your own. This was MIST's first-ever misplay and the reason the
   executor now shows the whole menu instead of one card at a time.
