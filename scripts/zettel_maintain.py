@@ -666,7 +666,7 @@ def main(argv=None) -> int:
         link = "obsidian://open?vault=Exobrain&file=" + str(note.relative_to(sm.VAULT).with_suffix("")).replace(" ", "%20")
         msg = (f"Zettel maintenance: {len(ch.written)} notes touched; health {delta or 'unchanged'}"
                + (f"; {len(ch.alex)} open threads need you" if ch.alex else "")
-               + ("; INJECTION SCAN FLAGGED OUTPUT" if flagged else ""))
+               + (f"; injection scan hit: {sm.describe_flags(flagged)}" if flagged else ""))
         try:
             subprocess.run([str(NOTIFY), msg, "Zettelkasten", "Purr", link, "--discord",
                             "--context", "\n".join(body)[:4000]], timeout=60, check=False)

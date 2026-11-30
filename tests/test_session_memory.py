@@ -305,3 +305,13 @@ def test_link_only_update_keeps_updated_date(sm):
     assert sm.split_frontmatter(a.read_text())[0]["updated"] == "2026-09-01"
     store.update({"id": zid_a, "append": "Changed."}, later, "[[m]]")
     assert sm.split_frontmatter(a.read_text())[0]["updated"] == "2026-10-15"
+
+
+def test_describe_flags_names_the_signature_file_and_count(sm):
+    assert sm.describe_flags([]) == ""
+    one = sm.describe_flags(["/v/Claude/Structure/auth.md:23: exfiltration: Backup upload token"])
+    assert one == 'exfiltration in Structure/auth.md:23 "Backup upload token"'
+    two = sm.describe_flags(["/v/Claude/Zettel/a b.md:12: permission_escalation: MIST_UNATTENDED",
+                             "/v/Claude/Zettel/c.md:1: secrecy: x"])
+    assert two.startswith("permission_escalation in Zettel/a b.md:12")
+    assert two.endswith("(+1 more in injection-scan.log)")

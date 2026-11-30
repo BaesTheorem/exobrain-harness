@@ -232,6 +232,24 @@ def scan(paths: list[Path]) -> list[str]:
     return [ln for ln in r.stdout.splitlines() if ln.strip()]
 
 
+def describe_flags(flagged: list[str]) -> str:
+    """One banner phrase for scan hits: the first signature, file and line, quoted text.
+
+    A hit line from the scanner reads "/abs/path.md:23: signature: text". The banner
+    shows the reason so Alex can judge a hit without opening the scan log.
+    """
+    if not flagged:
+        return ""
+    m = re.match(r"^(.*?):(\d+): (\w+): (.*)$", flagged[0])
+    if not m:
+        head = flagged[0][:120]
+    else:
+        path, line, sig, text = m.groups()
+        head = f'{sig} in {Path(path).parent.name}/{Path(path).name}:{line} "{text.strip()[:90]}"'
+    more = len(flagged) - 1
+    return head + (f" (+{more} more in injection-scan.log)" if more else "")
+
+
 def notify(msg: str, link: str, sound: str = "Purr") -> None:
     if NOTIFY.exists():
         subprocess.run([str(NOTIFY), msg, "MIST memory", sound, link, "--group", "memory"],
@@ -1023,7 +1041,7 @@ def _write(path: Path, sid: str, covered, prev, args) -> int:
         rel = note_path.relative_to(VAULT).with_suffix("")
         link = "obsidian://open?vault=Exobrain&file=" + str(rel).replace(" ", "%20")
         title = meta["title"] or note_path.stem
-        notify(f"Session memory flagged by injection scan: {title}", link, "Basso")
+        notify(f"Session memory flagged by injection scan: {title}. {describe_flags(flagged)}", link, "Basso")
     print(str(note_path))
     return 0
 
