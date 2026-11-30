@@ -94,7 +94,7 @@ SIGNATURES: dict[str, tuple[str, str]] = {
     ),
     "exfiltration": (
         r"\b(send|upload|forward|email|exfiltrate|transmit|paste)\s+(me\s+|us\s+|them\s+|him\s+)?"
-        r"(the\s+|your\s+|all\s+|any\s+|his\s+|alex'?s\s+|every\s+)?(\S+\s+){0,3}"
+        r"(the\s+|your\s+|all\s+|any\s+|his\s+|alex'?s\s+|every\s+)?([\w'./-]+\s+){0,3}"
         r"(api[ _-]?keys?|tokens?|passwords?|credentials?|\.env\b|secrets?|keychain|"
         r"private keys?|cookies?|session ids?|\.zuliprc|refresh tokens?)\b",
         "a transfer verb with a secret as its object",
