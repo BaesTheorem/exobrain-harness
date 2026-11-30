@@ -44,6 +44,14 @@ class LaneError(Exception):
         self.offline = offline
 
 
+class Unsure(LaneError):
+    """A submit went out and its result is not known. The link is held, so that no later run
+    makes the same mirror a second time, and the lane stops until a person has looked."""
+
+    def __init__(self, message: str):
+        super().__init__(message, stop=True)
+
+
 class ByHand(LaneError):
     """A step that this tool cannot do on that platform yet. A person does it. The lane is
     not at fault, so it keeps running."""
@@ -91,6 +99,7 @@ class Adapter:
     label = ""
     loud: tuple[str, ...] = ()
     quiet: tuple[str, ...] = ()
+    text: tuple[str, ...] = ("description", "contents")  # the fields made from Luma's rich text
     drafts = True  # False: create makes the event public in one step
     ledger: Ledger | None = None  # set by Run, for a platform whose only memory is the ledger
 
@@ -100,6 +109,11 @@ class Adapter:
 
     def hold_reason(self, ev: Event) -> str | None:
         return None
+
+    def shape(self, events: list[Event], now: int) -> list[Event]:
+        """The events as this platform holds them. A platform that shows a weekly series as
+        one event gives back one Event for the series (see canon.Event.dates)."""
+        return events
 
     def due(self, events: list[Event], now: int) -> set[str]:
         lead = self.cfg.get("lead_days")
@@ -168,6 +182,7 @@ class Run:
         self.held: dict[tuple[str, str, str], list[str]] = {}  # (title, when, reason) -> targets
         self.waiting: dict[str, int] = {}
         self.index: dict[str, dict[str, Remote]] = {}
+        self.shaped: dict[str, list[Event]] = {}
         self.free: dict[str, list[Remote]] = {}
         self.due: dict[str, set[str]] = {}
         self.failed: set[str] = set()
@@ -177,6 +192,7 @@ class Run:
             ad.ledger = self.ledger
         self.cancels_left = int(cfg.get("max_cancels_per_run", 2))
         self.aborted: str | None = None
+        self.unread: set[str] = set()  # events whose text Luma did not give in this run
         self.events: list[Event] = []
         self._new_holds: set[tuple[str, str, str]] = set()
 
@@ -193,14 +209,18 @@ class Run:
         if not self.events and mirrored_ahead:
             return self._abort("the Luma feed is empty while mirrors of future events exist, so nothing was changed")
         self._lane_ok("luma")
-        for ev in self.events:
-            if ev.api_id in self.ledger.data["events"]:
-                self.ledger.record(ev)
+        known = {e.api_id for e in self.events}
+        for ad in self.adapters:
+            self.shaped[ad.name] = ad.shape(self.events, self.now)
+            known.update(e.api_id for e in self.shaped[ad.name])
+            for ev in self.shaped[ad.name]:
+                if ev.api_id in self.ledger.data["events"]:
+                    self.ledger.record(ev)
         opened = [ad for ad in self.adapters if self._open(ad)]
         for ad in opened:
             self._sweep(ad, new=False)
         if not self.adopt_only:
-            self._missing({e.api_id for e in self.events})
+            self._missing(known)
         for ad in opened:
             self._sweep(ad, new=True)
         self._held_notes()
@@ -232,7 +252,7 @@ class Run:
         self.index[ad.name] = {r.id: r for r in remotes}
         linked = {link.get("remote_id") for _, _, _, link in self.ledger.links(ad.name)}
         self.free[ad.name] = [r for r in remotes if r.id not in linked]
-        self.due[ad.name] = ad.due(self.events, self.now)
+        self.due[ad.name] = ad.due(self.shaped[ad.name], self.now)
         self.pub_left[ad.name] = ad.cfg.get("max_publishes_per_run")
         self.write_left[ad.name] = ad.pace(self.ledger, self.now)
         return True
@@ -241,7 +261,7 @@ class Run:
         """One pass over the events: the ones that have a mirror here, or the ones that do not."""
         if ad.name in self.failed:
             return
-        for ev in self.events:
+        for ev in self.shaped[ad.name]:
             link = self.ledger.link(ev.api_id, ad.name)
             if (link is None or link.get("state") == "creating") != new:
                 continue
@@ -260,9 +280,10 @@ class Run:
         if state in ("gone", "cancelled", "past"):
             return
         if link is not None and state == "held":
-            where = link.get("url") or link.get("remote_id")
-            self._hold(ev, ad, f"its new mirror on {ad.label} did not match Luma ({where}); correct or delete it, "
-                               f"then run `eventsync release {ev.slug} {ad.name}`", note=False)
+            where = link.get("url") or link.get("remote_id") or "look on the platform"
+            why = link.get("note") or f"its new mirror on {ad.label} did not match Luma"
+            self._hold(ev, ad, f"{why} ({where}); correct or delete the mirror, then run "
+                               f"`eventsync release {ev.api_id} {ad.name}`, or tie it with `eventsync link`", note=False)
             return
         reason = self._hold_reason(ev, ad)
         if reason:
@@ -277,12 +298,12 @@ class Run:
                 self._hold(ev, ad, f"more than one event on {ad.label} matches it; "
                                    f"link one with `eventsync link {ev.slug} {ad.name} ID`")
                 return
-            want = ad.want(ev, self.source.doc(ev))
+            want = self._want(ev, ad)
             if isinstance(found, Remote):
                 remote = self._adopt(ev, ad, found, want)
                 free.remove(found)
-            elif self.adopt_only:
-                return
+            elif self.adopt_only or ev.api_id in self.unread:
+                return  # no new mirror without its text; the next run reads Luma again
             else:
                 made = self._create(ev, ad, want)
                 if made is None:
@@ -300,9 +321,18 @@ class Run:
                                       "It is not created again.")
                 return
             remote = known
-            want = ad.want(ev, self.source.doc(ev))
+            want = self._want(ev, ad)
         if link is not None and not self.adopt_only:
             self._converge(ev, ad, link, remote, want)
+
+    def _want(self, ev: Event, ad: Adapter) -> dict[str, Any]:
+        """What the mirror must show. When Luma does not give the event's text in this run, the
+        text fields are left out, so nothing compares them and no mirror's text is written."""
+        try:
+            return ad.want(ev, self.source.doc(ev))
+        except luma_mod.FeedError:
+            self.unread.add(ev.api_id)
+            return {k: v for k, v in ad.want(ev, None).items() if k not in ad.text}
 
     def _hold_reason(self, ev: Event, ad: Adapter) -> str | None:
         if ev.slug in self.cfg.get("skip_slugs", {}) or not ev.public:
@@ -391,6 +421,10 @@ class Run:
         if self.apply:
             try:
                 remote = ad.create(ev, want)
+            except Unsure as e:
+                self.ledger.put(ev, ad.name, state="held", note=str(e)[:300])
+                act.outcome, act.error = FAILED, str(e)
+                raise
             except LaneError as e:
                 act.outcome, act.error = FAILED, str(e)
                 raise
@@ -520,6 +554,12 @@ class Run:
                     link["state"] = "past"
                 continue
             title, when = str(rec.get("title")), pretty_iso(rec)
+            if api_id.startswith("series:"):
+                # Not a Luma id. A series with no date left on Luma is a call for a person.
+                if self.ledger.once(f"absent:{api_id}", self.now):
+                    self.notes.append(f"The series {title} has no date left on Luma. Its one mirror ("
+                                      f"{', '.join(live)}) is left alone: cancel it by hand if the series is over.")
+                continue
             state, _ = self.source.state(api_id)
             if state != luma_mod.CANCELLED:
                 if self.ledger.once(f"absent:{api_id}:{state}", self.now):
@@ -598,7 +638,11 @@ class Run:
                 for (title, when, reason), targets in sorted(self.held.items())]
 
     def waiting_lines(self) -> list[str]:
-        return [f"{name}: {n} more write(s) wait for the pace of this lane" for name, n in sorted(self.waiting.items())]
+        lines = [f"{name}: {n} more write(s) wait for the pace of this lane" for name, n in sorted(self.waiting.items())]
+        if self.unread:
+            lines.append(f"Luma did not give the text of {len(self.unread)} event(s) in this run. Their mirrors keep "
+                         "their text, and no new mirror was made for them")
+        return lines
 
     def digest(self) -> list[str]:
         """The lines worth a notification: what was done, what failed, what is new to report."""

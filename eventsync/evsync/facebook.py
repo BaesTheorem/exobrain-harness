@@ -9,10 +9,14 @@ different tool read Marketplace in bulk through its cookies):
   the client hints change together. No window opens during a run.
 - The lane runs only on the home network with the VPN off, inside the daytime hours in
   config.json. A login from a new address is itself a signal.
-- Pace: one new event a day, in one of the day's runs, picked by the date. A weekly series
+- Pace: one new event a day. A weekly series
   is ONE repeating Facebook event (the form's "Repeat event", Weekly, with an end date), as
   the owner decided on 2026-11-29. A single event goes up ``oneoff_lead_days`` before it. A
-  time correction or a cancel does not wait for the day's pick (one of those a day).
+  time correction or a cancel has its own count (one of those a day).
+- A run that is away from home, on the VPN or outside the hours writes nothing and is not a
+  fault: the lane waits for a run that is none of those.
+- A submit whose result is not known (no event page came up) holds that link and stops the
+  lane. It is never tried a second time without a person, because the event can be there.
 - The session must act as the Page. From the personal profile the form offers no other host.
   The switch is the account menu's own "Switch to <Page name>" control, and it stays in the
   lane's browser profile after that.
@@ -52,7 +56,6 @@ THE EVENT FORM, as the Page (seen in a supervised session on 2026-11-29; it will
 
 from __future__ import annotations
 
-import hashlib
 import json
 import platform
 import random
@@ -69,7 +72,7 @@ from zoneinfo import ZoneInfo
 from evsync import config
 from evsync.canon import Event, body, series_key
 from evsync.ledger import LIVE_STATES, Ledger
-from evsync.reconcile import Adapter, ByHand, LaneError, Remote
+from evsync.reconcile import Adapter, ByHand, LaneError, Remote, Unsure
 
 HOME = "https://www.facebook.com/"
 WALL_URL = ("/checkpoint", "/login", "/recover", "/two_step_verification", "/captcha", "/privacy/consent")
@@ -78,7 +81,6 @@ WALL_TEXT = (
     "confirm your identity", "unusual activity", "security check", "enter the characters you see",
     "your account has been locked", "suspect automated", "to prevent any misuse", "log in to continue",
 )
-RUN_HOURS = ((0, 12), (12, 16), (16, 24))  # which of the day's three scheduled runs this is
 
 
 def profile_dir() -> Path:
@@ -130,16 +132,6 @@ def vpn_off() -> bool:
 
 def day_of(now: int, tz: str) -> str:
     return datetime.fromtimestamp(now, ZoneInfo(tz)).strftime("%Y-%m-%d")
-
-
-def run_slot(now: int, tz: str) -> int:
-    hour = datetime.fromtimestamp(now, ZoneInfo(tz)).hour
-    return next(i for i, (a, b) in enumerate(RUN_HOURS) if a <= hour < b)
-
-
-def slot_for(day: str, salt: str) -> int:
-    """Which of the day's runs makes the new event. It changes from day to day."""
-    return int(hashlib.sha256(f"{salt}:{day}".encode()).hexdigest(), 16) % len(RUN_HOURS)
 
 
 # -- the browser -------------------------------------------------------------------------------
@@ -478,73 +470,276 @@ def cmd_drive(submit_ok: bool = False, idle: int = 420) -> int:
     return 0
 
 
+# -- the form, by script ----------------------------------------------------------------------
+
+DATE_FIELD = re.compile(r"^[A-Z][a-z]{2} \d{1,2}, \d{4}$")
+
+READ_JS = """() => {
+    const dialogs = [...document.querySelectorAll('[role=dialog]')].filter(d => d.getClientRects().length);
+    const form = dialogs[dialogs.length - 1];
+    if (!form) return null;
+    const out = {labels: [...form.querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label'))};
+    for (const label of form.querySelectorAll('label')) {
+        const field = label.querySelector('input, textarea');
+        const name = (label.getAttribute('aria-label') || (label.innerText || '').trim().split('\\n')[0]).trim();
+        if (field && name) out[name] = field.value;
+    }
+    for (const field of form.querySelectorAll('input[aria-label], textarea[aria-label]')) out[field.getAttribute('aria-label')] = field.value;
+    const submit = [...form.querySelectorAll('[role=button]')].find(b => (b.getAttribute('aria-label') || b.innerText || '').trim() === 'Create event');
+    out.submit_ready = !!submit && submit.getAttribute('aria-disabled') !== 'true';
+    return out;
+}"""
+
+
+def clock(ts: int, tz: str) -> str:
+    """A time as the form's options name it: "11:00 AM"."""
+    dt = datetime.fromtimestamp(ts, ZoneInfo(tz))
+    return f"{dt.hour % 12 or 12}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
+
+
+def day(ts: int, tz: str) -> str:
+    """A date as the form's date field shows it: "Dec 6, 2026"."""
+    dt = datetime.fromtimestamp(ts, ZoneInfo(tz))
+    return f"{dt:%b} {dt.day}, {dt.year}"
+
+
+def weekly(dates: list[tuple[int, int]], tz: str) -> bool:
+    """True when the dates are one unbroken weekly chain at one local time and one length."""
+    local = [datetime.fromtimestamp(a, ZoneInfo(tz)) for a, _ in dates]
+    steps = {(b.date() - a.date()).days for a, b in zip(local, local[1:], strict=False)}
+    return (len(dates) > 1 and steps == {7} and len({d.strftime("%H:%M") for d in local}) == 1
+            and len({b - a for a, b in dates}) == 1)
+
+
+def _option(page: Any, name: str) -> Any:
+    """The visible option with this exact name. The form shows each option two times with the
+    same name (one inside the other), so the first of them stands for both."""
+    found = page.get_by_role("option", name=name, exact=True)
+    seen = [found.nth(i) for i in range(found.count()) if found.nth(i).is_visible()]
+    if not seen:
+        raise ValueError(f"no visible option named {name!r}")
+    return seen[0]
+
+
+def _date_field(page: Any, text: str, label: str) -> None:
+    """Type a date into the date field that sits before the focused time field (Shift+Tab),
+    and check that the form took it."""
+    page.keyboard.press("Shift+Tab")
+    pause(page, 0.4, 0.9)
+    held = page.evaluate("() => (document.activeElement && document.activeElement.value) || ''")
+    if not DATE_FIELD.match(held):
+        raise ValueError(f"the field before the time field holds {held!r}, not a date")
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type(text, delay=random.randint(70, 130))
+    pause(page, 0.4, 0.9)
+    page.keyboard.press("Tab")
+    pause(page, 0.8, 1.6)
+    if page.get_by_role("button", name=f"{label}, Selected: {text}", exact=True).count() != 1:
+        raise ValueError(f"the form did not take {text!r} as the {label.lower()}")
+
+
+def fill_form(page: Any, f: dict[str, Any]) -> None:
+    """Fill the open "Create event" dialog. Each control is found by its role and label, in
+    the order that worked in the supervised session. Nothing here presses "Create event"."""
+    host = f"{f['page_name']}, Host - Your profile, select event host"
+    if page.get_by_role("button", name=host, exact=True).count() != 1:
+        raise ValueError(f"the form's host is not the Page {f['page_name']!r}")
+    _one(page, "textbox", "Event name").click()
+    pause(page, 0.3, 0.9)
+    page.keyboard.type(f["title"], delay=random.randint(70, 130))
+    pause(page)
+    _one(page, "combobox", "Start time").click()
+    pause(page, 0.8, 1.6)
+    _option(page, f["start_time"]).click()
+    pause(page)
+    _date_field(page, f["start_date"], "Start date")
+    if f.get("until_date"):
+        _one(page, "button", "Repeat event").click()
+        pause(page)
+        _one(page, "combobox", "Frequency").click()
+        pause(page, 0.8, 1.6)
+        _option(page, "Weekly").click()
+        pause(page)
+    elif f.get("end_time"):
+        _one(page, "button", "Add end date and time").click()
+        pause(page)
+    if f.get("end_time"):
+        _one(page, "combobox", "End time").click()
+        pause(page, 0.8, 1.6)
+        _option(page, f["end_time"]).click()
+        pause(page)
+        _date_field(page, f.get("until_date") or f["end_date"], "End date")
+    _one(page, "combobox", "Is it in person or virtual?").click()
+    pause(page, 0.8, 1.6)
+    _option(page, "In person").click()
+    pause(page)
+    _one(page, "combobox", "Add location").click()
+    pause(page, 0.3, 0.9)
+    page.keyboard.type(f["place"], delay=random.randint(70, 130))
+    first = None
+    for _ in range(16):
+        page.wait_for_timeout(500)
+        shown = page.get_by_role("option")
+        names = [shown.nth(i).get_attribute("aria-label") or shown.nth(i).inner_text() for i in range(min(shown.count(), 4))]
+        if names:
+            first = " ".join(names[0].split())
+            break
+    if not first or not first.startswith(f["place"]) or f["street"] not in first:
+        raise ValueError(f"the first place that Facebook offers is {first!r}, not {f['place']!r} at {f['street']!r}")
+    if (page.evaluate(READ_JS) or {}).get("submit_ready"):
+        raise ValueError("the submit button is active before the place is chosen, so no Enter key is safe here")
+    page.keyboard.press("ArrowDown")
+    pause(page, 0.4, 0.9)
+    page.keyboard.press("Enter")
+    pause(page)
+    _one(page, "textbox", "What are the details?").click()
+    pause(page, 0.3, 0.9)
+    page.keyboard.insert_text(f["details"])
+    pause(page)
+    page.keyboard.press("Tab")
+    pause(page)
+
+
+def form_problems(page: Any, f: dict[str, Any]) -> list[str]:
+    """What the filled form shows against what was asked. An empty list is the go-ahead."""
+    got = page.evaluate(READ_JS)
+    if not got:
+        return ["the event form is not open"]
+    labels = set(got.get("labels") or [])
+    want = {"Event name": f["title"], "Start date": f["start_date"], "Start time": f["start_time"], "Add location": f["place"]}
+    if f.get("end_time"):
+        want["End time"] = f["end_time"]
+        want["End date"] = f.get("until_date") or f["end_date"]
+    bad = [f"{k} is {got.get(k)!r}, not {v!r}" for k, v in want.items() if got.get(k) != v]
+    if " ".join(str(got.get("What are the details?") or "").split()) != " ".join(f["details"].split()):
+        bad.append("the details text is not what was sent")
+    for check in (f"Start date, Selected: {f['start_date']}", f"{f['page_name']}, Host - Your profile, select event host"):
+        if check not in labels:
+            bad.append(f"no control reads {check!r}")
+    if f.get("until_date") and f"End date, Selected: {f['until_date']}" not in labels:
+        bad.append(f"the repeat does not end on {f['until_date']}")
+    if not got.get("submit_ready"):
+        bad.append('"Create event" is not active')
+    return bad
+
+
 # -- the adapter -------------------------------------------------------------------------------
 
 
 class Facebook(Adapter):
     name = "facebook"
     label = "Facebook"
-    loud = ("start", "end", "venue")
+    loud = ("when", "venue")
     quiet = ("title", "description")
     drafts = False
 
     def __init__(self, cfg: dict[str, Any], venues: dict[str, dict[str, Any]]):
         super().__init__(cfg, venues)
         self.tz = str(cfg.get("timezone") or "America/Chicago")
+        self.clock = time.time
+
+    # -- which events, and when ----------------------------------------------------------------
+
+    def shape(self, events: list[Event], now: int) -> list[Event]:
+        """A title with two or more dates ahead is one series event. So is a title whose series
+        event is already in the ledger, down to its last date."""
+        groups: dict[str, list[Event]] = {}
+        for ev in sorted(events, key=lambda e: e.start):
+            if ev.start > now and ev.public and not ev.online:
+                groups.setdefault(series_key(ev.title), []).append(ev)
+        out: list[Event] = []
+        for key, group in groups.items():
+            api_id = f"series:{key}"
+            kept = self.ledger is not None and (self.ledger.link(api_id, self.name) or {}).get("state") in LIVE_STATES
+            if len(group) < 2 and not kept:
+                out.extend(group)
+                continue
+            first = group[0]
+            one_venue = len({e.place_id for e in group}) == 1
+            out.append(Event(
+                api_id=api_id, slug=str(self.cfg.get("calendar_slug") or first.slug), title=first.title,
+                start=first.start, end=first.end, timezone=first.timezone, online=False, public=True,
+                place_id=first.place_id if one_venue else None,
+                venue_label=first.venue_label if one_venue else "more than one venue", address=first.address,
+                venue_note=first.venue_note, address_shown=all(e.address_shown for e in group),
+                cover_url=first.cover_url, guests=sum(e.guests for e in group),
+                dates=tuple((e.start, e.end) for e in group), doc_id=first.api_id,
+            ))
+        return sorted(out, key=lambda e: (e.start, e.api_id))
 
     def due(self, events: list[Event], now: int) -> set[str]:
-        """One mirror for each series (its next date carries it), and each single event
-        inside its lead.
-
-        Not finished: the ledger still ties that mirror to the series' next date, so the link
-        would not carry over to the date after it. The steps that make an event must first
-        give a series its own ledger entry. The lane stays off in config.json until then."""
         lead = int(self.cfg.get("oneoff_lead_days", 60)) * 86400
-        by_title: dict[str, list[Event]] = {}
-        for ev in sorted(events, key=lambda e: e.start):
-            if ev.start > now:
-                by_title.setdefault(series_key(ev.title), []).append(ev)
-        return {group[0].api_id for group in by_title.values() if len(group) > 1 or group[0].start - now <= lead}
+        return {e.api_id for e in events if e.dates or e.start - now <= lead}
 
-    def pace(self, ledger: Ledger, now: int) -> dict[str, int]:
-        """How many writes this run may make: {"create": n, "urgent": n}."""
-        state = ledger.data["pace"].setdefault("facebook", {"days": {}, "salt": hashlib.sha256(str(random.random()).encode()).hexdigest()[:16]})
-        day = day_of(now, self.tz)
-        used = state["days"].get(day) or {}
-        hour = datetime.fromtimestamp(now, ZoneInfo(self.tz)).hour
-        low, high = self.cfg.get("hours", [10, 19])
-        if not low <= hour < high:
-            return {"create": 0, "urgent": 0}
-        create = int(self.cfg.get("writes_per_day", 1)) - int(used.get("create", 0))
-        if run_slot(now, self.tz) != slot_for(day, state["salt"]):
-            create = 0
-        return {"create": max(create, 0), "urgent": max(1 - int(used.get("urgent", 0)), 0)}
-
-    def spent(self, ledger: Ledger, now: int, kind: str = "create") -> None:
-        state = ledger.data["pace"].setdefault("facebook", {"days": {}, "salt": "0"})
-        day = day_of(now, self.tz)
-        used = state["days"].setdefault(day, {})
-        used[kind] = int(used.get(kind, 0)) + 1
-        state["days"] = {d: v for d, v in state["days"].items() if d >= day_of(now - 14 * 86400, self.tz)}
+    def hold_reason(self, ev: Event) -> str | None:
+        venue = self.venues.get(ev.place_id or "") or {}
+        if not venue.get("facebook_place"):
+            return f"its venue ({ev.venue_label}) has no facebook_place in venues.json"
+        if ev.timezone != self.tz:
+            return f"its time zone is {ev.timezone}, and the form of this lane is in {self.tz}"
+        spans = list(ev.dates) or [(ev.start, ev.end)]
+        if any(datetime.fromtimestamp(t, ZoneInfo(self.tz)).minute % 15 for span in spans for t in span):
+            return "its time is not on a quarter hour, which is all that the form offers"
+        if ev.dates and not weekly(list(ev.dates), self.tz):
+            return ("its dates on Luma are not one unbroken weekly chain. Make the event on the Page by hand "
+                    "(Repeat event, Custom), then tie it with `eventsync link`")
+        return None
 
     def want(self, ev: Event, doc: dict[str, Any] | None) -> dict[str, Any]:
+        spans = list(ev.dates) or [(ev.start, ev.end)]
         return {
             "title": ev.title,
-            "start": ev.start,
-            "end": ev.end,
+            "when": [[a, b] for a, b in spans],
             "venue": ev.place_id,
             "description": body(ev, doc, markdown=False, venue_note=True),
         }
 
+    def show(self, field: str, value: Any, ev: Event) -> str:
+        if field == "when" and value:
+            first, last = value[0][0], value[-1][0]
+            return day(first, self.tz) if len(value) == 1 else f"{len(value)} dates, {day(first, self.tz)} to {day(last, self.tz)}"
+        return super().show(field, value, ev)
+
+    def pace(self, ledger: Ledger, now: int) -> dict[str, int]:
+        """How many writes this run may make: {"create": n, "urgent": n}. None at all away from
+        home, with the VPN on, or outside the hours. That is a wait, not a fault of the lane."""
+        state = ledger.data["pace"].setdefault("facebook", {"days": {}})
+        used = state["days"].get(day_of(now, self.tz)) or {}
+        hour = datetime.fromtimestamp(now, ZoneInfo(self.tz)).hour
+        low, high = self.cfg.get("hours", [10, 19])
+        if not low <= hour < high or not self.ready():
+            if "blocked_since" not in state:
+                state["blocked_since"] = now
+            return {"create": 0, "urgent": 0}
+        state.pop("blocked_since", None)
+        return {"create": max(int(self.cfg.get("writes_per_day", 1)) - int(used.get("create", 0)), 0),
+                "urgent": max(1 - int(used.get("urgent", 0)), 0)}
+
+    def spent(self, ledger: Ledger, now: int, kind: str = "create") -> None:
+        state = ledger.data["pace"].setdefault("facebook", {"days": {}})
+        today = day_of(now, self.tz)
+        used = state["days"].setdefault(today, {})
+        used[kind] = int(used.get(kind, 0)) + 1
+        state["days"] = {d: v for d, v in state["days"].items() if d >= day_of(now - 14 * 86400, self.tz)}
+
+    def ready(self) -> bool:
+        return at_home() and vpn_off()
+
+    # -- what is there: the ledger is the only memory --------------------------------------------
+
     def list_remote(self) -> list[Remote]:
-        """From the ledger: this lane never reads the Page to learn what is there."""
+        """From the ledger: this lane never reads the Page to learn what is there. Dates that
+        have passed drop out, so a series that only got older does not read as changed."""
         if self.ledger is None:
             return []
+        now = int(self.clock())
         out = []
         for _, _, _, link in self.ledger.links(self.name):
             if link.get("state") in LIVE_STATES and link.get("remote_id"):
-                out.append(Remote(id=str(link["remote_id"]), status="published", fields=dict(link.get("seen") or {}),
-                                  url=link.get("url"), slug=None))
+                fields = dict(link.get("seen") or {})
+                ahead = [span for span in fields.get("when") or [] if span[0] > now]
+                fields["when"] = ahead or fields.get("when")
+                out.append(Remote(id=str(link["remote_id"]), status="published", fields=fields, url=link.get("url")))
         return out
 
     def fetch(self, remote_id: str) -> Remote | None:
@@ -554,18 +749,85 @@ class Facebook(Adapter):
         """Not read: a logged-out fetch of facebook.com from this address meets a hard wall, and
         this lane sends nothing outside its browser. The check is the screenshot after submit."""
         found = self.fetch(remote_id)
-        return {"start": found.fields.get("start")} if found else None
+        return {"start": (found.fields.get("when") or [[None]])[0][0]} if found else None
 
-    def _ready(self) -> None:
-        if not at_home():
-            raise LaneError("the Facebook lane runs on the home network only (see `eventsync fb here`)")
-        if not vpn_off():
-            raise LaneError("the Facebook lane runs with the VPN off only")
+    # -- the writes ----------------------------------------------------------------------------
+
+    def fields(self, ev: Event, want: dict[str, Any]) -> dict[str, Any]:
+        """What goes into the form, as the form writes it."""
+        venue = self.venues[want["venue"]]
+        spans = want["when"]
+        start, end = spans[0]
+        f: dict[str, Any] = {
+            "page_name": str(self.cfg["page_name"]), "title": want["title"], "details": want["description"],
+            "start_date": day(start, self.tz), "start_time": clock(start, self.tz), "end_time": clock(end, self.tz),
+            "place": str(venue["facebook_place"]), "street": str(venue["address"]).split(",")[0],
+        }
+        if len(spans) > 1:
+            f["until_date"] = day(spans[-1][0], self.tz)
+        else:
+            f["end_date"] = day(end, self.tz)
+        return f
+
+    def _switch_to_page(self, context: Any, page: Any) -> None:
+        _one(page, "button", "Account, your profile").click()
+        pause(page)
+        _one(page, "button", f"Switch to {self.cfg['page_name']}").click()
+        pause(page, 5, 8)
+        guard(page, "profile-switch")
+        if not acting_as_page(context):
+            raise LaneError("the session did not change to the Page", stop=True)
+
+    def post(self, ev: Event, want: dict[str, Any], *, submit: bool) -> Remote | None:
+        """Open the form, fill it, check it, and (with ``submit``) press "Create event".
+        Without ``submit`` this is the dry run: it ends at the checked form and a screenshot."""
+        if not self.ready():
+            raise LaneError("the Facebook lane runs on the home network with the VPN off only", offline=True)
+        f = self.fields(ev, want)
+        with browser() as (context, page):
+            open_home(context, page)
+            if not acting_as_page(context):
+                self._switch_to_page(context, page)
+            page.goto(f"{HOME}events/create/", wait_until="domcontentloaded", timeout=60000)
+            pause(page, 4, 7)
+            guard(page, "event-form")
+            if page.get_by_role("dialog", name="Instructions for enabling browser notifications").count():
+                page.keyboard.press("Escape")
+                pause(page)
+            try:
+                fill_form(page, f)
+                problems = form_problems(page, f)
+            except Exception as exc:  # noqa: BLE001  (any surprise in the form ends the run before a submit)
+                problems = [f"{type(exc).__name__}: {str(exc)[:200]}"]
+            why = trip(page)
+            where = shot(page, "form-filled")
+            if why or problems:
+                raise LaneError(f"Facebook: nothing was submitted for {ev.title}: {why or '; '.join(problems)}. "
+                                f"Screenshot: {where}", stop=True)
+            if not submit:
+                print(f"dry run: the form for {ev.title} is filled and checked. Screenshot: {where}")
+                return None
+            _one(page, "button", "Create event").click()
+            try:
+                page.wait_for_url(re.compile(r"facebook\.com/events/\d+"), timeout=60000)
+            except Exception:  # noqa: BLE001
+                after = shot(page, "after-submit-unknown")
+                raise Unsure(f'Facebook: "Create event" was pressed for {ev.title} and no event page came up. '
+                             f"Look at the Page before any other run. Screenshot: {after}") from None
+            pause(page, 3, 6)
+            found = re.search(r"/events/(\d+)", page.url)
+            after = shot(page, "after-submit")
+            if trip(page) or not found:
+                raise Unsure(f"Facebook: the page after the submit for {ev.title} is not an event page. "
+                             f"Look at the Page before any other run. Screenshot: {after}")
+            return Remote(id=found.group(1), status="published", fields=dict(want),
+                          url=f"https://www.facebook.com/events/{found.group(1)}/")
 
     def create(self, ev: Event, want: dict[str, Any]) -> Remote:
-        self._ready()
-        raise LaneError("the Facebook create steps are not built yet: they need one supervised look at the "
-                        "Page's own form (`eventsync fb explore`)", stop=True)
+        made = self.post(ev, want, submit=True)
+        if made is None:
+            raise LaneError("Facebook: the submit did not give an event")
+        return made
 
     def update(self, remote: Remote, changes: dict[str, Any], want: dict[str, Any], ev: Event) -> None:
         new = ", ".join(f"{f}: {self.show(f, v, ev)}" for f, v in changes.items() if f in self.loud) or "the text"
@@ -573,3 +835,43 @@ class Facebook(Adapter):
 
     def cancel(self, remote: Remote, title: str) -> str:
         raise ByHand(f"cancel it on the Page: {remote.url}")
+
+
+def cmd_create(key: str, submit: bool) -> int:
+    """Run the scripted steps for one event with a person present: a dry run, or the submit."""
+    from evsync.luma import Luma
+
+    cfg, venues = config.load(), config.venues()
+    now = int(time.time())
+    ledger = Ledger.load(config.data_dir() / "ledger.json")
+    lane = Facebook(cfg["targets"]["facebook"], venues)
+    lane.ledger = ledger
+    source = Luma(cfg["luma"]["calendar"], now=now)
+    wanted = series_key(key)
+    ev = next((e for e in lane.shape(source.future(), now)
+               if wanted in (series_key(e.title), e.api_id, e.slug, e.api_id.removeprefix("series:"))), None)
+    if ev is None:
+        print(f"eventsync: no event or series {key!r} on the Luma calendar")
+        return 2
+    if ledger.link(ev.api_id, lane.name):
+        print(f"eventsync: {ev.title} has a Facebook link in the ledger already (see `eventsync status --all`)")
+        return 2
+    held = lane.hold_reason(ev)
+    if held:
+        print(f"eventsync: {ev.title} is held: {held}")
+        return 2
+    want = lane.want(ev, source.doc(ev))
+    print(f"{ev.title}: {lane.show('when', want['when'], ev)} at {venues[want['venue']]['facebook_place']}")
+    made = lane.post(ev, want, submit=submit)
+    if made is not None:
+        ledger.put(ev, lane.name, state="published", remote_id=made.id, url=made.url, sent=dict(want), seen=dict(made.fields),
+                   created=iso_now(now))
+        lane.spent(ledger, now, "create")
+        ledger.log(at=iso_now(now), kind="create", target=lane.name, title=ev.title, when=ev.when, remote_id=made.id, url=made.url)
+        ledger.save()
+        print(f"created: {made.url}")
+    return 0
+
+
+def iso_now(now: int) -> str:
+    return datetime.fromtimestamp(now, ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%S.000Z")

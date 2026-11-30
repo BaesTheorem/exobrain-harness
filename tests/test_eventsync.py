@@ -48,6 +48,8 @@ class Source:
     def __init__(self, events, states=None, error=None):
         self.events, self.states, self.error = list(events), states or {}, error
         self.asked: list[str] = []
+        self.no_text: set[str] = set()
+        self.docs: dict[str, dict] = {}
 
     def future(self):
         if self.error:
@@ -59,7 +61,9 @@ class Source:
         return self.states.get(api_id, luma.UNKNOWN), {}
 
     def doc(self, ev):
-        return DOC
+        if ev.api_id in self.no_text:
+            raise luma.FeedError("text not readable")
+        return self.docs.get(ev.api_id, DOC)
 
     def save_cache(self, keep):
         pass
@@ -315,6 +319,23 @@ def test_luma_wins_on_time_and_venue_even_after_a_hand_edit(ledger):
     fake.store["r1"].fields.update(start=ev.start + 1800, venue=PIZZA)
     go([ev], fake, ledger)
     assert fake.calls[-1] == ("update", "r1", {"start": ev.start, "venue": CROWS})
+
+
+def test_text_that_luma_did_not_give_is_not_taken_as_an_empty_text(ledger):
+    old, new = event(1), event(2)
+    fake = Fake()
+    go([old], fake, ledger)
+    source = Source([old, new])
+    source.no_text = {old.api_id, new.api_id}
+    run = go(source, fake, ledger)
+    assert run.actions == [] and [c[0] for c in fake.calls] == ["create", "publish"]
+    assert "did not give the text of 2 event(s)" in run.waiting_lines()[-1]
+    assert "Bring a laptop." in fake.store["r1"].fields["description"]
+    source.no_text = set()
+    source.docs[old.api_id] = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "New text."}]}]}
+    run = go(source, fake, ledger)
+    assert ("update", "r1") == fake.calls[2][:2] and "New text." in fake.calls[2][2]["description"]
+    assert ("create", new.api_id) in fake.calls
 
 
 def test_unlisted_venue_holds_and_is_reported_one_time(ledger):
@@ -582,6 +603,20 @@ def test_luma_state_reads_the_cancel_answer_and_nothing_else_as_cancelled():
     assert [source.state(k)[0] for k in answers] == [luma.LIVE, luma.CANCELLED, luma.MISSING, luma.UNKNOWN, luma.UNKNOWN]
 
 
+def test_luma_text_that_cannot_be_read_raises_unless_an_older_copy_is_held(tmp_path):
+    answers = {"evt-1": (200, {"event": {"api_id": "evt-1"}, "description_mirror": DOC})}
+    fetch, _ = feed(answers)
+    path = tmp_path / "docs.json"
+    source = luma.Luma("cal-x", fetch=fetch, cache_path=path, now=NOW)
+    assert source.doc(event()) == DOC
+    source.save_cache({"evt-1"})
+    answers["evt-1"] = (429, {"message": "rate limit", "code": "api/rate-limit"})
+    later = luma.Luma("cal-x", fetch=fetch, cache_path=path, now=NOW + luma.DOC_TTL + 1)
+    assert later.doc(event()) == DOC
+    with pytest.raises(luma.FeedError):
+        luma.Luma("cal-x", fetch=fetch, now=NOW).doc(event())
+
+
 def test_luma_text_is_read_once_inside_its_cache_time(tmp_path):
     fetch, calls = feed({"evt-1": (200, {"event": {"api_id": "evt-1"}, "description_mirror": DOC})})
     path = tmp_path / "docs.json"
@@ -812,40 +847,167 @@ def test_graphql_literal_and_html_text():
 
 # -- Facebook --------------------------------------------------------------------------------
 
-FB = {"oneoff_lead_days": 60, "writes_per_day": 1, "hours": [10, 19], "timezone": "America/Chicago"}
+FB = {"oneoff_lead_days": 60, "writes_per_day": 1, "hours": [10, 19], "timezone": "America/Chicago",
+      "page_name": "The Page", "calendar_slug": "thecalendar"}
+FBV = {**VENUES, CROWS: {**VENUES[CROWS], "facebook_place": "Crows Coffee - South Plaza"}}
 
 
-def test_facebook_wants_one_mirror_for_a_series_and_a_single_event_inside_its_lead():
-    weekly = [event(n, days=7 * n) for n in range(1, 7)]
+def fb(ledger=None, **over):
+    lane = facebook.Facebook({**FB, **over}, FBV)
+    lane.ledger = ledger
+    lane.clock = lambda: NOW
+    return lane
+
+
+def sundays(n: int, first: str = "2027-02-28T17:00:00Z", skip: tuple[int, ...] = ()) -> list[Event]:
+    """n Sundays at 11:00 Kansas City time, across the start of daylight time on 2027-03-14."""
+    out = []
+    for k in range(n):
+        if k in skip:
+            continue
+        local = canon.wall(epoch(first) + k * 7 * DAY, "America/Chicago")[:10]
+        start = epoch(f"{local}T11:00:00-06:00") if local < "2027-03-14" else epoch(f"{local}T11:00:00-05:00")
+        out.append(event(100 + k, title="Life Debugging Over Coffee", start=start, end=start + 7200))
+    return out
+
+
+def test_facebook_shows_a_weekly_series_as_one_event_and_a_single_event_as_itself():
     talk, far = event(20, title="A talk", days=30), event(21, title="Solstice", days=90)
-    due = facebook.Facebook(FB, VENUES).due([*weekly, talk, far], NOW)
-    assert due == {"evt-1", "evt-20"}
+    lane = fb()
+    shaped = lane.shape([*sundays(5), talk, far, event(22, title="Hidden", public=False)], NOW)
+    assert [e.api_id for e in shaped] == ["evt-20", "evt-21", "series:life debugging over coffee"]
+    series = shaped[-1]
+    assert (series.slug, series.url, series.doc_id, len(series.dates)) == ("thecalendar", "https://luma.com/thecalendar", "evt-100", 5)
+    assert lane.due(shaped, NOW) == {"evt-20", "series:life debugging over coffee"}
+    assert lane.hold_reason(series) is None and facebook.weekly(list(series.dates), "America/Chicago")
+    want = lane.want(series, DOC)
+    assert len(want["when"]) == 5 and want["description"].startswith("Also on Luma: https://luma.com/thecalendar\n\n")
+    assert lane.show("when", want["when"], series) == "5 dates, Feb 28, 2027 to Mar 28, 2027"
+    assert lane.fields(series, want) == {
+        "page_name": "The Page", "title": "Life Debugging Over Coffee", "details": want["description"],
+        "start_date": "Feb 28, 2027", "start_time": "11:00 AM", "end_time": "1:00 PM",
+        "place": "Crows Coffee - South Plaza", "street": "304 E 51st St", "until_date": "Mar 28, 2027"}
+    single = lane.fields(talk, lane.want(talk, DOC))
+    assert "until_date" not in single and single["end_date"] == single["start_date"]
 
 
-def test_facebook_pace_is_one_new_event_a_day_in_one_run_inside_the_hours(tmp_path):
-    fb, ledger = facebook.Facebook(FB, VENUES), Ledger.load(tmp_path / "l.json")
-    noon = epoch("2026-12-01T18:30:00Z")  # 12:30 in Kansas City: the second run of the day
-    salt = fb.pace(ledger, noon) and ledger.data["pace"]["facebook"]["salt"]
-    slots = {day: facebook.slot_for(day, salt) for day in (f"2026-12-{d:02d}" for d in range(1, 29))}
-    assert set(slots.values()) == {0, 1, 2}
-    on = next(day for day, slot in slots.items() if slot == 1)
-    off = next(day for day, slot in slots.items() if slot != 1)
-    at = lambda day, hhmm: epoch(f"{day}T{hhmm}:00-06:00")  # noqa: E731
-    assert fb.pace(ledger, at(on, "12:30")) == {"create": 1, "urgent": 1}
-    assert fb.pace(ledger, at(off, "12:30")) == {"create": 0, "urgent": 1}
-    assert fb.pace(ledger, at(on, "08:00")) == {"create": 0, "urgent": 0}
-    assert fb.pace(ledger, at(on, "21:00")) == {"create": 0, "urgent": 0}
-    fb.spent(ledger, at(on, "12:30"), "create")
-    fb.spent(ledger, at(on, "12:30"), "urgent")
-    assert fb.pace(ledger, at(on, "12:40")) == {"create": 0, "urgent": 0}
+def test_facebook_holds_what_its_form_cannot_take():
+    lane = fb()
+    gap = lane.shape(sundays(5, skip=(2,)), NOW)[0]
+    assert "not one unbroken weekly chain" in lane.hold_reason(gap)
+    mixed = sundays(4)
+    mixed[1] = event(101, title="Life Debugging Over Coffee", start=mixed[1].start, end=mixed[1].end, place=PIZZA)
+    assert "more than one venue" in facebook.Facebook(FB, FBV).shape(mixed, NOW)[0].venue_label
+    assert "facebook_place" in lane.hold_reason(event(place=PIZZA))
+    assert "quarter hour" in lane.hold_reason(event(start=NOW + DAY + 420, end=NOW + DAY + 4020))
+    assert "time zone" in lane.hold_reason(event(timezone="America/Denver"))
+    assert lane.hold_reason(event()) is None
+
+
+def test_facebook_series_that_only_got_older_is_not_a_change(ledger):
+    lane, dates = fb(ledger), sundays(5)
+    series = lane.shape(dates, NOW)[0]
+    want = lane.want(series, DOC)
+    ledger.put(series, "facebook", state="published", remote_id="900", url="https://www.facebook.com/events/900/", sent=dict(want), seen=dict(want))
+    later = dates[1].start - 3600  # the first date has passed
+    lane.clock = lambda: later
+    older = lane.shape(dates[1:], later)[0]
+    assert older.api_id == series.api_id and lane.want(older, DOC)["when"] == lane.list_remote()[0].fields["when"]
+    last = lane.shape(dates[4:], dates[4].start - 3600)
+    assert [e.api_id for e in last] == [series.api_id]  # a known series stays a series down to its last date
+    longer = lane.shape([*dates[1:], *sundays(1, first="2027-04-04T16:00:00Z")], later)[0]
+    assert lane.want(longer, DOC)["when"] != lane.list_remote()[0].fields["when"]
+
+
+def test_engine_makes_one_facebook_event_for_a_series_and_reports_a_new_date_as_a_step_for_a_person(ledger, monkeypatch):
+    posted = []
+
+    class Lane(facebook.Facebook):
+        def ready(self):
+            return True
+
+        def post(self, ev, want, *, submit):
+            posted.append((ev.api_id, len(want["when"]), submit))
+            return Remote(id="900", status="published", fields=dict(want), url="https://www.facebook.com/events/900/")
+
+    noon = epoch("2026-12-01T12:30:00-06:00")
+    lane = Lane(FB, FBV)
+    lane.clock = lambda: noon
+    dates = sundays(4)
+    first = go(dates, lane, ledger, now=noon)
+    assert posted == [("series:life debugging over coffee", 4, True)] and kinds(first) == ["create"]
+    assert ledger.link("series:life debugging over coffee", "facebook")["state"] == "published"
+    assert go(dates, lane, ledger, now=noon + 3600).actions == [] and len(posted) == 1
+    lane.clock = lambda: noon + DAY
+    more = go([*dates, *sundays(1, first="2027-03-28T16:00:00Z")], lane, ledger, now=noon + DAY)
+    assert more.actions[0].outcome == BY_HAND and "5 dates" in more.notes[0] and len(posted) == 1
+    over = go([event(9)], lane, ledger, now=noon + 2 * DAY)
+    assert any("has no date left on Luma" in n for n in over.notes) and "cancel" not in kinds(over)
+
+
+def test_facebook_waits_away_from_home_on_the_vpn_and_outside_the_hours(tmp_path, monkeypatch):
+    lane, ledger = fb(), Ledger.load(tmp_path / "l.json")
+    at = lambda hhmm: epoch(f"2026-12-01T{hhmm}:00-06:00")  # noqa: E731
+    monkeypatch.setattr(facebook, "at_home", lambda: True)
+    monkeypatch.setattr(facebook, "vpn_off", lambda: True)
+    assert lane.pace(ledger, at("12:30")) == {"create": 1, "urgent": 1}
+    assert lane.pace(ledger, at("08:00")) == {"create": 0, "urgent": 0}
+    assert lane.pace(ledger, at("21:00")) == {"create": 0, "urgent": 0}
+    lane.spent(ledger, at("12:30"), "create")
+    assert lane.pace(ledger, at("17:50")) == {"create": 0, "urgent": 1}
+    assert lane.pace(ledger, epoch("2026-12-02T12:30:00-06:00")) == {"create": 1, "urgent": 1}
+    monkeypatch.setattr(facebook, "vpn_off", lambda: False)
+    assert lane.pace(ledger, epoch("2026-12-02T12:30:00-06:00")) == {"create": 0, "urgent": 0}
+    with pytest.raises(LaneError) as err:
+        lane.post(event(), lane.want(event(), DOC), submit=True)
+    assert err.value.offline and not err.value.stop
+
+
+def test_submit_with_an_unknown_result_holds_the_link_and_stops_the_lane(ledger):
+    from evsync.reconcile import Unsure
+
+    class Lost(Fake):
+        drafts = False
+
+        def create(self, ev, want):
+            self.calls.append(("create", ev.api_id))
+            raise Unsure("no event page came up")
+
+    fake, ev = Lost(), event()
+    run = go([ev], fake, ledger)
+    assert run.actions[0].outcome == "failed" and ledger.link(ev.api_id, "fake")["state"] == "held"
+    assert ledger.lane("fake")["state"] == "stopped"
+    ledger.lane("fake").update(state="ok", fails=0)
+    again = go([ev], fake, ledger)
+    assert fake.calls == [("create", ev.api_id)] and "no event page came up" in again.held_lines()[0]
 
 
 class Page:
-    def __init__(self, url="https://www.facebook.com/", text="Home"):
-        self.url, self.text = url, text
+    def __init__(self, url="https://www.facebook.com/", text="Home", form=None):
+        self.url, self.text, self.form = url, text, form
 
-    def evaluate(self, _script):
-        return self.text
+    def evaluate(self, script):
+        return self.form if "dialogs" in script else self.text
+
+
+def test_filled_form_is_checked_field_by_field_before_any_submit():
+    f = {"page_name": "The Page", "title": "Coworking", "details": "Also on Luma: x\n\nText", "start_date": "Dec 6, 2026",
+         "start_time": "11:00 AM", "end_time": "1:00 PM", "until_date": "Dec 26, 2027", "place": "Crows Coffee - South Plaza",
+         "street": "304 E 51st St"}
+    good = {"Event name": "Coworking", "Start date": "Dec 6, 2026", "Start time": "11:00 AM", "End time": "1:00 PM",
+            "End date": "Dec 26, 2027", "Add location": "Crows Coffee - South Plaza", "What are the details?": "Also on Luma: x\n\nText",
+            "submit_ready": True, "labels": ["Start date, Selected: Dec 6, 2026", "End date, Selected: Dec 26, 2027",
+                                             "The Page, Host - Your profile, select event host"]}
+    assert facebook.form_problems(Page(form=good), f) == []
+    assert facebook.form_problems(Page(form=None), f) == ["the event form is not open"]
+    for key, value, word in (("Start time", "11:15 AM", "Start time"), ("End date", "Dec 13, 2026", "End date"),
+                             ("Add location", "Crows Coffee - Waldo", "Add location"), ("What are the details?", "other", "details"),
+                             ("submit_ready", False, "not active")):
+        assert any(word in p for p in facebook.form_problems(Page(form={**good, key: value}), f))
+    wrong_host = {**good, "labels": [x for x in good["labels"] if "Host" not in x] + ["Somebody, Host - Your profile, select event host"]}
+    assert any("Host" in p for p in facebook.form_problems(Page(form=wrong_host), f))
+    assert facebook.clock(epoch("2027-07-04T18:15:00Z"), "America/Chicago") == "1:15 PM"
+    assert facebook.day(epoch("2027-07-04T18:15:00Z"), "America/Chicago") == "Jul 4, 2027"
 
 
 @pytest.mark.parametrize("phrase", facebook.WALL_TEXT)
@@ -860,18 +1022,11 @@ def test_facebook_stops_on_each_wall_address(path):
 
 def test_facebook_ordinary_page_does_not_stop_and_the_ledger_is_its_only_memory(tmp_path):
     assert facebook.trip(Page(text="Kansas City Effective Altruism. Events. Create new event.")) is None
-    fb, ledger = facebook.Facebook(FB, VENUES), Ledger.load(tmp_path / "l.json")
-    fb.ledger = ledger
-    ev = event()
-    ledger.put(ev, "facebook", state="published", remote_id="123", url="https://www.facebook.com/events/123", seen={"start": ev.start})
+    ledger = Ledger.load(tmp_path / "l.json")
+    lane, ev = fb(ledger), event()
+    ledger.put(ev, "facebook", state="published", remote_id="123", url="https://www.facebook.com/events/123",
+               seen={"when": [[ev.start, ev.end]]})
     ledger.put(event(2), "facebook", state="cancelled", remote_id="456")
-    assert [(r.id, r.fields) for r in fb.list_remote()] == [("123", {"start": ev.start})]
+    assert [(r.id, r.fields) for r in lane.list_remote()] == [("123", {"when": [[ev.start, ev.end]]})]
     with pytest.raises(ByHand):
-        fb.cancel(fb.list_remote()[0], "Coworking")
-
-
-def test_facebook_stays_closed_away_from_home(monkeypatch):
-    monkeypatch.setattr(facebook, "at_home", lambda: False)
-    with pytest.raises(LaneError) as err:
-        facebook.Facebook(FB, VENUES).create(event(), {})
-    assert "home network" in str(err.value) and not err.value.stop
+        lane.cancel(lane.list_remote()[0], "Coworking")

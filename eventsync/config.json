@@ -48,7 +48,9 @@
         10,
         19
       ],
-      "page_name": "Kansas City Rationality & Effective Altruism"
+      "page_name": "Kansas City Rationality & Effective Altruism",
+      "calendar_slug": "kansascityeffectivealtruism",
+      "timezone": "America/Chicago"
     }
   }
 }

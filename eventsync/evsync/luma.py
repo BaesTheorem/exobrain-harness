@@ -10,6 +10,9 @@ INVARIANTS:
 - The feed has no "changed at" field, so a change to an event's text shows only in
   ``event/get``. The text is read at most once in ``DOC_TTL`` for each event.
 - Luma's edge accepts this tool's own User-Agent (checked 2026-11-29).
+- A text that cannot be read is not an empty text. ``doc`` raises then, unless it holds an
+  older copy. If it gave back nothing, the engine would take that for a change on Luma and
+  write a mirror's text away.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -50,7 +54,8 @@ def http_get(url: str, timeout: float = 30.0) -> tuple[int, bytes]:
 
 class Luma:
     def __init__(self, calendar: str, *, fetch: Fetch = http_get, cache_path: Path | None = None,
-                 now: int = 0, max_pages: int = 10):
+                 now: int = 0, max_pages: int = 10, gap: float = 0.0):
+        self.gap = gap
         self.calendar = calendar
         self.fetch = fetch
         self.cache_path = cache_path
@@ -113,15 +118,20 @@ class Luma:
 
     def doc(self, ev: Event) -> dict[str, Any] | None:
         """The event's rich text (a ProseMirror document), or None when it cannot be read."""
-        cached = self._docs.get(ev.api_id)
+        key = ev.doc_id or ev.api_id
+        cached = self._docs.get(key)
         if cached and self.now - int(cached.get("at") or 0) < DOC_TTL:
             return cached.get("doc")
-        state, payload = self.state(ev.api_id)
+        if self._docs and self.gap:
+            time.sleep(self.gap)  # a calendar can hold a year of events; do not ask in one burst
+        state, payload = self.state(key)
         if state != LIVE:
-            return cached.get("doc") if cached else None
+            if cached:
+                return cached.get("doc")
+            raise FeedError(f"the text of {ev.title} ({key}) could not be read from Luma ({state})")
         doc = payload.get("description_mirror")
-        self._docs[ev.api_id] = {"at": self.now, "doc": doc if isinstance(doc, dict) else None}
-        return self._docs[ev.api_id]["doc"]
+        self._docs[key] = {"at": self.now, "doc": doc if isinstance(doc, dict) else None}
+        return self._docs[key]["doc"]
 
     def save_cache(self, keep: set[str]) -> None:
         """Write the text cache, dropping events that left the calendar."""

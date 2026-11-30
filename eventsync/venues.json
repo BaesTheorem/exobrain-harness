@@ -1,11 +1,12 @@
 {
-  "_readme": "Public venues only, keyed by the Google place_id that Luma stores. An event at a venue that is not here is held, not guessed. Check the street address against Google before you add one, and never add a private address: this file is public. lat and lng are frozen here on purpose (see evsync/forummagnum.py).",
+  "_readme": "Public venues only, keyed by the Google place_id that Luma stores. An event at a venue that is not here is held, not guessed. Check the street address against Google before you add one, and never add a private address: this file is public. lat and lng are frozen here on purpose (see evsync/forummagnum.py). facebook_place is the place name that Facebook's own location field showed for this address in a supervised session; without it the Facebook lane holds the event.",
   "ChIJSbzWZ73vwIcRV_dgjx--MW4": {
     "name": "Crows Coffee | South Plaza",
     "address": "304 E 51st St, Kansas City, MO 64112, USA",
     "lat": 39.0348954,
     "lng": -94.5836722,
-    "meetup_venue_id": "25566301"
+    "meetup_venue_id": "25566301",
+    "facebook_place": "Crows Coffee - South Plaza"
   },
   "ChIJa72DMovwwIcRdg8RsoSKjrE": {
     "name": "Minsky's Pizza",

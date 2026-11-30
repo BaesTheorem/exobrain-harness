@@ -69,6 +69,7 @@ event, and a single event goes up 60 days before its date.
 | `probe [TARGET]` | One read of a lane. A stopped lane that answers starts again |
 | `auth lesswrong`, `auth eaforum` | Read the site's login token from Chrome (or `--paste`) and check it |
 | `fb here`, `fb login`, `fb check`, `fb explore` | Setup of the Facebook lane (see below) |
+| `fb create EVENT [--submit]` | Run the scripted Facebook steps for one event with a person present. Without `--submit` it fills the form, checks each field and saves a screenshot. With `--submit` it then presses "Create event" and records the new event in the ledger |
 | `fb drive [--submit]` | A supervised session on the Facebook event form. It takes one step at a time from files in `data/fb-drive/`, and it refuses a submit control unless `--submit` is given |
 
 ## Setup
@@ -95,8 +96,10 @@ Facebook, in this sequence:
    signed in.
 4. Run `eventsync fb explore`. It records the controls of the Page's event form and sends
    nothing. The docstring of `evsync/facebook.py` has what the form looked like on 2026-11-29.
-5. Set `"enabled": true` for `facebook` in `config.json` after the steps that make an event
-   are written and one supervised event is correct on the Page.
+5. Run `eventsync fb create "TITLE"` for one event. Look at the screenshot. Then run it with
+   `--submit`, and look at the event on the Page.
+6. Set `"enabled": true` for `facebook` in `config.json`. The schedule then makes one new
+   event a day, on a run that is at home, off the VPN and between 10:00 and 19:00.
 
 The session must be the Page, not the personal profile. If the host line of the form shows
 the personal name, use the account menu's "Switch to" control one time. The lane's profile
@@ -136,8 +139,13 @@ text of a mirror, the daylight-time change, and the calls that each adapter send
 - Online events are held, because no adapter can make one.
 - Cover images do not go to Meetup or the forums.
 - The Facebook lane is signed in, and a supervised session filled the whole event form as
-  the Page with no submit (2026-11-29). The scripted steps that make, change and cancel an
-  event are not written, and the lane is off in `config.json`. A series does not have its own
-  ledger entry yet.
+  the Page with no submit (2026-11-29). The scripted steps that make an event are written from
+  that session and have tests for their checks, but they did not run against the real form
+  yet, and no event was submitted. The lane is off in `config.json` until one attended create
+  is correct on the Page.
+- On Facebook a change or a cancel is reported as a step for a person. This includes a new
+  date on a series: its repeating event must get the new end date by hand.
+- A series whose dates are not one unbroken weekly chain is held on Facebook (the form's
+  Custom calendar is not scripted).
 - The EA Forum lane is switched off. Its group page shows one shared organizer account, and a
   post with the group id from a different account was not tested.

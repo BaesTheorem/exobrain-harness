@@ -62,6 +62,12 @@ class Event:
     address_shown: bool
     cover_url: str | None
     guests: int
+    # A platform that shows a weekly series as ONE event gets one Event for the series: its
+    # api_id is "series:<title key>", its slug is the calendar's, start and end are those of the
+    # next date, and ``dates`` holds every (start, end) that Luma has. ``doc_id`` names the
+    # real event whose text the series uses.
+    dates: tuple[tuple[int, int], ...] = ()
+    doc_id: str = ""
 
     @property
     def url(self) -> str:
