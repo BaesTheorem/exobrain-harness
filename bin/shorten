@@ -1,0 +1,35 @@
+#!/bin/bash
+# shorten: make or read a short link with is.gd (free public URL shortener).
+#
+#   shorten URL            print a short link with a random ending
+#   shorten URL SLUG       ask for https://is.gd/SLUG (5 to 30 letters, digits, _)
+#   shorten --expand LINK  print where an is.gd link goes
+#
+# A short link is public: anyone who has it can open the target, so never
+# shorten a URL that carries a token or private data. is.gd links cannot be
+# edited or deleted after you make them. Pick a SLUG when a person must type
+# the link, because random endings mix l, I and 1.
+# Exit 0 on success, 1 on any error (message on stderr).
+set -euo pipefail
+UA="exobrain-harness/1.0 (+https://github.com/BaesTheorem/exobrain-harness)"
+
+enc() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$1"; }
+
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+
+[ $# -ge 1 ] || usage
+if [ "$1" = "--expand" ]; then
+  [ $# -eq 2 ] || usage
+  slug="${2##*/}"
+  out=$(curl -sS -A "$UA" "https://is.gd/forward.php?format=simple&shorturl=$(enc "$slug")")
+else
+  case "$1" in -h|--help) usage ;; esac
+  q="format=simple&url=$(enc "$1")"
+  [ $# -ge 2 ] && q="$q&shorturl=$(enc "$2")"
+  out=$(curl -sS -A "$UA" "https://is.gd/create.php?$q")
+fi
+
+case "$out" in
+  http*) echo "$out" ;;
+  *) echo "shorten: ${out:-no answer from is.gd}" >&2; exit 1 ;;
+esac
