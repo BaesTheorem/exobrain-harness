@@ -1,6 +1,8 @@
 {
   "mode": "plan",
-  "luma": {"calendar": "cal-fBh86BiGcw6yiHW"},
+  "luma": {
+    "calendar": "cal-fBh86BiGcw6yiHW"
+  },
   "skip_slugs": {
     "uejdd9np": "movie night at a private address, 2026-11-20"
   },
@@ -17,12 +19,16 @@
       "site": "https://www.lesswrong.com",
       "reads": "selector",
       "group_id": "pQCaarLxsWJ2pufjg",
-      "types": ["LW", "SSC", "EA"],
+      "types": [
+        "LW",
+        "SSC",
+        "EA"
+      ],
       "lead_days": 14,
       "max_publishes_per_run": 1
     },
     "eaforum": {
-      "enabled": true,
+      "enabled": false,
       "api": "https://forum-bots.effectivealtruism.org/graphql",
       "site": "https://forum.effectivealtruism.org",
       "reads": "terms",
@@ -37,7 +43,10 @@
       "series_ahead": 3,
       "oneoff_lead_days": 60,
       "writes_per_day": 1,
-      "hours": [10, 19]
+      "hours": [
+        10,
+        19
+      ]
     }
   }
 }

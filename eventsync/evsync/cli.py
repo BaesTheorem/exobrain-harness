@@ -247,6 +247,8 @@ def cmd_fb(args: argparse.Namespace) -> int:
         return facebook.cmd_login()
     if args.step == "check":
         return facebook.cmd_check()
+    if args.step == "drive":
+        return facebook.cmd_drive(submit_ok=args.submit)
     return facebook.cmd_explore(str(config.load()["targets"]["facebook"]["page"]))
 
 
@@ -311,7 +313,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("fb", help="Facebook lane setup: here (name the home network), login (one manual "
                                   "sign-in in a window), check (one page view), explore (record the create form)")
-    s.add_argument("step", choices=("here", "login", "check", "explore"))
+    s.add_argument("step", choices=("here", "login", "check", "explore", "drive"))
+    s.add_argument("--submit", action="store_true",
+                   help="drive only: let a step press a submit control when that step asks for it")
     s.set_defaults(func=cmd_fb)
     return p
 
@@ -320,6 +324,14 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     data = config.data_dir()
     data.mkdir(parents=True, exist_ok=True)
+    if args.command == "fb":
+        # Setup steps for a person. The sign-in window can stay open for minutes, and these
+        # steps do not touch the ledger, so they do not hold the run lock.
+        try:
+            return int(args.func(args) or 0)
+        except LaneError as e:
+            print(f"eventsync: {e}", file=sys.stderr)
+            return 1
     with (data / "lock").open("w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

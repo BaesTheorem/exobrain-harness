@@ -46,6 +46,7 @@ from evsync.reconcile import Adapter, LaneError, Remote
 Post = Callable[[str, bytes, "dict[str, str]"], "tuple[int, bytes]"]
 LABELS = {"lesswrong": "LessWrong", "eaforum": "the EA Forum"}
 CANCELLED = "[Cancelled] "
+NOT_VISIBLE = ("app.operation_not_allowed", "app.missing_document")
 FIELDS = ("_id slug title draft deletedDraft isEvent userId groupId startTime endTime location "
           "googleLocation onlineEvent website pageUrl htmlBody rsvpCounts")
 
@@ -208,7 +209,14 @@ class Forum(Adapter):
     def _post(self, post_id: str, *, authed: bool, fields: str = FIELDS) -> dict[str, Any] | None:
         selector = literal({"_id": post_id})
         args = f"input: {{selector: {selector}}}" if self.terms_style else f"selector: {selector}"
-        data = self.gql(f"{{ post({args}) {{ result {{ {fields} }} }} }}", authed=authed)
+        try:
+            data = self.gql(f"{{ post({args}) {{ result {{ {fields} }} }} }}", authed=authed)
+        except LaneError as e:
+            # The site answers a read of a draft by a stranger, and a read of a post that is
+            # not there, with an error and not with null. Both mean: nothing to see.
+            if any(code in str(e) for code in NOT_VISIBLE):
+                return None
+            raise
         return (data.get("post") or {}).get("result")
 
     def _update(self, post_id: str, data: dict[str, Any]) -> None:

@@ -229,19 +229,21 @@ def cmd_here() -> int:
 def cmd_login() -> int:
     """Open a window on the lane's own profile, for the one manual sign-in."""
     print("A Chrome window opens on the lane's own profile. Sign in to Facebook there, switch to the Page,\n"
-          "and close the window when you are done. This waits up to 15 minutes.")
+          "and close the window when you are done. This waits up to 15 minutes.", flush=True)
+    ok = as_page = False
     with browser(headless=False) as (context, page):
         page.goto(HOME, wait_until="domcontentloaded", timeout=60000)
         deadline = time.time() + 900
-        while time.time() < deadline and context.pages:
+        while time.time() < deadline:
+            # A wait on the page itself hangs when the person closes that page (seen 2026-11-29),
+            # so ask the browser for the cookies: that call also brings in the close events.
             try:
-                context.pages[0].wait_for_timeout(2000)
-            except Exception:  # noqa: BLE001  (the window was closed, which is the signal)
+                ok, as_page = logged_in(context), acting_as_page(context)
+            except Exception:  # noqa: BLE001  (the browser is gone, which ends the wait too)
                 break
-        try:
-            ok, as_page = logged_in(context), acting_as_page(context)
-        except Exception:  # noqa: BLE001
-            ok, as_page = False, False
+            if not [p for p in context.pages if not p.is_closed()]:
+                break
+            time.sleep(1.5)
     print(f"signed in: {ok} | acting as a Page: {as_page}")
     return 0 if ok else 1
 
@@ -259,30 +261,193 @@ def cmd_check() -> int:
     return 0
 
 
+def controls_of(page: Any) -> list[dict[str, Any]]:
+    """The visible controls of the page, by role and label. Nothing is typed or clicked."""
+    return page.evaluate("""() => [...document.querySelectorAll(
+        'input, textarea, select, [role=button], [role=combobox], [role=textbox], [role=switch], [role=checkbox], [role=radio], [role=menuitem], [role=option], [role=tab], [role=link][aria-label], [contenteditable=true], h1, h2, [role=heading], [role=dialog]')]
+        .filter(e => e.offsetParent !== null || e.getAttribute('role') === 'dialog').slice(0, 400).map(e => {
+            const r = e.getBoundingClientRect();
+            const labelled = e.getAttribute('aria-labelledby');
+            const by = labelled ? labelled.split(' ').map(i => (document.getElementById(i) || {}).innerText || '').join(' ').trim() : null;
+            const wrap = e.closest('label');
+            return {tag: e.tagName.toLowerCase(), role: e.getAttribute('role'), type: e.getAttribute('type'),
+                label: e.getAttribute('aria-label'), labelledby: by, placeholder: e.getAttribute('placeholder'),
+                in_label: wrap ? (wrap.innerText || '').trim().slice(0, 60) : null,
+                value: (e.value || '').slice(0, 60), checked: e.getAttribute('aria-checked'), expanded: e.getAttribute('aria-expanded'),
+                text: (e.innerText || '').trim().slice(0, 70), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height)};
+        })""")
+
+
+def record(page: Any, context: Any, label: str) -> Path:
+    trace_dir().mkdir(parents=True, exist_ok=True)
+    out = trace_dir() / f"{time.strftime('%Y%m%d-%H%M%S')}-{label}.json"
+    out.write_text(json.dumps({"url": page.url, "title": page.title(), "as_page": acting_as_page(context),
+                               "controls": controls_of(page)}, indent=1), encoding="utf-8")
+    shot(page, label)
+    return out
+
+
 def cmd_explore(page_slug: str) -> int:
-    """Open the Page's create-event form and record its controls. Types nothing, submits nothing."""
+    """Open the Page's event form and record its controls. Types nothing, submits nothing."""
     if not at_home() or not vpn_off():
         print("eventsync: not on the home network with the VPN off, so the browser stays closed")
         return 1
     with browser() as (context, page):
         open_home(context, page)
+        # The home page is the feed, with other people's posts on it. It is not recorded.
+        print(f"signed in: True | acting as a Page: {acting_as_page(context)}")
         page.goto(f"{HOME}{page_slug}/", wait_until="domcontentloaded", timeout=60000)
-        pause(page, 3, 6)
-        guard(page, "page")
+        pause(page, 4, 7)
+        guard(page, "page")  # not recorded: the Page shows its followers' names
+        page.goto(f"{HOME}events/create/", wait_until="domcontentloaded", timeout=60000)
+        pause(page, 5, 8)
+        guard(page, "event-form")
+        print(f"event form: {record(page, context, 'event-form')}")
+    return 0
+
+
+# -- a supervised session: one browser, one small step at a time -------------------------------
+
+SUBMIT = re.compile(r"^\s*(create event|publish|post|update event|save|cancel event|delete)", re.I)
+
+FORM_JS = """() => {
+    const dialogs = [...document.querySelectorAll('[role=dialog]')].filter(d => d.offsetParent !== null || d.getClientRects().length);
+    const form = dialogs[dialogs.length - 1] || document.body;
+    const name = e => {
+        const by = e.getAttribute('aria-labelledby');
+        const viaId = by ? by.split(' ').map(i => (document.getElementById(i) || {}).innerText || '').join(' ').trim() : '';
+        const wrap = e.closest('label');
+        const viaWrap = wrap ? (wrap.innerText || '').trim().split('\\n')[0] : '';
+        return (e.getAttribute('aria-label') || viaId || e.getAttribute('placeholder') || viaWrap || (e.innerText || '').trim()).replace(/\\s+/g, ' ').slice(0, 90);
+    };
+    const pick = (root, sel) => [...root.querySelectorAll(sel)].filter(e => e.getClientRects().length).slice(0, 80).map(e => ({
+        tag: e.tagName.toLowerCase(), role: e.getAttribute('role'), type: e.getAttribute('type'), name: name(e),
+        value: (e.value || '').slice(0, 80), checked: e.getAttribute('aria-checked'), selected: e.getAttribute('aria-selected'),
+        expanded: e.getAttribute('aria-expanded'), disabled: e.getAttribute('aria-disabled')}));
+    return {
+        dialog: form.getAttribute ? form.getAttribute('aria-label') : null,
+        dialogs: dialogs.map(d => d.getAttribute('aria-label')),
+        form: pick(form, 'input, textarea, [role=button], [role=combobox], [role=textbox], [role=switch], [role=checkbox], [role=radio], h2, h3, [role=heading]'),
+        behind: dialogs.slice(0, -1).map(d => ({dialog: d.getAttribute('aria-label'), controls: pick(d, '[role=button], [role=link], a[aria-label]').slice(0, 30)})),
+        choices: pick(document, '[role=option], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=gridcell], [role=listbox] [role=button]'),
+    };
+}"""
+
+
+ACTIVE_JS = """() => { const e = document.activeElement; return e ? {tag: e.tagName.toLowerCase(), role: e.getAttribute('role'),
+    label: e.getAttribute('aria-label'), value: (e.value || e.innerText || '').slice(0, 300)} : null; }"""
+
+
+def drive_dir() -> Path:
+    return config.data_dir() / "fb-drive"
+
+
+def _one(page: Any, role: str, name: str) -> Any:
+    """The one visible control with this role and exact name. Zero or several is an error:
+    nothing is clicked by position or by a guess."""
+    found = page.get_by_role(role, name=name, exact=True)  # type: ignore[arg-type]
+    seen = [found.nth(i) for i in range(found.count()) if found.nth(i).is_visible()]
+    if len(seen) != 1:
+        raise ValueError(f"{len(seen)} visible {role} control(s) named {name!r}, need exactly one")
+    return seen[0]
+
+
+def step(page: Any, context: Any, cmd: dict[str, Any], *, submit_ok: bool) -> dict[str, Any]:
+    do = cmd.get("do")
+    if do == "record":
+        return {"ok": True, "url": page.url, **page.evaluate(FORM_JS)}
+    if do == "shot":
+        return {"ok": True, "path": str(shot(page, str(cmd.get("label") or "drive")))}
+    if do == "click":
+        role, name = str(cmd["role"]), str(cmd["name"])
+        if SUBMIT.match(name) and not (submit_ok and cmd.get("submit")):
+            return {"ok": False, "refused": f"{name!r} is a submit control, and this session may not submit"}
+        target = _one(page, role, name)
+        target.hover()
+        pause(page, 0.4, 1.1)
+        target.click()
+        pause(page, 1.0, 2.2)
+        return {"ok": True}
+    if do == "probe":
+        found = page.get_by_role(str(cmd["role"]), name=str(cmd["name"]), exact=True)  # type: ignore[arg-type]
+        return {"ok": True, "visible": sum(1 for i in range(found.count()) if found.nth(i).is_visible())}
+    if do in ("fill", "type"):
+        text = str(cmd["text"])
+        if do == "fill":
+            # The field is found by role and label one time, for the click. Facebook gives a
+            # focused field another label, so the keys then go to whatever holds the focus.
+            _one(page, str(cmd.get("role") or "textbox"), str(cmd["name"])).click()
+            pause(page, 0.3, 0.9)
+            page.keyboard.press("ControlOrMeta+a")
+        if len(text) > 80:
+            page.keyboard.insert_text(text)  # a long text arrives in one piece, as a paste does
+        else:
+            page.keyboard.type(text, delay=random.randint(70, 130))
+        pause(page, 0.6, 1.4)
+        return {"ok": True, "value": page.evaluate(ACTIVE_JS)}
+    if do == "active":
+        return {"ok": True, "value": page.evaluate(ACTIVE_JS)}
+    if do == "press":
+        page.keyboard.press(str(cmd["key"]))
+        pause(page, 0.5, 1.2)
+        return {"ok": True}
+    if do == "pick":
+        text = str(cmd["text"])
+        for role in ("option", "menuitemradio", "menuitem", "menuitemcheckbox", "gridcell", "radio"):
+            found = page.get_by_role(role, name=text, exact=bool(cmd.get("exact", True)))  # type: ignore[arg-type]
+            seen = [found.nth(i) for i in range(found.count()) if found.nth(i).is_visible()]
+            if len(seen) == 1:
+                seen[0].hover()
+                pause(page, 0.4, 1.0)
+                seen[0].click()
+                pause(page, 1.0, 2.0)
+                return {"ok": True, "role": role}
+            if len(seen) > 1:
+                return {"ok": False, "error": f"{len(seen)} visible {role} choices named {text!r}"}
+        return {"ok": False, "error": f"no visible choice named {text!r}"}
+    return {"ok": False, "error": f"unknown step {do!r}"}
+
+
+def cmd_drive(submit_ok: bool = False, idle: int = 420) -> int:
+    """Keep one browser session open on the event form and take steps from data/fb-drive/.
+
+    A step is a file cmd-NNN.json, and its answer is out-NNN.json. Steps name a control by its
+    role and exact label. A wall ends the session and stops the lane. A submit control is
+    refused unless the session was started with --submit and the step says so."""
+    if not at_home() or not vpn_off():
+        print("eventsync: not on the home network with the VPN off, so the browser stays closed")
+        return 1
+    box = drive_dir()
+    box.mkdir(parents=True, exist_ok=True)
+    for old in box.glob("*.json"):
+        old.unlink()
+    with browser() as (context, page):
+        open_home(context, page)
         page.goto(f"{HOME}events/create/", wait_until="domcontentloaded", timeout=60000)
         pause(page, 4, 7)
-        guard(page, "create-form")
-        controls = page.evaluate("""() => [...document.querySelectorAll(
-            'input, textarea, [role=button], [role=combobox], [role=textbox], [role=switch], [role=checkbox], [role=radio], [role=menuitem]')]
-            .filter(e => e.offsetParent !== null).slice(0, 300).map(e => ({
-                tag: e.tagName.toLowerCase(), role: e.getAttribute('role'), type: e.getAttribute('type'),
-                label: e.getAttribute('aria-label'), placeholder: e.getAttribute('placeholder'),
-                text: (e.innerText || '').trim().slice(0, 60)}))""")
-        trace_dir().mkdir(parents=True, exist_ok=True)
-        out = trace_dir() / f"{time.strftime('%Y%m%d-%H%M%S')}-create-form.json"
-        out.write_text(json.dumps({"url": page.url, "as_page": acting_as_page(context), "controls": controls}, indent=1), encoding="utf-8")
-        print(f"{len(controls)} control(s) recorded: {out}")
-        print(f"screenshot: {shot(page, 'create-form')}")
+        guard(page, "event-form")
+        (box / "out-000.json").write_text(json.dumps({"ok": True, "ready": page.url, "submit_ok": submit_ok}), encoding="utf-8")
+        n, last = 1, time.time()
+        while time.time() - last < idle:
+            path = box / f"cmd-{n:03d}.json"
+            if not path.exists():
+                time.sleep(0.4)
+                continue
+            cmd = json.loads(path.read_text(encoding="utf-8"))
+            if cmd.get("do") == "quit":
+                (box / f"out-{n:03d}.json").write_text(json.dumps({"ok": True, "bye": True}), encoding="utf-8")
+                return 0
+            try:
+                answer = step(page, context, cmd, submit_ok=submit_ok)
+            except Exception as exc:  # noqa: BLE001  (a step that fails is reported, and the session goes on)
+                answer = {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
+            why = trip(page)
+            if why:
+                where = shot(page, "stopped-drive")
+                (box / f"out-{n:03d}.json").write_text(json.dumps({"ok": False, "stopped": why, "shot": str(where)}), encoding="utf-8")
+                raise LaneError(f"Facebook lane stopped during a supervised step: {why}. Screenshot: {where}", stop=True)
+            (box / f"out-{n:03d}.json").write_text(json.dumps(answer), encoding="utf-8")
+            n, last = n + 1, time.time()
     return 0
 
 

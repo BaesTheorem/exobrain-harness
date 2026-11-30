@@ -753,6 +753,15 @@ def test_forum_public_view_sends_no_token_and_errors_stop_only_on_a_refusal():
         forum(LW, token=None)[0].me()
 
 
+@pytest.mark.parametrize("code", ["app.operation_not_allowed", "app.missing_document"])
+def test_forum_read_of_a_draft_by_a_stranger_or_of_a_missing_post_is_nothing_not_an_error(code):
+    f, _ = forum(LW, (200, {"errors": [{"message": code}]}), (200, {"errors": [{"message": code}]}))
+    assert f.public_view("p1") is None and f.fetch("p1") is None
+    f, _ = forum(LW, (200, {"errors": [{"message": "Internal server error"}]}))
+    with pytest.raises(LaneError):
+        f.fetch("p1")
+
+
 def test_forum_token_is_read_from_a_cookie_jar_for_the_right_site_only(tmp_path, monkeypatch):
     jar = "\n".join([
         "# Netscape HTTP Cookie File",
