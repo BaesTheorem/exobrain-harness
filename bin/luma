@@ -28,10 +28,11 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -100,6 +101,10 @@ def request(path: str, *, params: dict | None = None, body: dict | None = None,
         if e.code == 400 and "Invalid request" in detail:
             hint = ("\n(Luma's validator is silent: a bare 400 means a missing/"
                     "malformed field somewhere in the payload.)")
+        if e.code == 429:
+            hint = ("\n(Luma's rate limit. It came after approximately 59 creates in 4 minutes on "
+                    "2026-11-29. Wait, then run the same command again: a weekly batch skips the "
+                    "dates that exist.)")
         if e.code == 401 or (e.code == 403 and "1010" in detail):
             hint = "\n(Session cookie likely expired or UA blocked: re-copy the cookie from the browser.)"
         sys.exit(f"HTTP {e.code} on {path}: {detail}{hint}")
@@ -164,10 +169,35 @@ def resolve_calendar(ref: str) -> str:
 
 
 def calendar_events(period: str, limit: int, calendar: str) -> list[dict]:
-    d = request("/calendar/get-items", authed=False, params={
-        "calendar_api_id": calendar, "period": period, "pagination_limit": limit,
-    })
-    return [e["event"] for e in d.get("entries", [])]
+    """Up to ``limit`` events. The feed gives 100 at most for each request, with a cursor."""
+    out: list[dict] = []
+    cursor = None
+    while len(out) < limit:
+        params = {"calendar_api_id": calendar, "period": period,
+                  "pagination_limit": min(100, limit - len(out))}
+        if cursor:
+            params["pagination_cursor"] = cursor
+        d = request("/calendar/get-items", authed=False, params=params)
+        out += [e["event"] for e in d.get("entries", [])]
+        cursor = d.get("next_cursor")
+        if not d.get("has_more") or not cursor:
+            break
+    return out[:limit]
+
+
+def weekly_starts(first: str, until: str) -> list[str]:
+    """Local 'YYYY-MM-DD HH:MM' starts, one a week from ``first`` through the date ``until``.
+    The step is in wall-clock days, so the local time stays the same across a clock change."""
+    try:
+        start = datetime.strptime(first, "%Y-%m-%d %H:%M")
+        last = datetime.strptime(until, "%Y-%m-%d").date()
+    except ValueError:
+        sys.exit("--weekly-until needs --start as 'YYYY-MM-DD HH:MM' (local) and a date as YYYY-MM-DD")
+    out = []
+    while start.date() <= last:
+        out.append(start.strftime("%Y-%m-%d %H:%M"))
+        start += timedelta(days=7)
+    return out
 
 
 def default_cover(calendar: str) -> tuple[str, str]:
@@ -184,7 +214,7 @@ def find_event(ref: str, calendar: str) -> dict:
     """Resolve an evt- id, luma.com URL, or bare slug to a calendar event."""
     ref = ref.rstrip("/").split("/")[-1]
     for period in ("future", "past"):
-        for ev in calendar_events(period, 50, calendar):
+        for ev in calendar_events(period, 400 if period == "future" else 50, calendar):
             if ref in (ev["api_id"], ev["url"]):
                 return ev
     sys.exit(f"Event {ref!r} not found on calendar {calendar} (checked 50 future + 50 past)")
@@ -349,20 +379,46 @@ def cmd_clone(args: argparse.Namespace) -> None:
     if desc_mirror is None:
         print("note: source description not readable; cloning without it", file=sys.stderr)
         desc_mirror = prosemirror("")
-    payload = build_event_payload(
-        name=args.name or src["name"],
-        start_at=parse_start(args.start, src.get("timezone") or DEFAULT_TZ),
-        duration=parse_duration(f"{minutes}m"),
-        tz=src.get("timezone") or DEFAULT_TZ,
-        calendar=args.calendar,
-        visibility=args.visibility or src.get("visibility", "public"),
-        desc_mirror=desc_mirror,
-        geo=geo, coordinate=coordinate,
-        cover_url=src.get("cover_url"),
-        capacity=None,
-    )
-    print(f"cloning  {src['name']} ({src['api_id']}) -> {args.start}")
-    print_created(request("/event/create", body=payload))
+    name = args.name or src["name"]
+    tz = src.get("timezone") or DEFAULT_TZ
+
+    def payload_for(start: str) -> dict:
+        return build_event_payload(
+            name=name,
+            start_at=parse_start(start, tz),
+            duration=parse_duration(f"{minutes}m"),
+            tz=tz,
+            calendar=args.calendar,
+            visibility=args.visibility or src.get("visibility", "public"),
+            desc_mirror=desc_mirror,
+            geo=geo, coordinate=coordinate,
+            cover_url=src.get("cover_url"),
+            capacity=None,
+        )
+
+    if not args.weekly_until:
+        print(f"cloning  {src['name']} ({src['api_id']}) -> {args.start}")
+        print_created(request("/event/create", body=payload_for(args.start)))
+        return
+
+    # One clone a week. A date that the calendar already has under this name is left alone,
+    # so a batch that stopped part way can be started again.
+    starts = weekly_starts(args.start, args.weekly_until)
+    have = {ev["start_at"] for ev in calendar_events("future", 1000, args.calendar) if ev["name"] == name}
+    print(f"cloning  {src['name']} ({src['api_id']}) weekly: {len(starts)} date(s), "
+          f"{starts[0]} through {starts[-1]}")
+    made = 0
+    for start in starts:
+        if parse_start(start, tz) in have:
+            print(f"have     {start}")
+        elif args.dry_run:
+            print(f"would    {start}")
+        else:
+            result = request("/event/create", body=payload_for(start))
+            print(f"created  {start}  {result['api_id']}  {PAGE}/{result['url']}", flush=True)
+            made += 1
+            time.sleep(args.pause)
+    print(f"done     {made} created" + (" (dry run: nothing written)" if args.dry_run else ""))
 
 
 def cmd_update(args: argparse.Namespace) -> None:
@@ -478,6 +534,10 @@ def main() -> None:
     p.add_argument("--start", required=True, help="'YYYY-MM-DD HH:MM' local, or ISO UTC")
     p.add_argument("--name")
     p.add_argument("--visibility", choices=["public", "private"])
+    p.add_argument("--weekly-until", metavar="YYYY-MM-DD",
+                   help="make one clone a week from --start through this date")
+    p.add_argument("--dry-run", action="store_true", help="with --weekly-until: print the dates, write nothing")
+    p.add_argument("--pause", type=float, default=1.5, help="seconds between creates in a weekly batch")
     p.set_defaults(fn=cmd_clone)
 
     p = sub.add_parser("update", help="edit an existing event", parents=[cal_opt])

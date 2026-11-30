@@ -12,7 +12,8 @@
     "meetup": {
       "enabled": true,
       "group": "kc_rat_ea",
-      "timezone": "America/Chicago"
+      "timezone": "America/Chicago",
+      "max_publishes_per_run": 25
     },
     "lesswrong": {
       "enabled": true,

@@ -609,7 +609,7 @@ def test_meetup_list_reads_published_and_drafts_as_remotes():
     assert [(r.id, r.status, r.fields["venue"], r.rsvps, r.complete) for r in remotes] == [
         ("316471813", "published", CROWS, 3, False), ("9", "draft", "meetup:777", 3, False)]
     assert remotes[0].fields["start"] == epoch("2027-03-14T16:00:00Z") and remotes[0].fields["minutes"] == 240
-    assert cli.calls[1][0] == ["group-events", "g", "--drafts", "--json", "--limit", "200"]
+    assert cli.calls[1][0] == ["group-events", "g", "--drafts", "--json", "--limit", "500"]
 
 
 def test_meetup_create_sends_group_wall_clock_duration_and_venue_id():

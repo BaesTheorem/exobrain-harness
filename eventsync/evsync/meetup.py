@@ -112,8 +112,8 @@ class Meetup(Adapter):
         }
 
     def list_remote(self) -> list[Remote]:
-        rows = self._json(["group-events", self.group, "--json", "--limit", "200"]) or []
-        rows += self._json(["group-events", self.group, "--drafts", "--json", "--limit", "200"]) or []
+        rows = self._json(["group-events", self.group, "--json", "--limit", "500"]) or []
+        rows += self._json(["group-events", self.group, "--drafts", "--json", "--limit", "500"]) or []
         return [self._remote(r) for r in rows]
 
     def detail(self, remote: Remote) -> Remote:
@@ -187,7 +187,7 @@ class Meetup(Adapter):
         return "deleted the Meetup event"
 
     def public_view(self, remote_id: str) -> dict[str, Any] | None:
-        rows = self._json(["group-events", self.group, "--json", "--limit", "200"], anon=True) or []
+        rows = self._json(["group-events", self.group, "--json", "--limit", "500"], anon=True) or []
         for row in rows:
             if str(row.get("id")) == remote_id:
                 return {"title": row.get("title"), "start": epoch(row["start"]) if row.get("start") else None}
