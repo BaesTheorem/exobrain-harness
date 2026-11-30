@@ -144,3 +144,59 @@ def test_cli_reference_size_zero_sends_the_picture_unscaled(tmp_path):
     Image.new("RGB", (900, 600), (40, 40, 40)).save(ref)
     assert Image.open(io.BytesIO(cli.prep_reference(str(ref), 0))).size == (900, 600)
     assert Image.open(io.BytesIO(cli.prep_reference(str(ref)))).size == (480, 320)
+
+
+WALL_X = 150              # the figure fills every column from here to the right edge
+BLADE = [(90, 100), (WALL_X, 92), (WALL_X, 108)]          # dark triangle that sticks out of the figure
+OUTLINE = [(84, 100), (WALL_X, 87), (WALL_X, 113)]        # loose on the fog sides, exact at the figure
+
+
+def _blade_scene():
+    """Fog that brightens toward a dark figure on the right, with a dark blade sticking out of it."""
+    rng = np.random.default_rng(11)
+    size = 200
+    yy, xx = np.mgrid[:size, :size]
+    fog = np.stack([190 + 0.22 * xx, 208 + 0.22 * xx, 192 + 0.18 * xx], axis=2).astype(np.float32)
+    img = fog + rng.normal(0, 1.5, (size, size, 1)).astype(np.float32)
+    img[:, WALL_X:] = (30.0, 42.0, 46.0)
+    blade = mie.polygon_mask((size, size), BLADE)
+    img[blade] = (45.0, 66.0, 70.0)
+    return np.clip(img, 0, 255), fog, blade
+
+
+def test_erase_fills_the_object_with_the_background_and_leaves_the_figure():
+    img, fog, blade = _blade_scene()
+    out, changed = mie.erase(img, OUTLINE, reach=30, tolerance=55.0, seed=0)
+    assert np.abs(out[blade] - fog[blade]).mean() < 2.5            # the gradient continues under the object
+    assert out[blade].min() > 170                                  # no dark bleed from the figure
+    assert np.array_equal(out[:, WALL_X + 2:], img[:, WALL_X + 2:])  # the figure is untouched past the seam
+    assert np.array_equal(out[~changed], img[~changed])
+    far = mie.ndi.distance_transform_edt(~mie.polygon_mask((200, 200), OUTLINE)) > 32
+    assert not changed[far].any()
+
+
+def test_erase_gives_the_fill_the_grain_of_the_background():
+    img, _, blade = _blade_scene()
+    out, _ = mie.erase(img, OUTLINE, reach=30, tolerance=55.0, seed=0)
+
+    def fine(a):
+        lum = a.mean(2)
+        return lum - mie.ndi.gaussian_filter(lum, 2)
+
+    inside = mie.ndi.binary_erosion(blade, iterations=3)
+    inside[:, WALL_X - 12:] = False                    # the blur in fine() reaches the dark figure from here on
+    grain_fill, grain_fog = fine(out)[inside].std(), fine(img)[20:80, 20:80].std()
+    assert 0.5 < grain_fill / grain_fog < 2.0
+
+
+def test_polygon_mask_has_the_area_of_the_polygon():
+    mask = mie.polygon_mask((100, 100), [(10.5, 10.5), (60.5, 10.5), (60.5, 40.5), (10.5, 40.5)])
+    assert abs(int(mask.sum()) - 50 * 30) <= 80
+
+
+def test_harmonic_fill_survives_a_region_with_no_background_beside_it():
+    img = np.full((40, 40, 3), 30.0, np.float32)
+    region = np.zeros((40, 40), bool)
+    region[15:25, 15:25] = True
+    out = mie.harmonic_fill(img, region, np.zeros((40, 40), bool))
+    assert np.isfinite(out).all()

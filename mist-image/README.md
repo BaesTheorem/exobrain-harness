@@ -54,6 +54,23 @@ mist-image/bin/mist-image-edit art.png "erase everyone but the hooded figure, fo
 - The log line gives the percentage of pixels that are the same as the source
   and the measured offset of the plate.
 
+An object on a smooth background (fog, sky, a wall) does not need the model.
+`--erase` removes it locally, so it uses no quota:
+
+```
+mist-image/bin/mist-image-edit art.png --erase "256,634 300,642 384,663 349,682 278,661" \
+    -o out.png --overlay check.png
+```
+
+- The points are the outline of the object in source pixels. Make the outline
+  approximately 3px loose where the object touches the background. Make it exact
+  where the object touches something that must stay.
+- The tool refills the outline and the background within `--reach` px of it
+  (default 30). The fill takes its color and its slope from the background only.
+  Then it gets the grain of the background that is adjacent.
+- `--background X,Y` gives the tool a background pixel. Use it when the overlay
+  shows that the tool refilled the wrong area.
+
 The script needs numpy, Pillow and scipy. `uv` supplies them from the script
 header. The tests are in `tests/test_mist_image_edit.py`.
 
