@@ -1,0 +1,314 @@
+#!/usr/bin/env -S uv run --script --quiet
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "pillow", "scipy"]
+# ///
+"""mist-image-edit: change one part of a picture and keep every other pixel.
+
+An image model redraws the whole picture when it edits (FLUX.2 on Cloudflare
+Workers AI, through the request code of the `mist-image` CLI next to this file).
+The redraw is called the plate. This tool then finds where the plate differs from
+the source and takes the plate only there. Everywhere else the output has the
+source's own pixels, so an untouched subject is not a re-synthesis of itself.
+
+  mist-image-edit photo.png "remove the people in the background" -o clean.png
+  mist-image-edit art.png "erase everyone but the hooded figure, fog where they were" \
+      --keep-point 512,450 -o solo.png --overlay check.png
+  mist-image-edit art.png --plate plate.png --keep-point 512,450 -o solo.png   # no model call
+
+--keep-point X,Y says "this subject is the only thing to keep": the output keeps
+the subject around that pixel with a thin band of its own background (--halo) and
+takes the plate everywhere else. Without it, every unchanged region is kept.
+
+Before the blend, the plate's tone is matched to the source along the seam, so a
+flat area such as fog or sky shows no step where the two meet.
+
+--overlay writes the source with the replaced area tinted red. Look at it before
+you trust the result: an unwanted object that the plate left in place is not red.
+
+The source goes to the model at full size (longest side capped by --max-side), so
+the plate lines up with the source to the pixel. A plate that does not line up
+makes a ghost edge at the seam; the tool measures the offset and warns.
+
+stdout is the saved path only. Logs go to stderr. Keys: CF_ACCOUNT_ID and
+CF_API_TOKEN in the harness .env, the same as mist-image.
+"""
+import argparse
+import importlib.machinery
+import importlib.util
+import os
+import sys
+import tempfile
+import time
+
+import numpy as np
+from PIL import Image
+from scipy import ndimage as ndi
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# flux-2-dev keeps a full-size reference aligned with its output (measured
+# 2026-11-30: zero offset on a 1024px source). klein-9b's output filter rejected
+# a fantasy fight scene on every seed tried, and dev passed it.
+DEFAULT_MODEL = "@cf/black-forest-labs/flux-2-dev"
+KEEP_SUFFIX = (" Keep everything else exactly the same: same framing, same position, "
+               "same colors, same lighting.")
+# Workers AI price of flux-2-dev in neurons per 512px tile per step, input and
+# output, and the free plan's daily allowance (resets 00:00 UTC). Read 2026-11-30
+# from developers.cloudflare.com/workers-ai/platform/pricing. A 1024px edit at 18
+# steps is about 4,050 neurons, so the free plan pays for two a day.
+DEV_NEURONS_IN, DEV_NEURONS_OUT, FREE_NEURONS = 18.75, 37.5, 10_000
+
+
+def log(msg):
+    print(f"[mist-image-edit] {msg}", file=sys.stderr)
+
+
+def load_cli():
+    """Import the extension-less `mist-image` script as a module, for its request code."""
+    path = os.path.join(HERE, "mist-image")
+    loader = importlib.machinery.SourceFileLoader("mist_image_cli", path)
+    spec = importlib.util.spec_from_loader("mist_image_cli", loader)
+    if spec is None:
+        raise SystemExit(f"[mist-image-edit] cannot load {path}")
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def work_size(w, h, max_side):
+    """Size sent to the model: fits max_side, both sides a multiple of 16."""
+    scale = min(1.0, max_side / max(w, h))
+    return max(16, round(w * scale / 16) * 16), max(16, round(h * scale / 16) * 16)
+
+
+def make_plate(src_img, prompt, model, seed, steps, max_side):
+    """Run the edit. Returns the plate as a PIL image at the source's size."""
+    cli = load_cli()
+    cli.load_env()
+    w, h = work_size(*src_img.size, max_side)
+    fd, tmp = tempfile.mkstemp(suffix=".png")
+    os.close(fd)
+    try:
+        src_img.resize((w, h), Image.Resampling.LANCZOS).save(tmp)
+        log(f"{model.rsplit('/', 1)[-1]}: \"{prompt}\" ({w}x{h})")
+        if model.endswith("flux-2-dev"):
+            neurons = w * h / 512 ** 2 * steps * (DEV_NEURONS_IN + DEV_NEURONS_OUT)
+            log(f"about {neurons:,.0f} neurons, {neurons / FREE_NEURONS:.0%} of the free {FREE_NEURONS:,} a day")
+        body, _ = cli.gen_cloudflare_flux2(prompt, w, h, seed, model, [tmp], steps, ref_max=0)
+    finally:
+        os.unlink(tmp)
+    fd, tmp = tempfile.mkstemp(suffix=".img")
+    os.close(fd)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(body)
+        plate = Image.open(tmp).convert("RGB")
+        plate.load()
+    finally:
+        os.unlink(tmp)
+    if plate.size != src_img.size:
+        plate = plate.resize(src_img.size, Image.Resampling.LANCZOS)
+    return plate
+
+
+def offset(src, plate, keep):
+    """Phase correlation of edge maps inside the kept area's bounding box.
+
+    Returns (dy, dx): how far the plate sits from the source. (0, 0) is aligned.
+    """
+    ys, xs = np.nonzero(keep)
+    if len(ys) < 4096:
+        return 0, 0
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    a = ndi.gaussian_gradient_magnitude(src.mean(2)[y0:y1, x0:x1], 1.5) * keep[y0:y1, x0:x1]
+    b = ndi.gaussian_gradient_magnitude(plate.mean(2)[y0:y1, x0:x1], 1.5) * keep[y0:y1, x0:x1]
+    win = np.outer(np.hanning(a.shape[0]), np.hanning(a.shape[1]))
+    r = np.fft.fft2(a * win) * np.conj(np.fft.fft2(b * win))
+    r = np.fft.ifft2(r / (np.abs(r) + 1e-9)).real
+    dy, dx = np.unravel_index(np.argmax(r), r.shape)
+    dy = dy - a.shape[0] if dy > a.shape[0] // 2 else dy
+    dx = dx - a.shape[1] if dx > a.shape[1] // 2 else dx
+    return int(dy), int(dx)
+
+
+def drop_small(mask, min_area):
+    """Remove connected regions of `mask` smaller than min_area pixels."""
+    lab, n = ndi.label(mask)
+    if n == 0:
+        return mask
+    sizes = ndi.sum_labels(mask, lab, index=np.arange(1, n + 1))
+    return np.isin(lab, np.nonzero(sizes >= min_area)[0] + 1)
+
+
+def changed_mask(src, plate, threshold, keep_point, min_area):
+    """Boolean map of where the plate replaces the source.
+
+    The measure is the local mean (15px) of the difference of lightly blurred
+    images. A faithful redraw of the same content scores about 5 to 15 of 255.
+    Removed or new content scores several times that. Because of the local mean,
+    the mask already reaches about 5px past a hard edge.
+    """
+    fine = np.abs(ndi.gaussian_filter(src, (1.5, 1.5, 0)) - ndi.gaussian_filter(plate, (1.5, 1.5, 0))).max(2)
+    changed = ndi.uniform_filter(fine, 15) > threshold
+    if keep_point is None:
+        changed = drop_small(changed, min_area)       # redraw noise inside kept content
+        return ~drop_small(~changed, min_area)        # look-alike islands inside replaced content
+    x, y = keep_point
+    same = ndi.binary_opening(~changed, iterations=3)  # cut thin bridges to other unchanged regions
+    lab, _ = ndi.label(same)
+    if not (0 <= y < lab.shape[0] and 0 <= x < lab.shape[1]) or lab[y, x] == 0:
+        raise SystemExit(f"[mist-image-edit] --keep-point {x},{y} is not in an unchanged region; "
+                         "pick a pixel inside the subject, or raise --threshold")
+    return ~ndi.binary_fill_holes(lab == lab[y, x])
+
+
+def subject_outline(plate, changed, keep_point, tolerance=30.0):
+    """Boolean map of the subject in the plate, or None when no clear outline exists.
+
+    The replaced area of the plate is background by construction, so it gives the
+    background's color. That color is carried into the kept area (nearest replaced
+    pixel, then smoothed), and a kept pixel that differs from it is subject. This
+    works for a smooth background (fog, sky, a wall, a studio backdrop). On a
+    textured background most of the kept area reads as subject, which only makes
+    the result keep more of the source.
+    """
+    smooth = ndi.gaussian_filter(plate, (6, 6, 0))
+    _, (iy, ix) = ndi.distance_transform_edt(~changed, return_indices=True)
+    background = ndi.gaussian_filter(smooth[iy, ix], (12, 12, 0))
+    subject = (np.abs(plate - background).max(2) > tolerance) & ~changed
+    lab, _ = ndi.label(ndi.binary_opening(subject, iterations=2))
+    x, y = keep_point
+    if lab[y, x] == 0:
+        return None
+    return ndi.binary_fill_holes(lab == lab[y, x])
+
+
+def harmonize(src, plate, changed, feather):
+    """Shift the plate's low-frequency color to the source's along the seam.
+
+    An edit model moves the overall tone a little (10 of 255 on the first picture
+    this ran on), and a feather alone leaves that as a soft step in flat areas. The
+    offset is measured on kept pixels next to the seam only, so the content that the
+    edit removed cannot color it, and it is carried outward from there.
+    """
+    dist = ndi.distance_transform_edt(~changed)
+    band = (dist > 0) & (dist <= feather)
+    if band.sum() < 256:
+        return plate
+    diff = (src - plate) * band[..., None]
+    weight = band.astype(np.float32)
+
+    def spread(sigma):
+        den = ndi.gaussian_filter(weight, sigma)
+        return ndi.gaussian_filter(diff, (sigma, sigma, 0)) / np.maximum(den, 1e-4)[..., None], den
+
+    near, den_near = spread(2.0 * feather)
+    far, den_far = spread(8.0 * feather)
+    overall = (src - plate)[band].mean(0)
+    use_far = np.clip(den_far / 0.01, 0.0, 1.0)[..., None]
+    far = far * use_far + overall * (1.0 - use_far)
+    use_near = np.clip(den_near / 0.05, 0.0, 1.0)[..., None]
+    return np.clip(plate + near * use_near + far * (1.0 - use_near), 0.0, 255.0)
+
+
+def composite(src, plate, changed, feather):
+    """Source where unchanged, plate where changed, a smooth ramp of `feather` px between.
+
+    The ramp lies on the kept side of the boundary, so replaced content gets none
+    of the source. Pixels farther than `feather` from any change are the source's own.
+    """
+    dist = ndi.distance_transform_edt(~changed)
+    a = np.clip(1.0 - dist / max(feather, 1), 0.0, 1.0)
+    a = a * a * (3.0 - 2.0 * a)
+    out = src * (1.0 - a[..., None]) + plate * a[..., None]
+    return np.clip(np.rint(out), 0, 255).astype(np.uint8), a
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="mist-image-edit", description=__doc__.split("\n\n")[0])
+    ap.add_argument("src", help="the picture to edit")
+    ap.add_argument("instruction", nargs="*", help="what to change, in plain words")
+    ap.add_argument("-o", "--out", help="output path (default: next to the gallery images)")
+    ap.add_argument("--plate", help="use this existing redraw; no model call")
+    ap.add_argument("--save-plate", metavar="PATH", help="also save the model's raw redraw here")
+    ap.add_argument("--overlay", metavar="PATH", help="write the source with the replaced area tinted red")
+    ap.add_argument("--keep-point", metavar="X,Y", help="keep only the unchanged region around this source pixel")
+    ap.add_argument("--threshold", type=float, default=22.0, help="difference (0-255) that counts as changed (default 22)")
+    ap.add_argument("--feather", type=int, default=16, help="width of the blend ramp in px (default 16)")
+    ap.add_argument("--halo", type=int, default=28,
+                    help="with --keep-point: px of source background kept around the subject (default 28; "
+                         "0 keeps all of the unchanged background)")
+    ap.add_argument("--grow", type=int, default=4,
+                    help="push the replaced area this many px past the detected change, for soft edges (default 4)")
+    ap.add_argument("--no-harmonize", action="store_true", help="do not match the plate's tone to the source at the seam")
+    ap.add_argument("--min-area", type=int, default=400, help="ignore changed or unchanged islands below this many px")
+    ap.add_argument("--no-preserve", action="store_true", help="skip the composite; output the plate as it is")
+    ap.add_argument("--raw-prompt", action="store_true", help="send the instruction as written, with no wrapper text")
+    ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--seed", type=int)
+    ap.add_argument("--steps", type=int, default=18, help="diffusion steps (default 18); the price scales with it")
+    ap.add_argument("--max-side", type=int, default=1024, help="longest side sent to the model (default 1024)")
+    args = ap.parse_args()
+
+    src_img = Image.open(os.path.expanduser(args.src)).convert("RGB")
+    instruction = " ".join(args.instruction).strip()
+    if args.plate:
+        plate_img = Image.open(os.path.expanduser(args.plate)).convert("RGB")
+        if plate_img.size != src_img.size:
+            plate_img = plate_img.resize(src_img.size, Image.Resampling.LANCZOS)
+    else:
+        if not instruction:
+            ap.error("give an instruction, or --plate")
+        prompt = instruction if args.raw_prompt else f"Edit image 0. {instruction.rstrip('.')}.{KEEP_SUFFIX}"
+        plate_img = make_plate(src_img, prompt, args.model, args.seed, args.steps, args.max_side)
+    if args.save_plate:
+        plate_img.save(os.path.expanduser(args.save_plate))
+
+    if args.no_preserve:
+        result = plate_img
+    else:
+        src = np.asarray(src_img).astype(np.float32)
+        plate = np.asarray(plate_img).astype(np.float32)
+        keep_point = tuple(int(v) for v in args.keep_point.split(",")) if args.keep_point else None
+        changed = changed_mask(src, plate, args.threshold, keep_point, args.min_area)
+        dy, dx = offset(src, plate, ~changed)
+        if abs(dy) > 1 or abs(dx) > 1:
+            log(f"WARNING: the plate sits {dx}px right and {dy}px down of the source; expect ghost edges "
+                "at the seam. Use a model that keeps the layout, or --no-preserve.")
+        if keep_point is not None and args.halo > 0:
+            subject = subject_outline(plate, changed, keep_point)
+            if subject is None:
+                log("no clear subject outline at --keep-point; keeping all of the unchanged background")
+            else:
+                changed |= ndi.distance_transform_edt(~subject) > args.halo
+        if args.grow > 0:
+            changed = ndi.distance_transform_edt(~changed) <= args.grow
+        if not args.no_harmonize:
+            plate = harmonize(src, plate, changed, args.feather)
+        out, alpha = composite(src, plate, changed, args.feather)
+        exact = alpha == 0
+        if not np.array_equal(out[exact], np.asarray(src_img)[exact]):
+            raise SystemExit("[mist-image-edit] internal error: kept pixels differ from the source")
+        log(f"kept {exact.mean():.1%} of the pixels exactly as the source, replaced {(alpha == 1).mean():.1%}, "
+            f"blended {((alpha > 0) & (alpha < 1)).mean():.1%}; plate offset {dx},{dy}px")
+        if args.overlay:
+            tint = np.asarray(src_img).astype(np.float32)
+            tint[..., 0] = tint[..., 0] * (1 - 0.55 * alpha) + 255 * 0.55 * alpha
+            tint[..., 1:] *= (1 - 0.45 * alpha)[..., None]
+            Image.fromarray(np.clip(tint, 0, 255).astype(np.uint8)).save(os.path.expanduser(args.overlay))
+        result = Image.fromarray(out)
+
+    if args.out:
+        path = os.path.abspath(os.path.expanduser(args.out))
+    else:
+        gallery = os.path.realpath(os.path.join(HERE, "..", "gallery"))
+        stem = os.path.splitext(os.path.basename(args.src))[0]
+        path = os.path.join(gallery, f"{stem}-edit-{time.strftime('%Y%m%d-%H%M%S')}.png")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    result.save(path)
+    log(f"saved -> {path}")
+    print(path)
+
+
+if __name__ == "__main__":
+    main()

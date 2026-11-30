@@ -95,7 +95,7 @@ Self-contained subsystems, each with its own README. Several are local-first int
 | `maintenance/` | Background housekeeping jobs (headless-Chrome reaper, wifi diagnostics). launchd-driven. |
 | `mem-watchdog/` | Memory watchdog for the 8GB machine -- kills runaway processes before they exhaust RAM and freeze the system. launchd KeepAlive daemon. |
 | `mist-console/` | Pointer + rebuild doc for the MIST Console, the desktop chat app (private repo). The Console runs `claude` headlessly in this harness's cwd, so `CLAUDE.md` and all skills load. |
-| `mist-image/` | Text-to-image CLI (pure stdlib). Generation runs on a cloud GPU, nothing local. |
+| `mist-image/` | Text-to-image CLI (pure stdlib), and `mist-image-edit` for an edit that keeps the source's untouched pixels. Generation runs on a cloud GPU, nothing local. |
 | `mist-music/` | Music CLI: generate full songs from a prompt, render sheet music/MIDI to audio, transcribe audio to notation. |
 | `playstation/` | Remote control of the household PS5 via pyremoteplay (Sony Remote Play protocol). |
 | `reddit/` | Subreddit anecdote miner -- pulls public posts + comment threads into an anonymized JSON corpus for pattern mining. |

@@ -50,8 +50,9 @@ DEFAULT_DIR = os.path.realpath(
 RETRIES = 3
 TIMEOUT = 120  # FLUX can take a while; be patient before failing
 # FLUX.2 is the only model here that accepts reference images (identity-preserving
-# generation). flux-2-dev is currently 500ing on Workers AI, so default to klein-9b,
-# which supports the same multi-reference multipart contract. Override with --model.
+# generation). klein-9b became the default when flux-2-dev was 500ing on Workers AI.
+# dev answered again on 2026-11-30 and takes the same multi-reference multipart
+# contract; `mist-image-edit` uses it. Override with --model.
 FLUX2_REF_MODEL = "@cf/black-forest-labs/flux-2-klein-9b"
 # harness .env lives two dirs up from this script (mist-image/bin/mist-image)
 ENV_FILE = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
@@ -196,10 +197,14 @@ def gen_cloudflare(prompt, width, height, seed, model):
 
 
 def prep_reference(path, maxdim=480):
-    """Return PNG bytes of a reference image guaranteed under 512x512.
+    """Return PNG bytes of a reference image, downscaled so no side exceeds maxdim.
 
-    FLUX.2 rejects reference images that are 512px or larger on either side, so we
-    downscale (and normalize to PNG) with macOS `sips` -- no Python image deps.
+    Workers AI rejected references of 512px or more when this was written, so 480
+    stays the default. On 2026-11-30 flux-2-dev took a 1024px reference and klein-9b
+    a 1408px one, and dev's output lined up with its reference at zero offset, so an
+    edit that must line up with its source passes a larger maxdim. maxdim=0 sends
+    the image at its own size. Uses macOS `sips` (also normalizes to PNG) -- no
+    Python image deps.
     """
     src = os.path.abspath(os.path.expanduser(path))
     if not os.path.exists(src):
@@ -207,9 +212,9 @@ def prep_reference(path, maxdim=480):
     fd, tmp = tempfile.mkstemp(suffix=".png")
     os.close(fd)
     try:
+        resample = ["--resampleHeightWidthMax", str(maxdim)] if maxdim else []
         r = subprocess.run(
-            ["sips", "-s", "format", "png", "--resampleHeightWidthMax", str(maxdim),
-             src, "--out", tmp],
+            ["sips", "-s", "format", "png", *resample, src, "--out", tmp],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if r.returncode != 0 or not os.path.getsize(tmp):
             raise SystemExit(f"[mist-image] could not read/resize reference (needs macOS `sips`): {path}")
@@ -237,7 +242,7 @@ def _multipart(fields, files):
     return body, "multipart/form-data; boundary=" + boundary
 
 
-def gen_cloudflare_flux2(prompt, width, height, seed, model, refs, steps):
+def gen_cloudflare_flux2(prompt, width, height, seed, model, refs, steps, ref_max=480):
     """Identity-preserving generation: condition on up to 4 reference images.
 
     Reference fields are named input_image_0..3; the prompt can address them as
@@ -254,7 +259,7 @@ def gen_cloudflare_flux2(prompt, width, height, seed, model, refs, steps):
     url = f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/run/{cf_model}"
     files = {}
     for i, p in enumerate(refs[:4]):
-        files[f"input_image_{i}"] = (f"ref{i}.png", prep_reference(p))
+        files[f"input_image_{i}"] = (f"ref{i}.png", prep_reference(p, ref_max))
     attempts = 5
     for attempt in range(1, attempts + 1):
         s = seed if (attempt == 1 and seed is not None) else random.randint(1, 2 ** 31 - 1)
@@ -307,6 +312,8 @@ def main():
     ap.add_argument("--ref", action="append", metavar="PATH",
                     help="reference image(s) for identity-preserving generation (FLUX.2, up to 4). "
                          "Forces the cloudflare backend; address them as 'image 0' etc. in the prompt.")
+    ap.add_argument("--ref-size", type=int, default=480, metavar="PX",
+                    help="longest side a reference is downscaled to (default 480; 0 sends it at its own size)")
     ap.add_argument("--steps", type=int, help="diffusion steps for --ref mode (default 18)")
     ap.add_argument("--open", action="store_true", help="open the image when done")
     args = ap.parse_args()
@@ -324,7 +331,8 @@ def main():
     seedlog = f", seed {args.seed}" if args.seed is not None else ""
     if refs:
         log(f"cloudflare flux-2 (ref x{len(refs)}): \"{prompt}\" ({width}x{height}{seedlog})")
-        body, ct = gen_cloudflare_flux2(prompt, width, height, args.seed, args.model, refs, args.steps)
+        body, ct = gen_cloudflare_flux2(prompt, width, height, args.seed, args.model, refs, args.steps,
+                                        ref_max=args.ref_size)
     else:
         log(f"{backend}: \"{prompt}\" ({width}x{height}{seedlog})")
         if backend == "cloudflare":

@@ -31,6 +31,45 @@ For MIST's own avatar see [`REFERENCE-FACE.md`](REFERENCE-FACE.md). The Workers 
 safety filter false-flags some seeds even on wholesome prompts; the CLI auto-retries
 with fresh seeds before giving up.
 
+## Edit a picture and keep the rest (`mist-image-edit`)
+
+An image model redraws the full picture when it edits. `mist-image-edit` asks
+FLUX.2 dev for that redraw (the plate) and finds where the plate differs from
+the source. It takes the plate only there. All other pixels are the source's own.
+
+```
+mist-image/bin/mist-image-edit photo.png "remove the people in the background" -o clean.png
+mist-image/bin/mist-image-edit art.png "erase everyone but the hooded figure, fog where they were" \
+    --keep-point 512,450 -o solo.png --overlay check.png
+```
+
+- `--keep-point X,Y` keeps one subject: the figure around that pixel and a thin
+  band of its background (`--halo`). The plate supplies all other pixels.
+- `--overlay` writes the source with the replaced area in red. Examine it: an
+  object that the plate did not remove is not red.
+- `--plate` composites a redraw that you have, and sends nothing to the model.
+  `--save-plate` keeps the redraw.
+- The tool matches the plate's tone to the source along the seam, then blends
+  across `--feather` px.
+- The log line gives the percentage of pixels that are the same as the source
+  and the measured offset of the plate.
+
+The script needs numpy, Pillow and scipy. `uv` supplies them from the script
+header. The tests are in `tests/test_mist_image_edit.py`.
+
+Measured on 2026-11-30:
+
+- FLUX.2 dev accepted a 1024px reference image, and its output aligned with the
+  source with an offset of 0px. With a 480px reference image, parts of the
+  picture had an offset of up to 5px.
+- The output filter of klein-9b stopped all 8 calls for one fantasy fight scene.
+  One of the calls had a neutral prompt. FLUX.2 dev returned the edit.
+- One 1024px edit with FLUX.2 dev at 18 steps costs about 4,050 neurons on
+  Cloudflare's price list. The free plan gives 10,000 a day, which pays for two
+  edits. The limit resets at 00:00 UTC. The tool prints the cost before the call.
+- `mist-image --ref` sends 480px reference images by default. `--ref-size 1024`
+  sends a larger image, and `--ref-size 0` sends the image with its dimensions unchanged.
+
 ## Keys (one-time, required)
 
 The genuinely keyless image APIs are gone as of mid-2026. Pick one free key and
