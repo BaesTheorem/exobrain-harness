@@ -435,6 +435,16 @@ def test_digest_has_what_was_done_and_what_is_new(ledger):
     assert go([event(1), event(2), event(3, place="ChIJunknown")], fake, ledger).digest() == []
 
 
+def test_schedule_only_reports_until_the_trial_ends():
+    from evsync import cli
+
+    trial = {"mode": "plan", "apply_after": "2026-11-30T17:00:00-06:00"}
+    assert cli.run_mode(trial, epoch("2026-11-30T13:20:00-06:00")) == "plan"
+    assert cli.run_mode(trial, epoch("2026-11-30T17:50:00-06:00")) == "apply"
+    assert cli.run_mode({"mode": "plan"}, NOW) == "plan"
+    assert cli.run_mode({"mode": "apply"}, NOW) == "apply"
+
+
 # -- text and time ---------------------------------------------------------------------------
 
 
@@ -787,14 +797,14 @@ def test_graphql_literal_and_html_text():
 
 # -- Facebook --------------------------------------------------------------------------------
 
-FB = {"series_ahead": 3, "oneoff_lead_days": 60, "writes_per_day": 1, "hours": [10, 19], "timezone": "America/Chicago"}
+FB = {"oneoff_lead_days": 60, "writes_per_day": 1, "hours": [10, 19], "timezone": "America/Chicago"}
 
 
-def test_facebook_keeps_a_series_three_ahead_and_a_one_off_inside_its_lead():
+def test_facebook_wants_one_mirror_for_a_series_and_a_single_event_inside_its_lead():
     weekly = [event(n, days=7 * n) for n in range(1, 7)]
     talk, far = event(20, title="A talk", days=30), event(21, title="Solstice", days=90)
     due = facebook.Facebook(FB, VENUES).due([*weekly, talk, far], NOW)
-    assert due == {"evt-1", "evt-2", "evt-3", "evt-20"}
+    assert due == {"evt-1", "evt-20"}
 
 
 def test_facebook_pace_is_one_new_event_a_day_in_one_run_inside_the_hours(tmp_path):

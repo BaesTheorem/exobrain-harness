@@ -1,5 +1,6 @@
 {
   "mode": "plan",
+  "apply_after": "2026-11-30T17:00:00-06:00",
   "luma": {
     "calendar": "cal-fBh86BiGcw6yiHW"
   },
@@ -40,13 +41,13 @@
     "facebook": {
       "enabled": false,
       "page": "eakansascity",
-      "series_ahead": 3,
       "oneoff_lead_days": 60,
       "writes_per_day": 1,
       "hours": [
         10,
         19
-      ]
+      ],
+      "page_name": "Kansas City Rationality & Effective Altruism"
     }
   }
 }

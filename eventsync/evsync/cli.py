@@ -24,7 +24,7 @@ import time
 from typing import Any
 
 from evsync import config, digest
-from evsync.canon import pretty
+from evsync.canon import epoch, pretty
 from evsync.ledger import LIVE_STATES, Ledger
 from evsync.luma import Luma
 from evsync.reconcile import DONE, FAILED, Adapter, LaneError, Run
@@ -96,10 +96,19 @@ def cmd_apply(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def run_mode(cfg: dict[str, Any], now: int) -> str:
+    """ "apply" when config.json says so, or when its apply_after instant has passed. That
+    second form is the plan-only trial: the schedule only reports until then."""
+    after = cfg.get("apply_after")
+    if cfg.get("mode") == "apply" or (after and now >= epoch(str(after))):
+        return "apply"
+    return "plan"
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     """The scheduled entry. In "plan" mode nothing is written to a platform, and the digest
     says what a run would do, one time for each different plan."""
-    if config.load().get("mode") == "apply":
+    if run_mode(config.load(), int(time.time())) == "apply":
         return cmd_apply(args)
     run = make_run(args, apply=False).go()
     print_run(run)
@@ -107,7 +116,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     seen = config.data_dir() / "plan-notified.txt"
     mark = "\n".join(lines)
     if args.notify and lines and (not seen.exists() or seen.read_text(encoding="utf-8") != mark):
-        digest.send(["PLAN ONLY, nothing was changed (config.json mode is plan):", *lines], dry_run=args.dry_notify)
+        digest.send(["PLAN ONLY, nothing was changed (see mode and apply_after in eventsync/config.json):", *lines],
+                    dry_run=args.dry_notify)
         seen.write_text(mark, encoding="utf-8")
     return 1 if run.aborted else 0
 

@@ -48,12 +48,12 @@ The docstring of each module has an `INVARIANTS` block with the rules for that m
 | --- | --- | --- | --- |
 | Meetup | `meetup/bin/meetup` (this repo), as a subprocess | `meetup auth import` | New time or new venue: the members who sent an RSVP. Removal: not measured, and the digest gives the RSVP count. Publish: no group mail (`announceEvent` is not used) |
 | LessWrong | GraphQL, `createPost` and `updatePost` | `eventsync auth lesswrong` | Publish: the group's subscribers, and the users who set a notification radius that includes the venue. New time or venue: each person who sent an RSVP |
-| EA Forum | The same client, through the site's bot host | `eventsync auth eaforum` | The same |
+| EA Forum (switched off in `config.json` since 2026-11-29) | The same client, through the site's bot host | `eventsync auth eaforum` | The same |
 | Facebook Page | The Chrome browser through patchright, one new event a day | `eventsync fb login`, by hand | Not measured |
 
 LessWrong and the EA Forum get a mirror when the event is 14 days away or less. Each run makes
-one new mirror at most on each of the two sites. Facebook gets the next three events of a
-weekly series, and a single event 60 days before its date.
+one new mirror at most on each of the two sites. On Facebook a weekly series is one repeating
+event, and a single event goes up 60 days before its date.
 
 ## Commands
 
@@ -69,6 +69,7 @@ weekly series, and a single event 60 days before its date.
 | `probe [TARGET]` | One read of a lane. A stopped lane that answers starts again |
 | `auth lesswrong`, `auth eaforum` | Read the site's login token from Chrome (or `--paste`) and check it |
 | `fb here`, `fb login`, `fb check`, `fb explore` | Setup of the Facebook lane (see below) |
+| `fb drive [--submit]` | A supervised session on the Facebook event form. It takes one step at a time from files in `data/fb-drive/`, and it refuses a submit control unless `--submit` is given |
 
 ## Setup
 
@@ -79,7 +80,8 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.exobrain.eventsync.p
 
 launchd starts the tool at 9:40, 13:20 and 17:50. With `"mode": "plan"` in `config.json`, a
 run changes nothing, and its digest says what an apply run will do. Set `"mode": "apply"` to
-let it write.
+let it write. `"apply_after"` holds an instant: from that instant the schedule applies with no
+other change, which makes a plan-only trial end by itself.
 
 Forums: sign in to the site in Chrome, then run `eventsync auth lesswrong` and
 `eventsync auth eaforum`. See `secrets/README.md`.
@@ -92,8 +94,13 @@ Facebook, in this sequence:
 3. Run `eventsync fb check`. It loads one page with no window and shows if the profile is
    signed in.
 4. Run `eventsync fb explore`. It records the controls of the Page's event form and sends
-   nothing. The steps that make an event are written from that record.
-5. Set `"enabled": true` for `facebook` in `config.json`.
+   nothing. The docstring of `evsync/facebook.py` has what the form looked like on 2026-11-29.
+5. Set `"enabled": true` for `facebook` in `config.json` after the steps that make an event
+   are written and one supervised event is correct on the Page.
+
+The session must be the Page, not the personal profile. If the host line of the form shows
+the personal name, use the account menu's "Switch to" control one time. The lane's profile
+keeps that choice.
 
 ## Add a venue
 
@@ -128,9 +135,9 @@ text of a mirror, the daylight-time change, and the calls that each adapter send
 
 - Online events are held, because no adapter can make one.
 - Cover images do not go to Meetup or the forums.
-- The Facebook lane can check its sign-in and record the event form. The steps that make,
-  change and cancel an event are not written. They must have one look at the Page's own form
-  with a signed-in profile. Until then, a change or a cancel on Facebook is reported as a step
-  for a person.
-- The EA Forum group page shows one shared organizer account. A post with the group id from a
-  different account was not tested.
+- The Facebook lane is signed in, and a supervised session filled the whole event form as
+  the Page with no submit (2026-11-29). The scripted steps that make, change and cancel an
+  event are not written, and the lane is off in `config.json`. A series does not have its own
+  ledger entry yet.
+- The EA Forum lane is switched off. Its group page shows one shared organizer account, and a
+  post with the group id from a different account was not tested.

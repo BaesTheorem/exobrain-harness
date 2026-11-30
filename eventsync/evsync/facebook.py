@@ -10,8 +10,12 @@ different tool read Marketplace in bulk through its cookies):
 - The lane runs only on the home network with the VPN off, inside the daytime hours in
   config.json. A login from a new address is itself a signal.
 - Pace: one new event a day, in one of the day's runs, picked by the date. A weekly series
-  stays ``series_ahead`` instances ahead, and a one-off goes up ``oneoff_lead_days`` before
-  it. A time correction or a cancel does not wait for the day's pick (one of those a day).
+  is ONE repeating Facebook event (the form's "Repeat event", Weekly, with an end date), as
+  the owner decided on 2026-11-29. A single event goes up ``oneoff_lead_days`` before it. A
+  time correction or a cancel does not wait for the day's pick (one of those a day).
+- The session must act as the Page. From the personal profile the form offers no other host.
+  The switch is the account menu's own "Switch to <Page name>" control, and it stays in the
+  lane's browser profile after that.
 - The only pages opened are the home page, the Page, and the event forms. No feed is read,
   no GraphQL call is replayed, and nothing is fetched outside the browser.
 - What exists on Facebook is known from the ledger alone. This lane never lists the Page's
@@ -21,6 +25,29 @@ different tool read Marketplace in bulk through its cookies):
   challenge. The lane stays stopped until the owner looks and runs `eventsync probe facebook`.
 - A control that is not found by its role and label stops the run before submit. Nothing is
   clicked by position.
+
+THE EVENT FORM, as the Page (seen in a supervised session on 2026-11-29; it will drift):
+- https://www.facebook.com/events/create/ opens the dialog "Create event". The host button
+  reads "<Page name>, Host - Your profile, select event host".
+- "Event name" answers to that label only while it is empty. After the click, keys go to the
+  focused field.
+- "Start time" and "End time" are comboboxes with one option for each quarter hour, named as
+  "11:00 AM".
+- The date fields do not answer to their labels. From the time field, Shift+Tab reaches the
+  date field. Select all, type "Dec 6, 2026", press Tab. The picker button then reads
+  "Start date, Selected: Dec 6, 2026", which is the check.
+- "Repeat event" opens "Frequency" (Never, Daily, Weekly, Custom). Weekly shows "End date"
+  (the last date of the series) and "End time" (when each date ends). Custom is a calendar of
+  exact dates, each with its own times.
+- "Is it in person or virtual?" has "In person" and "Virtual". In person shows "Add location",
+  a combobox whose options read "<place> <street> · <city> · <N> people checked in here".
+  The first option was chosen with ArrowDown and Enter while "Create event" was still
+  disabled. Never press Enter in this form once that button is active.
+- "What are the details?" is a plain textarea. A public notice under it says that anyone can
+  see the event once it is published.
+- "Create event" becomes active when name, start, the in-person choice and a location are set.
+- A single event's own end is behind "Add end date and time". That path was not tried.
+- What the site shows after "Create event" is not known yet: no event was submitted.
 """
 
 from __future__ import annotations
@@ -466,20 +493,18 @@ class Facebook(Adapter):
         self.tz = str(cfg.get("timezone") or "America/Chicago")
 
     def due(self, events: list[Event], now: int) -> set[str]:
-        """The next ``series_ahead`` instances of each series, and each one-off inside its lead."""
-        ahead = int(self.cfg.get("series_ahead", 3))
+        """One mirror for each series (its next date carries it), and each single event
+        inside its lead.
+
+        Not finished: the ledger still ties that mirror to the series' next date, so the link
+        would not carry over to the date after it. The steps that make an event must first
+        give a series its own ledger entry. The lane stays off in config.json until then."""
         lead = int(self.cfg.get("oneoff_lead_days", 60)) * 86400
         by_title: dict[str, list[Event]] = {}
         for ev in sorted(events, key=lambda e: e.start):
             if ev.start > now:
                 by_title.setdefault(series_key(ev.title), []).append(ev)
-        due: set[str] = set()
-        for group in by_title.values():
-            if len(group) > 1:
-                due.update(e.api_id for e in group[:ahead])
-            elif group[0].start - now <= lead:
-                due.add(group[0].api_id)
-        return due
+        return {group[0].api_id for group in by_title.values() if len(group) > 1 or group[0].start - now <= lead}
 
     def pace(self, ledger: Ledger, now: int) -> dict[str, int]:
         """How many writes this run may make: {"create": n, "urgent": n}."""
