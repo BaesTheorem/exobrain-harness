@@ -14,7 +14,9 @@ reach past the task:
   - reading a secret file (.env, .zuliprc, token and credential JSON, the
     user-level .claude.json);
   - shell commands with a persistence or exfiltration shape: pipe-to-shell
-    (and network output fed to a script that executes it), launchctl, crontab,
+    (and network output fed to a script that executes it), launchctl (except a
+    plain kickstart of an installed com.exobrain job that starts no headless
+    session), crontab,
     Keychain access, sudo, defaults write, any git push (bin/harness-commit is
     the sanctioned path), remote changes, AppleScript that runs a shell or
     types keystrokes, and any write verb, in-place editor (sed/perl/ruby -i)
@@ -56,6 +58,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import plistlib
 import re
 import shlex
 import subprocess
@@ -727,12 +730,52 @@ def _deny_pattern(text: str) -> str | None:
     return None
 
 
+# `launchctl kickstart` of a job that is already installed runs code that
+# launchd already holds, so it is not persistence (the morning briefing was
+# denied a Loki poll on 2026-11-30 after the laptop slept). The exception is
+# narrow: no flags (`-k` kills a running job, `-p` prints a PID to act on),
+# only com.exobrain.* labels with a plist in ~/Library/LaunchAgents, and never
+# a job whose own files start a headless Claude session, because that would
+# be a second session outside this one's task.
+SAFE_KICKSTART = re.compile(
+    r"\blaunchctl\s+kickstart\s+[\"']?gui/(?:\d+|\$UID|\$\{UID\}|\$\(id\s+-u\))/"
+    r"(com\.exobrain\.[A-Za-z0-9._-]+)[\"']?(?=\s|$|[;&|)])")
+HEADLESS_MARKER = re.compile(r"run-routine|MIST_UNATTENDED|\bclaude\b[^\n]*\s(?:-p|--print)\b")
+LAUNCH_AGENTS = HOME / "Library" / "LaunchAgents"
+
+
+def _kickstart_ok(label: str) -> bool:
+    """True when `label` is an installed job that does not start a headless session."""
+    plist = LAUNCH_AGENTS / f"{label}.plist"
+    try:
+        with plist.open("rb") as fh:
+            spec = plistlib.load(fh)
+    except (OSError, plistlib.InvalidFileException, ValueError):
+        return False
+    args = list(spec.get("ProgramArguments") or []) + [spec.get("Program") or ""]
+    for arg in args:
+        path = Path(str(arg))
+        if not str(arg).startswith("/") or not path.is_file():
+            continue
+        try:
+            body = path.read_bytes()[:1_000_000].decode("utf-8", "ignore")
+        except OSError:
+            return False
+        if HEADLESS_MARKER.search(body):
+            return False
+    return True
+
+
+def _strip_safe_kickstarts(text: str) -> str:
+    return SAFE_KICKSTART.sub(lambda m: "true" if _kickstart_ok(m.group(1)) else m.group(0), text)
+
+
 def check_bash(command: str, cwd: str | None = None) -> str | None:
     """Reason this shell command may not run unattended, or None."""
     cwd = cwd or str(HARNESS)
     cmd_lines, expanding = _split_heredocs(command)
     text = "\n".join([line for line, _, _ in cmd_lines] + expanding)
-    why = _deny_pattern(text)
+    why = _deny_pattern(_strip_safe_kickstarts(text))
     if why:
         return why
     if GIT_PUSH.search(text) and not _is_harness_commit(command, cwd):

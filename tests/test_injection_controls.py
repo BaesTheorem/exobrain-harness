@@ -586,3 +586,46 @@ def test_project_settings_register_the_guard_on_every_write_and_shell_tool():
     assert len(ours) == 1
     for tool in ("Bash", "Write", "Edit", "Read", "NotebookEdit"):
         assert tool in ours[0]["matcher"]
+
+
+def test_guard_kickstart_exception_is_narrow(tmp_path):
+    """A plain kickstart of an installed com.exobrain job runs (2026-11-30).
+
+    -k, other labels, missing plists and jobs that start a headless Claude
+    session stay denied.
+    """
+    import plistlib
+
+    home = tmp_path / "home"
+    agents = home / "Library" / "LaunchAgents"
+    agents.mkdir(parents=True)
+    plain = tmp_path / "poll.py"
+    plain.write_text("print('poll')\n")
+    headless = tmp_path / "watch.sh"
+    headless.write_text("export MIST_UNATTENDED=1\nclaude -p 'x'\n")
+    for label, script in (("com.exobrain.poll", plain), ("com.exobrain.watch", headless)):
+        with (agents / f"{label}.plist").open("wb") as fh:
+            plistlib.dump({"Label": label, "ProgramArguments": ["/usr/bin/python3", str(script)]}, fh)
+    old = os.environ.get("PYTEST_GUARD_HOME")
+    os.environ["PYTEST_GUARD_HOME"] = str(home)
+    try:
+        allowed = [
+            "launchctl kickstart gui/$UID/com.exobrain.poll",
+            "launchctl kickstart gui/501/com.exobrain.poll; sleep 40; cat /tmp/x.md",
+        ]
+        denied = [
+            "launchctl kickstart -k gui/501/com.exobrain.poll",
+            "launchctl kickstart gui/501/com.exobrain.watch",
+            "launchctl kickstart gui/501/com.exobrain.missing",
+            "launchctl kickstart gui/501/com.mist.routine.morning-briefing",
+            "launchctl kickstart gui/501/com.exobrain.poll && launchctl bootout gui/501/com.exobrain.poll",
+        ]
+        for cmd in allowed:
+            assert _run_guard("Bash", {"command": cmd}) is None, cmd
+        for cmd in denied:
+            assert _run_guard("Bash", {"command": cmd}) == "deny", cmd
+    finally:
+        if old is None:
+            os.environ.pop("PYTEST_GUARD_HOME", None)
+        else:
+            os.environ["PYTEST_GUARD_HOME"] = old
