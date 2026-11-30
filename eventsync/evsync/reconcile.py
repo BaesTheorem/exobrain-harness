@@ -14,6 +14,8 @@ INVARIANTS:
   the platform shows the same start, length and venue that Luma has.
 - A platform error stops that target for the rest of the run. An error two runs in a row, or
   one error that names a block or a checkpoint, stops the lane until ``eventsync probe``.
+  A network failure (no DNS, no route, a timeout) is not the platform's answer: the lane is
+  "down" for that run and never stops for it, because the next run finds out by itself.
 - Order inside a run: first the mirrors that exist (corrections), then the cancels, then the
   new mirrors. A lane with a daily pace thus spends its write on a correction before a create.
 """
@@ -33,11 +35,13 @@ PLANNED, DONE, FAILED, BY_HAND = "planned", "done", "failed", "by hand"
 
 
 class LaneError(Exception):
-    """A platform could not be read or written. ``stop`` means: do not try again unasked."""
+    """A platform could not be read or written. ``stop`` means: do not try again unasked.
+    ``offline`` means: the request did not reach the platform at all."""
 
-    def __init__(self, message: str, *, stop: bool = False):
+    def __init__(self, message: str, *, stop: bool = False, offline: bool = False):
         super().__init__(message)
         self.stop = stop
+        self.offline = offline
 
 
 class ByHand(LaneError):
@@ -567,10 +571,11 @@ class Run:
 
     def _lane_failed(self, name: str, err: LaneError, may_stop: bool = True) -> None:
         lane = self.ledger.lane(name)
-        lane["fails"] = int(lane.get("fails") or 0) + 1
+        if not err.offline:
+            lane["fails"] = int(lane.get("fails") or 0) + 1
         lane["error"] = str(err)[:300]
         lane["at"] = iso_z(self.now)
-        state = "stopped" if may_stop and (err.stop or lane["fails"] >= 2) else "down"
+        state = "stopped" if may_stop and not err.offline and (err.stop or lane["fails"] >= 2) else "down"
         if lane.get("state") != state:
             tail = f" It stays stopped until `eventsync probe {name}`." if state == "stopped" else ""
             self.notes.append(f"{name}: lane {state}: {err}.{tail}")

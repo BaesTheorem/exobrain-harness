@@ -59,7 +59,7 @@ def http_post(url: str, payload: bytes, headers: dict[str, str], timeout: float 
     except urllib.error.HTTPError as e:
         return e.code, e.read()
     except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise LaneError(f"POST {url}: {e}") from e
+        raise LaneError(f"POST {url}: {e}", offline=True) from e
 
 
 def literal(value: Any) -> str:

@@ -30,6 +30,7 @@ from evsync.reconcile import Adapter, LaneError, Remote
 
 CLI = HARNESS / "meetup" / "bin" / "meetup"
 Runner = Callable[[list[str], bool], "tuple[int, str, str]"]
+OFFLINE_MARKS = ("urlopen error", "timed out", "gave no answer", "Connection reset", "Connection refused")
 
 
 def run_cli(args: list[str], anon: bool = False) -> tuple[int, str, str]:
@@ -62,11 +63,17 @@ class Meetup(Adapter):
             data = None
         return code, data, (err or out).strip()
 
+    def _error(self, what: str, code: int, err: str) -> LaneError:
+        """3 = the login cookie is missing or refused. A 403 = the edge rule changed again.
+        A transport error (the CLI prints the urllib reason) never reached Meetup."""
+        offline = any(mark in err for mark in OFFLINE_MARKS)
+        return LaneError(f"meetup {what}: {err[:200]}", stop=not offline and (code == 3 or "HTTP 403" in err),
+                         offline=offline)
+
     def _json(self, args: list[str], anon: bool = False) -> Any:
         code, data, err = self._call(args, anon)
         if code != 0:
-            # 3 = the login cookie is missing or refused. A 403 = the edge rule changed again.
-            raise LaneError(f"meetup {args[0]}: {err[:200]}", stop=code == 3 or "HTTP 403" in err)
+            raise self._error(args[0], code, err)
         return data
 
     def _remote(self, row: dict[str, Any]) -> Remote:
@@ -126,7 +133,7 @@ class Meetup(Adapter):
             return full
         if code == 1 and "no event with id" in err:
             return Remote(remote.id, remote.status, dict(remote.fields), remote.url, remote.rsvps, remote.slug, True)
-        raise LaneError(f"meetup event {remote.id}: {err[:200]}", stop=code == 3 or "HTTP 403" in err)
+        raise self._error(f"event {remote.id}", code, err)
 
     def fetch(self, remote_id: str) -> Remote | None:
         for r in self.list_remote():

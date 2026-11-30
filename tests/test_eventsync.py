@@ -388,6 +388,17 @@ def test_block_stops_the_lane_at_once_and_recovery_is_reported(ledger):
     assert "other: lane works again" in go([event()], other, ledger).notes
 
 
+def test_network_failure_never_stops_a_lane(ledger):
+    fake = Fake(list_error=LaneError("no DNS", offline=True))
+    assert "lane down" in go([event()], fake, ledger).notes[0]
+    for _ in range(3):
+        assert go([event()], fake, ledger).notes == []
+    assert ledger.lane("fake") == {**ledger.lane("fake"), "state": "down", "fails": 0}
+    fake.list_error = None
+    run = go([event()], fake, ledger)
+    assert "fake: lane works again" in run.notes and [c[0] for c in fake.calls] == ["create", "publish"]
+
+
 def test_write_error_stops_that_target_for_the_run(ledger):
     class Broken(Fake):
         def create(self, ev, want):
@@ -637,13 +648,17 @@ def test_meetup_update_names_only_the_changed_fields_and_reads_back_without_the_
     assert cli.calls[1][1] is True
 
 
-@pytest.mark.parametrize("answer,stop", [((3, "", "meetup: this command needs a Meetup login"), True),
-                                         ((1, "", "meetup: HTTP 403: non-JSON response:"), True),
-                                         ((1, "", "meetup: POST https://www.meetup.com/gql2: timed out"), False)])
-def test_meetup_errors_say_whether_the_lane_must_stop(answer, stop):
+@pytest.mark.parametrize("answer,stop,offline", [
+    ((3, "", "meetup: this command needs a Meetup login"), True, False),
+    ((1, "", "meetup: HTTP 403: non-JSON response:"), True, False),
+    ((1, "", "meetup: HTTP 500: {}"), False, False),
+    ((1, "", "meetup: POST https://www.meetup.com/gql2: timed out"), False, True),
+    ((1, "", "meetup: POST https://www.meetup.com/gql2: <urlopen error [Errno 8] nodename nor servname provided, or not known>"), False, True),
+])
+def test_meetup_errors_say_whether_the_lane_must_stop(answer, stop, offline):
     with pytest.raises(LaneError) as err:
         meetup.Meetup({"group": "g"}, VENUES, run=Cli(answer)).list_remote()
-    assert err.value.stop is stop
+    assert (err.value.stop, err.value.offline) == (stop, offline)
 
 
 def test_meetup_holds_a_venue_with_no_meetup_id():

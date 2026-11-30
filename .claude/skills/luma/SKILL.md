@@ -25,6 +25,7 @@ bin/luma create --name X --start "YYYY-MM-DD HH:MM" [--duration 2h] [--desc TEXT
     [--venue "Name, Address" | --venue-from EVT] [--venue-note TEXT] \
     [--visibility public|private] [--capacity N] [--cover URL]
 bin/luma clone EVT --start "YYYY-MM-DD HH:MM" [--name X] [--visibility V]
+bin/luma clone EVT --start "YYYY-MM-DD HH:MM" --weekly-until YYYY-MM-DD [--dry-run] [--pause S]
 bin/luma update EVT [--name] [--start] [--duration] [--desc] [--capacity] [--visibility] \
     [--venue "Name, Address" | --venue-from EVT] [--venue-note TEXT]
 bin/luma venue "Name, Address"   # preview how a venue query resolves, no write
@@ -34,7 +35,9 @@ bin/luma guests EVT
 
 Every subcommand accepts `--calendar`; without it they act on KC EA. Times are entered in America/Chicago local ("2026-09-20 11:00"); the CLI converts to the UTC wire format. `EVT` accepts an `evt-` api id, a full luma.com URL, or a bare event slug.
 
-`clone` is the workhorse for recurring-style events: it copies name, venue, duration, cover, timezone, and the rich description from the source event.
+`clone` is the workhorse for recurring-style events: it copies name, venue, duration, cover, timezone, and the rich description from the source event. With `--weekly-until` it makes one clone a week through that date at the same local time (it steps in wall-clock days, so a clock change does not move the hour), and it skips each date that the calendar already has under that name. So a batch that stopped can be run again as it is. Run it with `--dry-run` first.
+
+**Rate limit on creates.** Luma answered `429 api/rate-limit` after approximately 59 creates in 4 minutes (2026-11-29), and creates worked again within the hour. A year of one weekly series is 52 creates, so do one series, wait, then do the next. Do not wrap the batch in `mist-progress` with a redirect: the log comes back empty.
 
 **Venues.** `--venue` takes free text ("Crows Coffee, 304 E 51st St, Kansas City, MO 64112") or a raw Google `ChIJ...` place id and resolves it into the block the validator wants. `--venue-from` still copies a block off an existing event. On `update`, a venue move **keeps the event's existing venue note** ("We will have a table sign") unless `--venue-note` replaces it. Always run `bin/luma venue "<query>"` first and check the returned address and coordinates: Google's first match for a chain with several locations is not always the one you meant.
 
