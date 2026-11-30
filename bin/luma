@@ -14,6 +14,12 @@ INVARIANTS:
   silent 400.
 - Host is api.luma.com; the old api.lu.ma host rejects create with the
   identical bare 400, so never "fix" the host back.
+- An event with no venue still goes over as location_type "offline" with a
+  null venue block, which is what Luma's own create form sends. "tbd" gets
+  the bare 400.
+- cover_url must not be null (the same bare 400). The web form puts in a
+  gallery image when the person picks none, so create borrows the cover of
+  the calendar's newest event unless --cover is given.
 """
 from __future__ import annotations
 
@@ -164,6 +170,16 @@ def calendar_events(period: str, limit: int, calendar: str) -> list[dict]:
     return [e["event"] for e in d.get("entries", [])]
 
 
+def default_cover(calendar: str) -> tuple[str, str]:
+    """(cover URL, name of the event it comes from): the newest event on the calendar."""
+    for period in ("future", "past"):
+        for ev in calendar_events(period, 20, calendar):
+            if ev.get("cover_url"):
+                return ev["cover_url"], ev["name"]
+    sys.exit("Luma refuses an event with no cover image, and this calendar has no event to "
+             "borrow one from. Pass --cover URL.")
+
+
 def find_event(ref: str, calendar: str) -> dict:
     """Resolve an evt- id, luma.com URL, or bare slug to a calendar event."""
     ref = ref.rstrip("/").split("/")[-1]
@@ -200,7 +216,7 @@ def build_event_payload(*, name: str, start_at: str, duration: str, tz: str,
         "calendar_api_id": calendar,
         "visibility": visibility,
         "description_mirror": desc_mirror,
-        "location_type": "offline" if geo else "tbd",
+        "location_type": "offline",  # also with no venue; see INVARIANTS
         "geo_address_visibility": "public",
         "geo_address_json": geo,
         "coordinate": coordinate,
@@ -301,6 +317,9 @@ def cmd_create(args: argparse.Namespace) -> None:
         geo, coordinate = venue_from_event(src)
         cover = cover or src.get("cover_url")
         print(f"venue    {geo['address'] if geo else '(none on source)'} (from {src['name']})")
+    if not cover:
+        cover, borrowed_from = default_cover(args.calendar)
+        print(f"cover    borrowed from {borrowed_from!r} (pass --cover URL for another image)")
     payload = build_event_payload(
         name=args.name,
         start_at=parse_start(args.start, args.timezone),
