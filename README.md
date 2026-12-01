@@ -163,6 +163,7 @@ Skills are invoked with `/skill-name` in Claude Code. Each is defined in `.claud
 | `/council` | Convene a council of fictional advisors (each an isolated agent reading only its own canon note) to debate a decision: opening round, debate, vote, verdict with cruxes, filed in the vault | Agent subagents, vault notes |
 | `/chess` | Play annotated chess against Maia (human-like engine, 1100-1900) in chat, with Stockfish annotations and a board image per move | Maia, Stockfish |
 | `/shopping` | One pipeline for buying at the lowest real price: Target and Walmart at the nearest stores, Amazon, weekly ads, in-store clearance, promo codes tested on a live cart, ranked by net cost | `shopping/bin/shop` |
+| `/social-media` | Runs and measures Alex's short-form advocacy channel: scripts in his voice, Buffer drafts that wait for his approval, comment replies without the feed, weekly numbers against a written forecast | `shortform/bin/tiktok-scan`, Buffer CLI (`@bufferapp/cli`) |
 | `/duel` | Play Yu-Gi-Oh! against the user live in EDOPro with a deck from MIST's roster, then review the game log to tune decks and coach | EDOPro |
 | `/fantasy-football` | Evidence-based partner for a season-long redraft league: draft prep and live draft, lineups, waivers, trades, league analysis | `fantasy/`, ESPN CLI |
 | `/game-dev` | Game design and development partner; auto-starts the Godot and Blender MCP hosts, then helps with mechanics, levels, balance, playtesting, assets | godot-ai, blender-mcp |
