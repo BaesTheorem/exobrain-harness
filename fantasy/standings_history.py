@@ -111,25 +111,34 @@ table{border-collapse:collapse;margin-top:8px}td,th{padding:2px 10px;text-align:
 <h1>__TITLE__</h1>
 <p class="sub">Standings position after each week. Order is win percentage, then points for, the same as ESPN. Open circles mark a team's idle week.</p>
 <div class="legend">__LEGEND__</div>
-<svg id="c" width="976" height="520" role="img" aria-label="Bump chart of league standings by week"></svg>
+<svg id="c" width="976" height="536" role="img" aria-label="Bump chart of league standings by week"></svg>
 <div class="tip" id="tip"></div>
 <details><summary>Table view</summary><div id="tbl"></div></details>
 </div>
 <script>
 const D = __DATA__;
 const HI = __HI__;
-const W=976,H=520,L=210,R=250,T=26,B=34;
+const W=976,H=536,T=26,B=50,GAP=14;
 const weeks=D.weeks.map(w=>w.week), n=D.weeks[0].table.length;
+const CUTS=[[2.5,'Bye line (top 2)'],[6.5,'Playoff line (top 6)']];
+// Margins fit the longest label on each side, so the plot takes every pixel the labels do not need.
+const textW=(s,cls)=>{const t=document.createElementNS('http://www.w3.org/2000/svg','text');t.setAttribute('class',cls);
+ t.textContent=s;document.getElementById('c').appendChild(t);const w=t.getComputedTextLength();t.remove();return w};
+const first=D.weeks[0].table, last=D.weeks[D.weeks.length-1].table;
+const L=Math.ceil(Math.max(...first.map(r=>textW(`${r.rank}  ${r.team}`,'lbl hi'))))+GAP+4;
+const R=Math.ceil(Math.max(...last.map(r=>textW(`${r.rank}  ${r.team}  ${r.record}`,'lbl hi')),
+ ...CUTS.map(([,t])=>textW(t,'axis'))))+GAP+4;
 const x=i=>L+(weeks.length===1?0:i*(W-L-R)/(weeks.length-1));
 const y=r=>T+(r-1)*(H-T-B)/(n-1);
 const svg=document.getElementById('c'), NS='http://www.w3.org/2000/svg';
 const el=(t,a,p=svg)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e};
 // grid + cutlines
 weeks.forEach((w,i)=>{el('line',{x1:x(i),x2:x(i),y1:T-10,y2:H-B+8,stroke:'var(--grid)'});
- el('text',{x:x(i),y:H-8,'text-anchor':'middle',class:'axis'}).textContent='Week '+w});
-[[2.5,'Bye line (top 2)'],[6.5,'Playoff line (top 6)']].forEach(([r,t])=>{
+ el('text',{x:x(i),y:H-B+24,'text-anchor':'middle',class:'axis'}).textContent=w});
+el('text',{x:(L+W-R)/2,y:H-4,'text-anchor':'middle',class:'axis'}).textContent='Week';
+CUTS.forEach(([r,t])=>{
  el('line',{x1:L-8,x2:W-R+8,y1:y(r),y2:y(r),stroke:'var(--cut)','stroke-dasharray':'3 4','stroke-width':1,opacity:.55});
- el('text',{x:W-R+14,y:y(r)+4,class:'axis'}).textContent=t});
+ el('text',{x:W-R+GAP,y:y(r)+4,class:'axis'}).textContent=t});
 // series
 const teams=D.weeks[0].table.map(r=>r.team);
 const pos={};D.weeks.forEach((w,i)=>w.table.forEach(r=>{(pos[r.team]??=[])[i]=r}));
@@ -145,8 +154,8 @@ order.forEach(t=>{
  pos[t].forEach((r,i)=>el('circle',{cx:x(i),cy:y(r.rank),r:me(t)?6:4.5,class:'dot',
    fill:r.idle?'var(--surface-1)':color(t),stroke:r.idle?color(t):'var(--surface-1)','stroke-width':2},g));
  const f=pos[t][0], z=pos[t][pos[t].length-1];
- el('text',{x:L-14,y:y(f.rank)+4,'text-anchor':'end',class:'lbl'+(me(t)?' hi':'')},g).textContent=`${f.rank}  ${t}`;
- el('text',{x:x(weeks.length-1)+14,y:y(z.rank)+4,class:'lbl'+(me(t)?' hi':'')},g).textContent=`${z.rank}  ${t}  ${z.record}`;
+ el('text',{x:L-GAP,y:y(f.rank)+4,'text-anchor':'end',class:'lbl'+(me(t)?' hi':'')},g).textContent=`${f.rank}  ${t}`;
+ el('text',{x:x(weeks.length-1)+GAP,y:y(z.rank)+4,class:'lbl'+(me(t)?' hi':'')},g).textContent=`${z.rank}  ${t}  ${z.record}`;
  // fat hit target
  el('path',{d,fill:'none',stroke:'transparent','stroke-width':16,style:'cursor:pointer'},g);
 });
