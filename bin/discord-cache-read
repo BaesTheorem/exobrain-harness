@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Read Discord messages out of the desktop app's HTTP cache.
+
+The digest bot sees only the servers it is in, never DMs. The Discord desktop
+app caches each /channels/<id>/messages page it loads (Chromium simple cache,
+Brotli JSON), so this recovers what the app loaded recently, DMs included,
+without a user token. Coverage stops at the oldest cache entry (25 days back
+on 2026-12-01) and holds only the pages the app actually fetched.
+
+Usage:
+    discord-cache-read [--channel ID] [--user USERNAME] [--grep REGEX] [--json]
+"""
+import argparse
+import gzip
+import json
+import re
+import sys
+import zlib
+from pathlib import Path
+
+import brotli
+
+CACHE = Path.home() / "Library/Application Support/discord/Cache/Cache_Data"
+EOF_MAGIC = (0xF4FA6F45970D41D8).to_bytes(8, "little")
+KEY = re.compile(rb"1/0/https://discord\.com/api/v\d+/channels/(\d+)/messages(\?[^\x00]*)?$")
+
+
+def cached_pages():
+    for f in CACHE.iterdir():
+        if not f.name.endswith("_0"):
+            continue
+        with open(f, "rb") as fh:
+            head = fh.read(600)
+        i = head.find(b"1/0/")
+        if i < 0:
+            continue
+        klen = int.from_bytes(head[12:16], "little")
+        if not KEY.match(head[i:i + klen]):
+            continue
+        b = f.read_bytes()
+        start = i + klen
+        end = b.find(EOF_MAGIC, start)
+        body = b[start:end]
+        enc = re.search(rb"content-encoding:\s*(\w+)", b[end:], re.I)
+        enc = enc.group(1).lower() if enc else b""
+        try:
+            if enc == b"br":
+                body = brotli.decompress(body)
+            elif enc == b"gzip":
+                body = gzip.decompress(body)
+            elif enc == b"deflate":
+                body = zlib.decompress(body)
+            data = json.loads(body)
+        except (ValueError, OSError, brotli.error):
+            continue
+        if isinstance(data, list):
+            yield from data
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--channel", help="channel or DM id")
+    ap.add_argument("--user", help="author username, as in the message JSON")
+    ap.add_argument("--grep", help="regex over content and embed titles")
+    ap.add_argument("--json", action="store_true", help="print JSON")
+    a = ap.parse_args()
+    pat = re.compile(a.grep, re.I) if a.grep else None
+
+    msgs = {m["id"]: m for m in cached_pages() if "id" in m}
+    rows = []
+    for m in sorted(msgs.values(), key=lambda m: m["timestamp"]):
+        user = m.get("author", {}).get("username")
+        if a.channel and m.get("channel_id") != a.channel:
+            continue
+        if a.user and user != a.user:
+            continue
+        embeds = [{"provider": (e.get("provider") or {}).get("name"),
+                   "author": (e.get("author") or {}).get("name"),
+                   "title": e.get("title"), "url": e.get("url")} for e in m.get("embeds", [])]
+        blob = m.get("content", "") + " " + " ".join(str(e["title"] or "") for e in embeds)
+        if pat and not pat.search(blob):
+            continue
+        rows.append({"ts": m["timestamp"][:16], "channel": m.get("channel_id"), "user": user,
+                     "content": m.get("content", ""), "embeds": embeds,
+                     "attachments": [x.get("filename") for x in m.get("attachments", [])]})
+
+    if a.json:
+        print(json.dumps(rows, indent=1, ensure_ascii=False))
+        return
+    for r in rows:
+        emb = " | ".join(f"[{e['provider']}] {e['author'] or ''} {e['title'] or ''}".strip() for e in r["embeds"])
+        print(f"{r['ts']} {r['channel']} {r['user']}: {r['content'][:200]}" + (f"  || {emb}" if emb else ""))
+    print(f"{len(rows)} of {len(msgs)} cached messages", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
