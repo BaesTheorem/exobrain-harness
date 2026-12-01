@@ -7,7 +7,7 @@ Usage:
     python3 imessage-reader.py recent [--hours N] [--limit N]
     python3 imessage-reader.py chat "Chat Name or Phone" [--days N] [--limit N]
     python3 imessage-reader.py list [--limit N]
-    python3 imessage-reader.py search "keyword" [--days N]
+    python3 imessage-reader.py search "keyword" [--days N] [--limit N]
     python3 imessage-reader.py unread
     python3 imessage-reader.py dump [--hours N] [--limit N]
 
@@ -381,8 +381,10 @@ def get_messages_chat(chat_query, days=7, limit=100):
     conn.close()
 
 
-def search_messages(keyword, days=30):
-    """Search message text across all chats."""
+def search_messages(keyword, days=30, limit=50):
+    """Search message text across all chats. Prints the newest `limit` matches
+    and says when it dropped older ones: a silent cap read as "not found"
+    (a 365-day link search, 2026-12-01)."""
     conn = get_db()
     cutoff = utc_cutoff_ts(days=days)
     # Pull all messages in range and filter in Python (attributedBody is binary,
@@ -397,11 +399,14 @@ def search_messages(keyword, days=30):
     """
     rows = conn.execute(query, (cutoff,)).fetchall()
     keyword_lower = keyword.lower()
-    matches = [r for r in rows if keyword_lower in (_row_text(r) or "").lower()][:50]
+    matches = [r for r in rows if keyword_lower in (_row_text(r) or "").lower()]
     if not matches:
         print(f"No messages containing '{keyword}' in the last {days} days.")
     else:
-        _print_messages(matches)
+        _print_messages(matches[:limit])
+        if len(matches) > limit:
+            print(f"\n(showing the newest {limit} of {len(matches)} matches; "
+                  f"pass --limit {len(matches)} to see all)")
     conn.close()
 
 
@@ -568,6 +573,7 @@ def main():
     p_search = subparsers.add_parser("search", help="Search message text")
     p_search.add_argument("keyword", help="Text to search for")
     p_search.add_argument("--days", type=int, default=30)
+    p_search.add_argument("--limit", type=int, default=50)
 
     subparsers.add_parser("unread", help="Show unanswered messages (last 48h)")
 
@@ -585,7 +591,7 @@ def main():
     elif args.command == "list":
         list_chats(limit=args.limit)
     elif args.command == "search":
-        search_messages(args.keyword, days=args.days)
+        search_messages(args.keyword, days=args.days, limit=args.limit)
     elif args.command == "unread":
         get_unread()
     elif args.command == "status":

@@ -73,7 +73,7 @@ python3 imessage-reader.py status                          # DB source + cache f
 python3 imessage-reader.py recent [--hours N] [--limit N]
 python3 imessage-reader.py chat "Name or Phone" [--days N] [--limit N]
 python3 imessage-reader.py list [--limit N]
-python3 imessage-reader.py search "keyword" [--days N]
+python3 imessage-reader.py search "keyword" [--days N] [--limit N]   # newest 50 by default; says when it dropped more
 python3 imessage-reader.py unread
 python3 imessage-reader.py dump [--hours N]                # full JSON dump to ~/My Drive/iMessage
 

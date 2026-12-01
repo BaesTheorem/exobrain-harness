@@ -31,9 +31,9 @@ Messages from a specific person or group chat. Searches display name, chat ident
 
 ### Search messages
 ```bash
-python3 "/Users/alexhedtke/Documents/Exobrain harness/imessage/imessage-reader.py" search "keyword" [--days N]
+python3 "/Users/alexhedtke/Documents/Exobrain harness/imessage/imessage-reader.py" search "keyword" [--days N] [--limit N]
 ```
-Full-text search across all messages in the last N days (default 30).
+Full-text search across all messages in the last N days (default 30). It prints the newest 50 matches by default and ends with a "showing the newest 50 of M" line when it drops older ones. Over a long window (a common word, a link domain such as `youtu`), raise `--limit`, or the older matches do not show.
 
 ### Unanswered messages
 ```bash
