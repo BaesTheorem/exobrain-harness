@@ -1323,6 +1323,14 @@
     "notes": "Missouri Talify (missouri.talify.com, the jobs.mo.gov front-end) discovery lane. /jobs.json Ransack API; two passes: remote at standard floor (expected-dry, board held 1 remote job at build), KC-local at onsite floor via reduced server pre-filter + client-side band rule from detail pages. compensation_max_gteq is silently ignored by the server; only min_gteq works."
   },
   {
+    "name": "tiktok-no-feed",
+    "command": "Install shortform/userscripts/tiktok-no-feed.user.js in the Userscripts Safari extension",
+    "repo_dir": "/Users/alexhedtke/Documents/Exobrain harness/shortform/userscripts",
+    "source": "built",
+    "added": "2026-12-01",
+    "notes": "Allows only /tiktokstudio, /upload, login and legal paths on www.tiktok.com; everything else (and vm/vt short links) goes to Studio. Hooks pushState, replaceState and popstate because TikTok is a single-page app. Logic checked with a node simulation on 2026-12-01, not yet on the live site."
+  },
+  {
     "name": "tools-registry-scan.py",
     "command": "python3 tools-registry/tools-registry-scan.py",
     "repo_dir": "~/Documents/Exobrain harness",
