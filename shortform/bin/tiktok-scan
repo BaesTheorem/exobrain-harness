@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""tiktok-scan: public TikTok data for short-form niche research.
+
+Subcommands:
+  profiles HANDLE...   save each profile's public video list and follower count
+  report               per-account medians and the largest outliers (views / median)
+  comments VIDEO...    save public comment text for videos (URL or numeric id)
+
+Data goes to --data (default: shortform/data next to this script, gitignored).
+Comments keep text, like count, reply count and time only. Usernames and user
+ids are dropped at scrape time.
+
+Sources: profile video lists come from yt-dlp's TikTok flat playlist. Follower
+counts come from the profile page's embedded JSON. Comments come from the
+endpoint TikTok's own web app calls (/api/comment/list/), which needs no login.
+yt-dlp cannot read TikTok comments or hashtag pages (checked 2026-12-01).
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import re
+import statistics
+import subprocess
+import sys
+import time
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+DEFAULT_DATA = Path(__file__).resolve().parent.parent / "data"
+RISK_RE = (r"(?i)(extinct|existential|superintelligen|\bagi\b|\basi\b|takeover|"
+           r"wipe out|kill (us|all|every)|doom|p\(doom\)|ai (safety|risk)|"
+           r"pause ?ai|ban (ai|superintelligence)|lose control|loss of control|"
+           r"out of control|uncontrollable|godfather of ai|hinton|bengio|"
+           r"yudkowsky|alignment|sandbox|escap|warn)")
+KEEP = ("id", "url", "description", "view_count", "like_count", "comment_count",
+        "repost_count", "save_count", "timestamp", "track")
+
+
+def http_get(url: str, referer: str = "https://www.tiktok.com/") -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Referer": referer})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read()
+
+
+def follower_count(handle: str) -> int | None:
+    """Read followerCount from the profile page's embedded JSON, or None."""
+    try:
+        html = http_get(f"https://www.tiktok.com/@{handle}").decode("utf-8", "ignore")
+    except OSError:
+        return None
+    m = re.search(r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>',
+                  html, re.S)
+    if not m:
+        return None
+    try:
+        scope = json.loads(m.group(1)).get("__DEFAULT_SCOPE__", {})
+        stats = scope["webapp.user-detail"]["userInfo"]["stats"]
+        return int(stats["followerCount"])
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+        return None
+
+
+def cmd_profiles(args: argparse.Namespace) -> int:
+    out = Path(args.data) / "profiles"
+    out.mkdir(parents=True, exist_ok=True)
+    failed = 0
+    for raw in args.handles:
+        handle = raw.lstrip("@")
+        res = subprocess.run(
+            ["yt-dlp", "--flat-playlist", "-J", "--playlist-end", str(args.limit),
+             f"https://www.tiktok.com/@{handle}"],
+            capture_output=True, text=True, check=False)
+        if res.returncode != 0 or not res.stdout.strip():
+            print(f"FAIL @{handle}: {res.stderr.strip().splitlines()[-1:] or ['no output']}",
+                  file=sys.stderr)
+            failed += 1
+            continue
+        entries = json.loads(res.stdout).get("entries") or []
+        rows = [{k: e.get(k) for k in KEEP} for e in entries if e]
+        rec = {"handle": handle,
+               "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               "followers": follower_count(handle), "videos": rows}
+        (out / f"{handle}.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1))
+        print(f"@{handle}: {len(rows)} videos, followers={rec['followers']}")
+        time.sleep(args.pause)
+    return 1 if failed == len(args.handles) else 0
+
+
+def load_profiles(data: Path) -> list[dict]:
+    return [json.loads(p.read_text()) for p in sorted((data / "profiles").glob("*.json"))]
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    data = Path(args.data)
+    profiles = load_profiles(data)
+    if not profiles:
+        print("no profiles saved; run `tiktok-scan profiles` first", file=sys.stderr)
+        return 1
+    pat = re.compile(args.match) if args.match else None
+    rows: list[dict] = []
+    print(f"{'account':24} {'followers':>10} {'videos':>6} {'median':>8} "
+          f"{'p90':>9} {'max':>11} {'matched':>7} {'m.median':>8}")
+    for p in profiles:
+        vids = [v for v in p["videos"] if isinstance(v.get("view_count"), int)]
+        if not vids:
+            continue
+        views = sorted(v["view_count"] for v in vids)
+        med = statistics.median(views)
+        p90 = views[min(len(views) - 1, int(0.9 * len(views)))]
+        hits = [v for v in vids if not pat or pat.search(v.get("description") or "")]
+        hmed = statistics.median([v["view_count"] for v in hits]) if hits else 0
+        print(f"@{p['handle']:23} {str(p.get('followers') or '?'):>10} {len(vids):>6} "
+              f"{med:>8.0f} {p90:>9} {views[-1]:>11} {len(hits):>7} {hmed:>8.0f}")
+        for v in hits:
+            ts = v.get("timestamp")
+            rows.append({
+                "account": p["handle"], "followers": p.get("followers"),
+                "views": v["view_count"], "ratio": round(v["view_count"] / med, 1) if med else None,
+                "likes": v.get("like_count"), "comments": v.get("comment_count"),
+                "shares": v.get("repost_count"), "saves": v.get("save_count"),
+                "date": datetime.fromtimestamp(ts, tz=timezone.utc).date().isoformat() if ts else "",
+                "url": v.get("url"), "description": (v.get("description") or "").replace("\n", " "),
+            })
+    key = (lambda r: r["views"]) if args.sort == "views" else (lambda r: r["ratio"] or 0)
+    rows.sort(key=key, reverse=True)
+    print(f"\nTop {args.top} matched videos by {args.sort}:")
+    for r in rows[: args.top]:
+        print(f"{r['views']:>11,} x{r['ratio']:<6} @{r['account']:18} {r['date']} "
+              f"{r['description'][:70]}  {r['url']}")
+    csv_path = data / "report.csv"
+    with csv_path.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else ["account"])
+        w.writeheader()
+        w.writerows(rows)
+    print(f"\nwrote {len(rows)} rows to {csv_path}")
+    return 0
+
+
+def video_id(s: str) -> str:
+    m = re.search(r"(\d{15,})", s)
+    if not m:
+        raise SystemExit(f"no video id in {s!r}")
+    return m.group(1)
+
+
+def cmd_comments(args: argparse.Namespace) -> int:
+    out = Path(args.data) / "comments"
+    out.mkdir(parents=True, exist_ok=True)
+    for raw in args.videos:
+        vid = video_id(raw)
+        got: list[dict] = []
+        cursor = 0
+        while len(got) < args.max:
+            url = (f"https://www.tiktok.com/api/comment/list/?aid=1988&aweme_id={vid}"
+                   f"&count=50&cursor={cursor}")
+            try:
+                d = json.loads(http_get(url))
+            except (OSError, json.JSONDecodeError) as e:
+                print(f"{vid}: stopped at {len(got)} ({e})", file=sys.stderr)
+                break
+            for c in d.get("comments") or []:
+                got.append({"video_id": vid, "text": c.get("text") or "",
+                            "likes": c.get("digg_count"), "replies": c.get("reply_comment_total"),
+                            "time": c.get("create_time")})
+            if not d.get("has_more"):
+                break
+            cursor = d.get("cursor") or cursor + 50
+            time.sleep(args.pause)
+        with (out / f"{vid}.jsonl").open("w") as f:
+            for c in got[: args.max]:
+                f.write(json.dumps(c, ensure_ascii=False) + "\n")
+        print(f"{vid}: {min(len(got), args.max)} comments")
+        time.sleep(args.pause)
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--data", default=str(DEFAULT_DATA), help="data folder (default: %(default)s)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("profiles", help="save public video lists for handles")
+    p.add_argument("handles", nargs="+")
+    p.add_argument("--limit", type=int, default=1000, help="newest N videos per profile")
+    p.add_argument("--pause", type=float, default=2.0)
+    p.set_defaults(fn=cmd_profiles)
+    r = sub.add_parser("report", help="medians and outliers from saved profiles")
+    r.add_argument("--match", default=RISK_RE, help="regex on description; '' for all")
+    r.add_argument("--sort", choices=["views", "ratio"], default="views")
+    r.add_argument("--top", type=int, default=40)
+    r.set_defaults(fn=cmd_report)
+    c = sub.add_parser("comments", help="save public comment text for videos")
+    c.add_argument("videos", nargs="+")
+    c.add_argument("--max", type=int, default=300)
+    c.add_argument("--pause", type=float, default=1.0)
+    c.set_defaults(fn=cmd_comments)
+    args = ap.parse_args()
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
