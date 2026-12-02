@@ -7,8 +7,9 @@ different tool read Marketplace in bulk through its cookies):
   to it by hand one time. No cookie is copied in from another browser after that.
 - Real Chrome through patchright, headless, with a plain Chrome identity: the user agent and
   the client hints change together. No window opens during a run.
-- The lane runs only on the home network with the VPN off, inside the daytime hours in
-  config.json. A login from a new address is itself a signal.
+- The lane runs only on a known network (the home router or Alex's iPhone hotspot, each
+  named by `eventsync fb here`) with the VPN off, inside the daytime hours in config.json.
+  A login from a new address is itself a signal.
 - Pace: one new event a day. A weekly series
   is ONE repeating Facebook event (the form's "Repeat event", Weekly, with an end date), as
   the owner decided on 2026-11-29. A single event goes up ``oneoff_lead_days`` before it. A
@@ -38,10 +39,12 @@ THE EVENT FORM, as the Page (seen in a supervised session on 2026-11-29; it will
 - "Start time" and "End time" are comboboxes with one option for each quarter hour, named as
   "11:00 AM".
 - The date fields do not answer to their labels. From the time field, Shift+Tab reaches the
-  date field. Select all, type "Dec 6, 2026", press Tab. The picker button then reads
+  date field. Set the date before the time: on today's date the time list leaves out the
+  hours that are past. Select all, type "Dec 6, 2026", press Tab. The picker button then reads
   "Start date, Selected: Dec 6, 2026", which is the check.
 - "Repeat event" opens "Frequency" (Never, Daily, Weekly, Custom). Weekly shows "End date"
-  (the last date of the series) and "End time" (when each date ends). Custom is a calendar of
+  (the last date of the series) and "End time" (when each date ends). The end date must fall
+  on the series weekday and at most 51 weeks after the start, or the form keeps its default. Custom is a calendar of
   exact dates, each with its own times.
 - "Is it in person or virtual?" has "In person" and "Virtual". In person shows "Add location",
   a combobox whose options read "<place> <street> · <city> · <N> people checked in here".
@@ -112,12 +115,21 @@ def home_path() -> Path:
     return config.SECRETS / "home-network.json"
 
 
-def at_home() -> bool:
+def known_macs() -> list[str]:
+    """Gateway MACs of the networks the lane may run on. Reads the older one-MAC form too."""
     path = home_path()
     if not path.exists():
-        return False
-    known = json.loads(path.read_text(encoding="utf-8")).get("gateway_mac")
-    return bool(known) and gateway_mac() == known
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    macs = list(data.get("gateway_macs", []))
+    if data.get("gateway_mac") and data["gateway_mac"] not in macs:
+        macs.append(data["gateway_mac"])
+    return macs
+
+
+def at_home() -> bool:
+    mac = gateway_mac()
+    return bool(mac) and mac in known_macs()
 
 
 def vpn_off() -> bool:
@@ -238,10 +250,14 @@ def cmd_here() -> int:
     if not mac:
         print("eventsync: could not read the gateway's MAC address")
         return 1
+    macs = known_macs()
+    if mac in macs:
+        print(f"this network is already known to the Facebook lane ({home_path().name})")
+        return 0
     config.SECRETS.mkdir(parents=True, exist_ok=True)
-    home_path().write_text(json.dumps({"gateway_mac": mac}) + "\n", encoding="utf-8")
+    home_path().write_text(json.dumps({"gateway_macs": [*macs, mac]}) + "\n", encoding="utf-8")
     home_path().chmod(0o600)
-    print(f"this network is now the home network for the Facebook lane ({home_path().name})")
+    print(f"this network is now a known network for the Facebook lane ({home_path().name}, {len(macs) + 1} in all)")
     return 0
 
 
@@ -270,7 +286,7 @@ def cmd_login() -> int:
 def cmd_check() -> int:
     """One page view, headless: is the profile signed in, as whom, and is there a wall?"""
     if not at_home() or not vpn_off():
-        print("eventsync: not on the home network with the VPN off, so the browser stays closed")
+        print("eventsync: not on a known network with the VPN off, so the browser stays closed")
         return 1
     with browser() as (context, page):
         open_home(context, page)
@@ -309,7 +325,7 @@ def record(page: Any, context: Any, label: str) -> Path:
 def cmd_explore(page_slug: str) -> int:
     """Open the Page's event form and record its controls. Types nothing, submits nothing."""
     if not at_home() or not vpn_off():
-        print("eventsync: not on the home network with the VPN off, so the browser stays closed")
+        print("eventsync: not on a known network with the VPN off, so the browser stays closed")
         return 1
     with browser() as (context, page):
         open_home(context, page)
@@ -434,7 +450,7 @@ def cmd_drive(submit_ok: bool = False, idle: int = 420) -> int:
     role and exact label. A wall ends the session and stops the lane. A submit control is
     refused unless the session was started with --submit and the step says so."""
     if not at_home() or not vpn_off():
-        print("eventsync: not on the home network with the VPN off, so the browser stays closed")
+        print("eventsync: not on a known network with the VPN off, so the browser stays closed")
         return 1
     box = drive_dir()
     box.mkdir(parents=True, exist_ok=True)
@@ -489,6 +505,9 @@ READ_JS = """() => {
     out.submit_ready = !!submit && submit.getAttribute('aria-disabled') !== 'true';
     return out;
 }"""
+
+
+REPEAT_MAX_DAYS = 357  # 51 weeks: the longest weekly repeat the form takes
 
 
 def clock(ts: int, tz: str) -> str:
@@ -548,11 +567,15 @@ def fill_form(page: Any, f: dict[str, Any]) -> None:
     pause(page, 0.3, 0.9)
     page.keyboard.type(f["title"], delay=random.randint(70, 130))
     pause(page)
+    # The date goes in first: on today's date the form offers no time that is already past
+    # (2026-12-01, a 6 PM run found no "11:00 AM"). The date field is reached from the time field.
+    _one(page, "combobox", "Start time").click()
+    pause(page, 0.8, 1.6)
+    _date_field(page, f["start_date"], "Start date")
     _one(page, "combobox", "Start time").click()
     pause(page, 0.8, 1.6)
     _option(page, f["start_time"]).click()
     pause(page)
-    _date_field(page, f["start_date"], "Start date")
     if f.get("until_date"):
         _one(page, "button", "Repeat event").click()
         pause(page)
@@ -764,7 +787,11 @@ class Facebook(Adapter):
             "place": str(venue["facebook_place"]), "street": str(venue["address"]).split(",")[0],
         }
         if len(spans) > 1:
-            f["until_date"] = day(spans[-1][0], self.tz)
+            # The form takes a weekly end date at most 51 weeks after the first date (probed
+            # 2026-12-01: Nov 29, 2027 went in for a Dec 7, 2026 start, Dec 6, 2027 did not).
+            # Later dates stay off Facebook until a person moves the end date.
+            last = max(a for a, _ in spans if a - start <= REPEAT_MAX_DAYS * 86400)
+            f["until_date"] = day(last, self.tz)
         else:
             f["end_date"] = day(end, self.tz)
         return f
@@ -782,7 +809,7 @@ class Facebook(Adapter):
         """Open the form, fill it, check it, and (with ``submit``) press "Create event".
         Without ``submit`` this is the dry run: it ends at the checked form and a screenshot."""
         if not self.ready():
-            raise LaneError("the Facebook lane runs on the home network with the VPN off only", offline=True)
+            raise LaneError("the Facebook lane runs on a known network (home or the iPhone hotspot) with the VPN off only", offline=True)
         f = self.fields(ev, want)
         with browser() as (context, page):
             open_home(context, page)

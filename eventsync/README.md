@@ -89,7 +89,8 @@ Forums: sign in to the site in Chrome, then run `eventsync auth lesswrong` and
 
 Facebook, in this sequence:
 
-1. Run `eventsync fb here` on the home network. The lane operates only there, with the VPN off.
+1. Run `eventsync fb here` on each network the lane may use (the home router and the iPhone
+   hotspot). The lane operates only on those networks, with the VPN off. Each run adds one network.
 2. Run `eventsync fb login`. A Chrome window opens on the lane's own profile. Sign in, change
    to the Page, and close the window. No window opens after this step.
 3. Run `eventsync fb check`. It loads one page with no window and shows if the profile is
@@ -99,7 +100,7 @@ Facebook, in this sequence:
 5. Run `eventsync fb create "TITLE"` for one event. Look at the screenshot. Then run it with
    `--submit`, and look at the event on the Page.
 6. Set `"enabled": true` for `facebook` in `config.json`. The schedule then makes one new
-   event a day, on a run that is at home, off the VPN and between 10:00 and 19:00.
+   event a day, on a run that is on a known network, off the VPN and between 10:00 and 19:00.
 
 The session must be the Page, not the personal profile. If the host line of the form shows
 the personal name, use the account menu's "Switch to" control one time. The lane's profile

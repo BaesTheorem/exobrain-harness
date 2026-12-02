@@ -326,7 +326,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--paste", action="store_true", help="read the token from stdin")
     s.set_defaults(func=cmd_auth)
 
-    s = sub.add_parser("fb", help="Facebook lane setup: here (name the home network), login (one manual "
+    s = sub.add_parser("fb", help="Facebook lane setup: here (add this network to the known networks), login (one manual "
                                   "sign-in in a window), check (one page view), explore (record the create form)")
     s.add_argument("step", choices=("here", "login", "check", "explore", "drive", "create"))
     s.add_argument("event", nargs="?", help="create only: the event's title (a series by its title), Luma slug or api_id")
