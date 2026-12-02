@@ -1,0 +1,154 @@
+#!/bin/bash
+# repo-hibernate: remove the regenerable dirs of a project that is not in use,
+# after freezing what is needed to build them again.
+#
+# Usage: repo-hibernate [--dry-run] [--also build,dist,target] <repo-dir>...
+#
+# Removes .venv, venv, node_modules and the Python caches (__pycache__,
+# .ruff_cache, .pytest_cache, .mypy_cache) up to 4 levels deep. Build outputs
+# (build, dist, target, .build) only with --also, because in some repos they
+# are real products (an installed app runs from hp1's SurrealEngine/build).
+#
+# Before anything is removed, each venv is frozen to requirements.lock.txt and
+# each package.json without a lockfile gets package-lock.json (or, offline,
+# hibernated-tree.json from npm ls). HIBERNATED.md records the date, the dirs,
+# their sizes, the rebuild commands and any launchd labels that point at the
+# repo, and is committed and pushed when the repo is the user's own (origin
+# owner = `gh api user`). A clone of someone else's project, or a run with gh
+# offline, keeps the record in .git/HIBERNATED.md and commits nothing.
+#
+# Refuses a repo when: the worktree is dirty (.DS_Store aside); a loaded
+# launchd job references the repo; an app in /Applications or
+# ~/.local/share/mist-appshell references it; a venv interpreter carries a Full
+# Disk Access grant (the mist-*-python3 stubs: the grant dies with the file);
+# or a running process executes from one of the dirs.
+set -uo pipefail
+
+DRY=0; ALSO=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --dry-run) DRY=1; shift ;;
+        --also) ALSO="$2"; shift 2 ;;
+        -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) break ;;
+    esac
+done
+[ $# -gt 0 ] || { echo "usage: repo-hibernate [--dry-run] [--also build,dist,target] <repo-dir>..." >&2; exit 64; }
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+
+names=(.venv venv node_modules __pycache__ .ruff_cache .pytest_cache .mypy_cache)
+if [ -n "$ALSO" ]; then IFS="," read -r -a extra <<< "$ALSO"; for e in "${extra[@]}"; do [ -n "$e" ] && names+=("$e"); done; fi
+
+gb() { awk -v k="$1" 'BEGIN {printf "%.2f", k/1048576}'; }
+status=0
+for repo in "$@"; do
+    repo="$(cd "$repo" 2>/dev/null && pwd)" || { echo "no such dir: $repo" >&2; status=1; continue; }
+    name="$(basename "$repo")"
+    echo "== $name"
+    if ! git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo "  refuse: not a git repo"; status=1; continue; fi
+    dirty="$(git -C "$repo" status --porcelain 2>/dev/null | grep -v '\.DS_Store$' || true)"
+    if [ -n "$dirty" ]; then echo "  refuse: worktree dirty:"; echo "$dirty" | head -5 | sed 's/^/    /'; status=1; continue; fi
+
+    # launchd jobs that reference the repo
+    labels_loaded=""; labels_all=""
+    for pl in "$HOME"/Library/LaunchAgents/*.plist; do
+        grep -qF "$repo" "$pl" 2>/dev/null || continue
+        lbl="$(plutil -extract Label raw -o - "$pl" 2>/dev/null)"; [ -n "$lbl" ] || continue
+        labels_all="$labels_all${labels_all:+ }$lbl"
+        launchctl print "gui/$(id -u)/$lbl" >/dev/null 2>&1 && labels_loaded="$labels_loaded${labels_loaded:+ }$lbl"
+    done
+    if [ -n "$labels_loaded" ]; then echo "  refuse: loaded launchd job(s) reference it: $labels_loaded"; status=1; continue; fi
+
+    # apps that execute from inside the repo
+    apps="$(grep -rlF --include='*.plist' --include='*.sh' --include='*.py' --include='*.json' -- "$repo" /Applications/*.app/Contents/MacOS /Applications/*.app/Contents/Info.plist "$HOME/.local/share/mist-appshell" 2>/dev/null | head -3 || true)"
+    if [ -n "$apps" ]; then echo "  refuse: an app references it:"; echo "$apps" | sed 's/^/    /'; status=1; continue; fi
+
+    # collect candidate dirs
+    find_args=(); for n in "${names[@]}"; do find_args+=(-o -name "$n"); done
+    cands="$(find "$repo" -maxdepth 4 -type d \( -false "${find_args[@]}" \) -prune -print 2>/dev/null | grep -v '/node_modules/.*/node_modules$' || true)"
+    if [ -z "$cands" ]; then echo "  nothing to remove"; continue; fi
+    if echo "$cands" | grep -q 'bin/mist-[a-z-]*-python3' || find "$repo" -maxdepth 5 -path '*/bin/mist-*-python3' -print -quit 2>/dev/null | grep -q .; then
+        echo "  refuse: a venv here carries a Full Disk Access grant (mist-*-python3)"; status=1; continue
+    fi
+    busy="$(ps -axo command= | grep -F "$repo/" | grep -E '/(\.venv|venv|node_modules)/' | grep -v 'grep -F' | head -2 || true)"
+    if [ -n "$busy" ]; then echo "  refuse: a process runs from a dir here:"; echo "$busy" | cut -c1-120 | sed 's/^/    /'; status=1; continue; fi
+
+    total_kb=0; lines=""
+    while IFS= read -r d; do
+        kb=$(du -sk "$d" 2>/dev/null | cut -f1); total_kb=$(( total_kb + ${kb:-0} ))
+        lines="$lines- \`${d#"$repo"/}\` ($(gb "${kb:-0}") GB)"$'\n'
+        echo "  $(gb "${kb:-0}") GB  ${d#"$repo"/}"
+    done <<< "$cands"
+    echo "  total $(gb "$total_kb") GB${labels_all:+; unloaded launchd job(s): $labels_all}"
+    [ "$DRY" = 1 ] && { echo "  dry run, nothing changed"; continue; }
+
+    # freeze (the stamp marks which lockfiles this run wrote)
+    stamp="$(mktemp)"; rebuild=""
+    while IFS= read -r v; do
+        case "$(basename "$v")" in .venv|venv) ;; *) continue ;; esac
+        py="$v/bin/python"; [ -x "$py" ] || continue
+        ver="$("$py" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)"
+        lock="$(dirname "$v")/requirements.lock.txt"
+        if "$py" -m pip --version >/dev/null 2>&1; then "$py" -m pip freeze > "$lock" 2>/dev/null
+        else uv pip freeze --python "$py" > "$lock" 2>/dev/null; fi
+        [ -s "$lock" ] || { echo "  WARN: could not freeze $v"; rm -f "$lock"; }
+        rel="${v#"$repo"/}"; lockrel="${lock#"$repo"/}"
+        rebuild="$rebuild"'```'$'\n'"uv venv --python ${ver:-3} $rel && uv pip install --python $rel/bin/python -r $lockrel"$'\n''```'$'\n'
+    done <<< "$cands"
+    while IFS= read -r nm; do
+        [ "$(basename "$nm")" = node_modules ] || continue
+        dir="$(dirname "$nm")"; [ -f "$dir/package.json" ] || continue
+        if [ ! -f "$dir/package-lock.json" ]; then
+            if ! (cd "$dir" && npm install --package-lock-only --ignore-scripts --no-audit --no-fund >/dev/null 2>&1); then
+                (cd "$dir" && npm ls --all --json > hibernated-tree.json 2>/dev/null) || true
+                echo "  WARN: no lockfile for ${dir#"$repo"/} (offline?); wrote hibernated-tree.json"
+            fi
+        fi
+        rel="${dir#"$repo"/}"; [ "$rel" = "$dir" ] && rel="."
+        rebuild="$rebuild"'```'$'\n'"(cd $rel && npm ci)"$'\n''```'$'\n'
+    done <<< "$cands"
+
+    {
+        echo "# Hibernated"
+        echo
+        echo "On $(date '+%Y-%m-%d') the regenerable dirs below were removed to free disk."
+        echo "The last commit before this was $(git -C "$repo" log -1 --date=format:'%Y-%m-%d' --format='%h (%ad)' 2>/dev/null)."
+        echo
+        printf '%s' "$lines"
+        echo
+        echo "Total: $(gb "$total_kb") GB."
+        echo
+        echo "## Rebuild"
+        echo
+        printf '%s' "$rebuild"
+        if [ -n "$labels_all" ]; then
+            echo
+            echo "## launchd"
+            echo
+            echo "These jobs reference this repo and were not loaded at hibernation:"
+            for l in $labels_all; do echo "- \`$l\`: \`launchctl bootstrap gui/\$(id -u) ~/Library/LaunchAgents/$l.plist\` after the rebuild"; done
+        fi
+    } > "$repo/HIBERNATED.md"
+
+    while IFS= read -r d; do rm -rf "$d"; done <<< "$cands"
+    owner="$(git -C "$repo" remote get-url origin 2>/dev/null | sed -E 's#\.git$##; s#.*[:/]([^/]+)/[^/]+$#\1#' | tr '[:upper:]' '[:lower:]')"
+    me="$(gh api user -q .login 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+    if [ -n "$owner" ] && [ "$owner" != "$me" ]; then
+        # a clone of someone else's project (or gh is offline): the record stays out of their history
+        mv "$repo/HIBERNATED.md" "$repo/.git/HIBERNATED.md"
+        echo "  third-party clone ($owner): record in .git/HIBERNATED.md, nothing committed"
+    else
+        git -C "$repo" add HIBERNATED.md
+        find "$repo" -maxdepth 4 \( -name requirements.lock.txt -o -name package-lock.json -o -name hibernated-tree.json \) -newer "$stamp" 2>/dev/null | while IFS= read -r f; do
+            if git -C "$repo" check-ignore -q "$f"; then echo "  note: ${f#"$repo"/} is gitignored, kept locally"; else git -C "$repo" add "$f"; fi
+        done
+        if git -C "$repo" commit -q -m "Hibernate: remove regenerable dirs ($(gb "$total_kb") GB)"; then
+            if git -C "$repo" remote get-url origin >/dev/null 2>&1; then git -C "$repo" push -q origin HEAD 2>/dev/null && echo "  committed and pushed" || echo "  committed; push failed"; else echo "  committed (no remote)"; fi
+        else
+            echo "  WARN: nothing committed"
+        fi
+    fi
+    rm -f "$stamp"
+    echo "  removed $(gb "$total_kb") GB"
+done
+exit $status
