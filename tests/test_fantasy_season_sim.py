@@ -43,6 +43,49 @@ def test_simulate_probabilities_add_up():
     assert probs["bye"].sum() == pytest.approx(ss.BYES)
     assert probs["playoffs"].sum() == pytest.approx(ss.PLAYOFF_TEAMS)
     assert probs["champ"].sum() == pytest.approx(1.0)
+    assert probs["semi"].sum() == pytest.approx(4.0) and probs["final"].sum() == pytest.approx(2.0)
+    assert np.all(probs["champ"] <= probs["final"]) and np.all(probs["final"] <= probs["semi"])
+    assert np.all(probs["semi"] <= probs["playoffs"]) and np.all(probs["bye"] <= probs["semi"])
+
+
+def test_playoff_path_agrees_with_the_odds():
+    """Round by round, the road multiplies out to the same title odds, and each
+    round's opponents are the whole of the seasons in which we play it."""
+    teams, games = league()
+    args = (teams, games, REG, 3000, 25.0, 8.0, 3)
+    ids, *_rest, probs = ss.simulate(*args)
+    i = ids.index(ME)
+    quarter, semi, final = ss.playoff_path(*args, None, ME)
+    assert [g["week"] for g in (quarter, semi, final)] == [REG + 1, REG + 2, REG + 3]
+    assert quarter["p_play"] == pytest.approx(probs["playoffs"][i] - probs["bye"][i], abs=1e-4)
+    assert semi["p_play"] == pytest.approx(probs["semi"][i], abs=1e-4)
+    assert final["p_play"] == pytest.approx(probs["final"][i], abs=1e-4)
+    assert final["p_play"] * final["p_win"] == pytest.approx(probs["champ"][i], abs=2e-3)
+    assert semi["p_play"] * semi["p_win"] == pytest.approx(final["p_play"], abs=2e-3)
+    for g in (quarter, semi, final):
+        assert sum(o["share"] for o in g["opponents"]) == pytest.approx(1.0, abs=0.01)
+        assert all(o["team"] != teams[ME]["name"] for o in g["opponents"])
+
+
+def test_playoff_path_of_a_team_that_never_qualifies_is_empty_rounds():
+    teams, games = league()
+    teams[8]["espn"] = 20.0 * ss.NFL_WEEKS                      # 100 points a week under the field
+    path = ss.playoff_path(teams, games, REG, 500, 25.0, 8.0, 3, None, 8)
+    assert all(g["p_play"] == 0 and g["p_win"] is None and g["opponents"] == [] for g in path)
+
+
+def test_strength_fills_an_empty_slot_from_the_wire():
+    """2026-12-01: a playoff team had dropped its QBs, and its strength counted
+    the slot as zero for the rest of the season. A full roster is unchanged."""
+    def P(pos, pts):
+        return {"pos": pos, "proj": pts * ss.NFL_WEEKS}
+    full = [P("QB", 20), P("RB", 15), P("RB", 14), P("WR", 15), P("WR", 14), P("TE", 10), P("D/ST", 6), P("K", 8),
+            P("RB", 9)]
+    no_qb = [p for p in full if p["pos"] != "QB"]
+    assert ss.optimal_lineup(full, ss.FILL) == ss.optimal_lineup(full)
+    assert ss.optimal_lineup(no_qb) == ss.optimal_lineup(full) - 20 * ss.NFL_WEEKS
+    assert ss.optimal_lineup(no_qb, ss.FILL) == pytest.approx(
+        ss.optimal_lineup(full) - (20 - ss.REPLACEMENT["QB"]) * ss.NFL_WEEKS)
 
 
 def test_zero_bump_changes_nothing():

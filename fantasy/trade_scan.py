@@ -91,7 +91,7 @@ def main():
         # A named --package is a deliberate injury-discount buy, so it keeps OUT targets.
         theirs = [p for p in t["players"] if p["pos"] not in SKIP_POS
                   and (args.package or status.get((tid, p["name"]), "") not in SKIP_STATUS)]
-        base_them = t["espn"]
+        base_them = t["espn"]   # season_sim.load fills an empty slot from the wire; new_them does the same
         for b in theirs:
             for a in mine:
                 if status.get((me, a["name"]), "") in SKIP_STATUS:
@@ -99,7 +99,7 @@ def main():
                 b_us = dict(b, proj=b["ours"]) if args.our_view == "board" else b
                 a_them = dict(a, proj=teams[me]["espn_players"][a["name"]]) if args.our_view == "board" else a
                 new_us = ss.optimal_lineup([p for p in ours if p is not a] + [b_us])
-                new_them = ss.optimal_lineup([p for p in t["players"] if p is not b] + [a_them])
+                new_them = ss.optimal_lineup([p for p in t["players"] if p is not b] + [a_them], ss.FILL)
                 cands.append({"team": t["name"], "tid": tid, "give": [a["name"]], "get": [b["name"]],
                               "d_us": new_us - base_us, "d_them": new_them - base_them,
                               "raw": b["proj"] - teams[me]["espn_players"][a["name"]], "b": b, "a": [a]})
@@ -110,7 +110,7 @@ def main():
                 a_them = ([dict(x, proj=teams[me]["espn_players"][x["name"]]) for x in (a1, a2)]
                           if args.our_view == "board" else [a1, a2])
                 new_us = ss.optimal_lineup([p for p in ours if p not in (a1, a2)] + [b_us])
-                new_them = ss.optimal_lineup([p for p in t["players"] if p is not b] + a_them)
+                new_them = ss.optimal_lineup([p for p in t["players"] if p is not b] + a_them, ss.FILL)
                 cands.append({"team": t["name"], "tid": tid, "give": [a1["name"], a2["name"]], "get": [b["name"]],
                               "d_us": new_us - base_us, "d_them": new_them - base_them,
                               "raw": b["proj"] - teams[me]["espn_players"][a1["name"]] - teams[me]["espn_players"][a2["name"]], "b": b, "a": [a1, a2]})

@@ -51,6 +51,9 @@ Follow `fantasy/routines/COMMON.md` first. If today is not Tuesday, stop.
    20000 --json` folds the results so far into the simulation and prints
    our `bye`, `playoffs`, `champ` and `seed1` probabilities; log them every
    week beside last week's, so the objective has a number and a trend.
+   The same JSON has `mine.playoff` (2026-12-01): for each playoff week, how
+   often we play, our win rate when we play, and the opponents with their
+   share. Log the semifinal and final lines.
    **Then the levers**: `python3 fantasy/season_sim.py --leverage --sims
    40000` prints what a win is worth each remaining week, the projected
    points worth 1% of win probability, and the per-week weights (weeks

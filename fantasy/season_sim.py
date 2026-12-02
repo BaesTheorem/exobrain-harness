@@ -84,6 +84,7 @@ def optimal_lineup(players, fill=None):
 # free agents in week 11 2026 were TE 8.7 and D/ST 6.6, and managers fix
 # approximately 0.8 of their bye holes, so these sit a little under the wire.
 REPLACEMENT = {"QB": 14.0, "RB": 7.0, "WR": 7.0, "TE": 6.0, "K": 7.0, "D/ST": 5.0}
+FILL = {pos: v * NFL_WEEKS for pos, v in REPLACEMENT.items()}   # the same over 17 games, the unit of `proj`
 # Injury tags that take a player out of the current week, and how many weeks
 # from now each one covers. NFL injured reserve is a 4-game minimum.
 OUT_WEEKS = {"OUT": 1, "SUSPENSION": 1, "DOUBTFUL": 1, "INJURY_RESERVE": 4}
@@ -108,13 +109,12 @@ def week_adjustments(team: dict, weeks) -> dict[int, float]:
     players = team.get("players") or []
     if not any(p.get("off") for p in players):
         return {}
-    fill = {pos: v * NFL_WEEKS for pos, v in REPLACEMENT.items()}
-    full = optimal_lineup(players, fill)
+    full = optimal_lineup(players, FILL)
     out = {}
     for w in weeks:
         avail = [p for p in players if w not in (p.get("off") or ())]
         if len(avail) < len(players):
-            out[w] = (optimal_lineup(avail, fill) - full) / NFL_WEEKS
+            out[w] = (optimal_lineup(avail, FILL) - full) / NFL_WEEKS
     return out
 
 
@@ -147,8 +147,13 @@ def load(season):
                             "proj": rate * NFL_WEEKS, "preseason": season_proj(p, season) or 0.0,
                             "off": unavailable_weeks(cl.pro(p.get("proTeamId")).get("games", {}), week, reg,
                                                      p.get("injuryStatus"))})
+        # A fixed slot the roster cannot cover is filled from the wire, as
+        # week_adjustments does for a bye. Until 2026-12-01 it scored 0 for the
+        # rest of the season, playoffs included: a 7-4 team that had dropped its
+        # QBs was rated at 100.4 points a week (114.4 with the fill), and that
+        # put our title odds 1.3 points too high.
         teams[t["id"]] = {"name": team_name(t).strip(), "players": players,
-                          "espn": optimal_lineup(players)}
+                          "espn": optimal_lineup(players, FILL)}
     games = [(m["matchupPeriodId"], m["home"]["teamId"], m["away"]["teamId"])
              for m in data["schedule"]
              if m["matchupPeriodId"] <= reg and "home" in m and "away" in m]
@@ -419,15 +424,18 @@ def _season(teams, games, reg, sims, sigma, tau, seed, actuals=None, force=None,
             "pct": pct, "order": order, "seed_of": seed_of, "po": po, "scores": scores}
 
 
-def _bracket(po, s):
-    """Champion per simulated season. Week 15 = 3v6, 4v5; week 16 = 1 v (4/5), 2 v (3/6); week 17 final."""
+def _bracket(po, s, rounds=False):
+    """Champion per simulated season. Week 15 = 3v6, 4v5; week 16 = 1 v (4/5), 2 v (3/6); week 17 final.
+    With `rounds`, also the week 15 winners (3v6, 4v5) and the two finalists (top half, bottom half)."""
     rows = np.arange(len(s))
 
     def game(week, x, y):
         return np.where(po[rows, week, x] >= po[rows, week, y], x, y)
     w36 = game(0, s[:, 2], s[:, 5])
     w45 = game(0, s[:, 3], s[:, 4])
-    return game(2, game(1, s[:, 0], w45), game(1, s[:, 1], w36))
+    f1, f2 = game(1, s[:, 0], w45), game(1, s[:, 1], w36)
+    champ = game(2, f1, f2)
+    return (champ, (w36, w45), (f1, f2)) if rounds else champ
 
 
 def simulate(teams, games, reg, sims, sigma, tau, seed, actuals=None, force=None, week_moments=None) -> tuple:
@@ -440,7 +448,14 @@ def simulate(teams, games, reg, sims, sigma, tau, seed, actuals=None, force=None
     first = np.zeros(n)
     last = np.zeros(n)
     most_pf = np.zeros(n)
-    np.add.at(champ, _bracket(raw["po"], s), 1)
+    semi = np.zeros(n)
+    final = np.zeros(n)
+    champs, (w36, w45), (f1, f2) = _bracket(raw["po"], s, rounds=True)
+    np.add.at(champ, champs, 1)
+    for in_semi in (s[:, 0], s[:, 1], w36, w45):
+        np.add.at(semi, in_semi, 1)
+    for in_final in (f1, f2):
+        np.add.at(final, in_final, 1)
     np.add.at(first, s[:, 0], 1)
     np.add.at(last, s[:, -1], 1)
     np.add.at(most_pf, np.argmax(pf, axis=1), 1)
@@ -455,7 +470,8 @@ def simulate(teams, games, reg, sims, sigma, tau, seed, actuals=None, force=None
     ranks = raw["seed_of"] + 1
     return ids, mu, wins, losses, pf, ranks, {
         "champ": champ / sims, "bye": top2 / sims, "playoffs": playoffs / sims,
-        "seed1": first / sims, "last": last / sims, "most_pf": most_pf / sims}
+        "seed1": first / sims, "last": last / sims, "most_pf": most_pf / sims,
+        "semi": semi / sims, "final": final / sims}
 
 
 TABLE_METRICS = {"bye": "bye", "playoffs": "playoffs", "title": "champ", "seed1": "seed1"}
@@ -656,6 +672,41 @@ def weekly_odds(teams, games, reg, sims, sigma, tau, seed, actuals, me, week_mom
                     "mu_me": round(float(mom[me][0] if me in mom else mu[idx[me]] + adj[w - 1, idx[me]]), 1),
                     "mu_opp": round(float(mom[opp][0] if opp in mom else mu[idx[opp]] + adj[w - 1, idx[opp]]), 1),
                     "source": "lineup" if me in mom and opp in mom else "strength"})
+    return out
+
+
+ROUNDS = ("quarterfinal", "semifinal", "final")
+
+
+def playoff_path(teams, games, reg, sims, sigma, tau, seed, actuals, me, week_moments=None, force=None):
+    """Our road through the bracket, from the same simulated seasons as the
+    odds: for each playoff week, how often we play, how often we win when we
+    play, and whom we meet. Added 2026-12-01 when Alex asked for the forecast
+    of each remaining week; the title odds alone did not show the semifinal
+    and the final. The playoff weeks run on end-of-season team strength, so a
+    matchup in week 16 or 17 is not in these numbers (`bin/playoff-scan` has
+    the projections for those weeks)."""
+    raw = _season(teams, games, reg, sims, sigma, tau, seed, actuals, force, week_moments=week_moments)
+    idx, ids, s = raw["idx"], raw["ids"], raw["order"]
+    if me not in idx:
+        return []
+    i = idx[me]
+    champ, (w36, w45), (f1, f2) = _bracket(raw["po"], s, rounds=True)
+    # Our opponent in each round, -1 in a season where we do not play in it.
+    rivals = (np.select([s[:, 2] == i, s[:, 5] == i, s[:, 3] == i, s[:, 4] == i],
+                        [s[:, 5], s[:, 2], s[:, 4], s[:, 3]], -1),
+              np.select([s[:, 0] == i, w45 == i, s[:, 1] == i, w36 == i], [w45, s[:, 0], w36, s[:, 1]], -1),
+              np.select([f1 == i, f2 == i], [f2, f1], -1))
+    won = ((w36 == i) | (w45 == i), (f1 == i) | (f2 == i), champ == i)
+    out = []
+    for r, (opp, w) in enumerate(zip(rivals, won, strict=True)):
+        plays = opp >= 0
+        n = int(plays.sum())
+        faced = [{"team": teams[ids[j]]["name"], "share": round(float((opp == j).sum() / n), 3),
+                  "p_win": round(float(w[opp == j].mean()), 3)} for j in np.unique(opp[plays])]
+        out.append({"week": reg + 1 + r, "round": ROUNDS[r], "p_play": round(n / len(s), 4),
+                    "p_win": round(float(w[plays].mean()), 3) if n else None,
+                    "opponents": sorted(faced, key=lambda x: -x["share"])})
     return out
 
 
@@ -892,6 +943,15 @@ def main():
         for g in weekly:
             say(f"| {g['week']} | {g['opp']} | {g['mu_me']:.1f} v {g['mu_opp']:.1f} | {g['source']} | {g['p_win']:.0%} |")
         say(record_line(games, actuals, me_id, weekly))
+    path = playoff_path(teams, games, reg, args.sims, args.sigma, args.tau, args.seed, actuals, me_id, moments, force)
+    if path:
+        say("\n## Our playoff road (the same seasons; team strength, no week 16 or 17 matchups)\n")
+        say("| Week | Round | We play | Win if we play | Opponents (share of those games, our win rate) |")
+        say("|---|---|---|---|---|")
+        for g in path:
+            faced = ", ".join(f"{o['team']} {o['share']:.0%} ({o['p_win']:.0%})" for o in g["opponents"][:4])
+            win = f"{g['p_win']:.0%}" if g["p_win"] is not None else "n/a"
+            say(f"| {g['week']} | {g['round']} | {g['p_play']:.1%} | {win} | {faced} |")
     if band:
         say(f"\nOur odds across tau {TAU_SWEEP[0]:g}-{TAU_SWEEP[-1]:g} (roster-strength noise is not measured, so "
             f"quote the band): bye {band['bye'][0]:.0%}-{band['bye'][1]:.0%}, title {band['champ'][0]:.0%}-"
@@ -907,6 +967,7 @@ def main():
             if band:
                 mine["band"] = band
             mine["weekly"] = weekly
+            mine["playoff"] = path
         print(json.dumps({"weeks_played": summary["weeks_played"], "sims": args.sims, "mine": mine,
                           "teams": {teams[t]["name"]: {k: round(float(v[j]), 4) for k, v in probs.items()}
                                     for j, t in enumerate(ids)}}, indent=1))

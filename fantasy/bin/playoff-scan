@@ -4,11 +4,11 @@
 Every other scan values a player on a rest-of-season rate (`ros_rate`, or the
 ESPN season projection). That is the wrong currency once the bye is safe. The
 title is then a small set of named weeks, and `season_sim.py --leverage`
-prices a projected point in them at 37 to 50 times a regular-season point
-(2026-12-01). On that day a star's season rate hid two bad matchups: our QB
-projected 16.0 and 15.1 for weeks 16 and 17, below a different free agent in
-each week (18.3 and 18.4), and no scan showed it, because swap-scan prices a
-second QB as a rare starter.
+prices a projected point at 0.45 title points in week 16 and 0.59 in week 17,
+against 0.01 in a regular-season week (2026-12-01). On that day a star's
+season rate hid two bad matchups: our QB projected 16.0 and 15.1 for weeks 16
+and 17, below a different free agent in each week (18.3 and 18.4), and no scan
+showed it, because swap-scan prices a second QB as a rare starter.
 
 So this scan asks one question of each player: how many points does he add to
 our best lineup in each playoff week, and what is that worth in title points
