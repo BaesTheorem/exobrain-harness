@@ -13,7 +13,8 @@ Placement. A posting is only as precise as its location fields, so each row gets
     F  measured, but on the edge or with two points that disagree -> maybe file
 
 A row in D or E gets `chance_inside`: the share of measured postings in the same ZIP (or
-the same city) that lie inside the circle. It is a prior, not a measurement. When that
+the same city) that lie inside the circle. It is a prior: the row itself has no measured
+point. When that
 share is LIKELY or more for a straddling ZIP, its ZIP-only rows move to tier C.
 
 A ZIP that holds more ZIP-only rows than street rows is a city default (an employer feed
