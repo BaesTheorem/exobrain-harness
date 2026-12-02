@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""env-set: put secrets into the harness .env from a hidden prompt.
+
+    bin/env-set NAME [NAME ...]
+
+For each NAME it asks for the value without echo, then adds or replaces the
+NAME=value line in the gitignored .env at the repo root. The value never goes
+to a chat, a shell history or the screen. It prints only the first 4
+characters as confirmation.
+
+Pasted text in some terminals arrives wrapped in bracketed-paste markers
+(ESC[200~ ... ESC[201~); they are removed, with surrounding whitespace.
+"""
+from __future__ import annotations
+
+import getpass
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+ENV = Path(__file__).resolve().parent.parent / ".env"
+NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+
+def clean(value: str) -> str:
+    return value.replace("\x1b[200~", "").replace("\x1b[201~", "").strip()
+
+
+def quoted(value: str) -> str:
+    # Values with spaces or shell characters break `source .env` when bare.
+    if re.fullmatch(r"[A-Za-z0-9_./:@+=,-]*", value):
+        return value
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def main() -> int:
+    names = sys.argv[1:]
+    if not names or any(not NAME_RE.match(n) for n in names):
+        print(__doc__.strip().splitlines()[2].strip(), file=sys.stderr)
+        print("names must be UPPER_SNAKE_CASE", file=sys.stderr)
+        return 2
+    lines = ENV.read_text().splitlines() if ENV.exists() else []
+    for name in names:
+        value = clean(getpass.getpass(f"{name}: "))
+        if not value:
+            print(f"{name}: empty, skipped", file=sys.stderr)
+            continue
+        line = f"{name}={quoted(value)}"
+        hit = [i for i, l in enumerate(lines) if l.startswith(f"{name}=")]
+        if hit:
+            lines[hit[0]] = line
+            for i in reversed(hit[1:]):
+                del lines[i]
+        else:
+            lines.append(line)
+        print(f"{name} saved ({value[:4]}..., {len(value)} characters)")
+    fd, tmp = tempfile.mkstemp(dir=ENV.parent, prefix=".env.")
+    with os.fdopen(fd, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    if ENV.exists():
+        os.chmod(tmp, ENV.stat().st_mode & 0o777)
+    else:
+        os.chmod(tmp, 0o600)
+    os.replace(tmp, ENV)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
