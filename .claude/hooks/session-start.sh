@@ -493,6 +493,52 @@ else
   echo "OK: Disk (${DATA_FREE_GB}GB free)"
 fi
 
+# Weekly disk report (maintenance/disk-report.py, run by rotate-logs.sh after the
+# hygiene pass): the week-over-week change in free space, the buckets fixed on
+# 2026-12-01 that regressed past their tolerance, Drive folders that hold over
+# 5GB locally two reports running, and the Chrome relaunch that frees space.
+DISK_REPORT="$HOME/Library/Application Support/exobrain/disk-report/latest.json"
+if [ -f "$DISK_REPORT" ]; then
+  DISK_LINES=$(/usr/bin/python3 - "$DISK_REPORT" <<'PY' || true
+import datetime as dt, json, sys
+r = json.load(open(sys.argv[1]))
+age = (dt.datetime.now() - dt.datetime.fromisoformat(r["ts"])).days
+f, week = r.get("flags", {}), r.get("deltas", {}).get("week", {})
+issues = 0
+if age > 9:
+    print(f"WARN: disk report is {age}d old (rotate-logs runs maintenance/disk-report.py weekly)"); issues += 1
+reg = f.get("regressed", [])
+if reg:
+    print("WARN: fixed disk buckets regressed: " + "; ".join(
+        f"{x['label']} {x['gb']:.1f}GB, +{x['gb'] - x['baseline']:.1f} over the {x['tol']:g}GB tolerance" for x in reg))
+    issues += 1
+drop = f.get("free_drop_week_gb")
+if drop is not None and drop > 10:
+    grew = sorted(((k, v) for k, v in week.items() if k != "free" and v > 1), key=lambda kv: -kv[1])[:4]
+    print(f"WARN: free space fell {drop:.0f}GB this week; grew: "
+          + (", ".join(f"{k} +{v:.1f}GB" for k, v in grew) or "no tracked bucket (see latest.md)"))
+    issues += 1
+twice = f.get("drive_unpinned_over_5gb_twice", [])
+if twice:
+    print(f"WARN: unpinned Drive folder(s) over 5GB local in two reports running: {', '.join(twice)} (drive-cold-evict keeps files touched in 14d)")
+    issues += 1
+if f.get("chrome_framework_versions", 1) >= 2 or f.get("chrome_pending_relaunch_gb", 0) > 1:
+    print(f"WARN: Chrome holds an installed update; a relaunch frees ~{f.get('chrome_pending_relaunch_gb', 0):.1f}GB")
+if issues == 0:
+    wk = week.get("free")
+    print(f"OK: Disk report {r['date']}: " + (f"{wk:+.0f}GB free vs a week ago" if wk is not None else "first report") + ", fixed buckets flat")
+print(f"__ISSUES__ {issues}")
+PY
+)
+  while IFS= read -r line; do
+    case "$line" in
+      "__ISSUES__ "*) ISSUES=$((ISSUES + ${line#__ISSUES__ })) ;;
+      "") ;;
+      *) echo "$line" ;;
+    esac
+  done <<< "$DISK_LINES"
+fi
+
 # Drive backup folder materialization. The uploader pushes archives through the
 # Drive API, so they should sit in Drive as cloud-only placeholders. If the
 # folder is pinned "Available offline" in Finder, DriveFS downloads every

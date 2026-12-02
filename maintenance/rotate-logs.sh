@@ -56,4 +56,9 @@ if [ "$age_days" -ge 6 ]; then
 else
     echo "disk-hygiene: last success ${age_days}d ago, skipped"
 fi
+
+# Weekly disk report (disk-report.py): where the space is, week over week, and
+# whether the fixed buckets stay flat. The session-start hook reads its output.
+# After the hygiene pass, so it measures the result.
+"$(dirname "$0")/disk-report.py" --quiet || echo "disk-report failed (exit $?)"
 exit 0

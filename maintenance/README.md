@@ -28,7 +28,7 @@ the correct behavior.
 `~/Library/LaunchAgents/com.exobrain.rotate-logs.plist` (Sundays 04:00, and at
 load). After the rotation it runs `disk-hygiene.sh` when that script's last
 success is more than 6 days old, so a Sunday the Mac spent powered off is
-caught up at the next login.
+caught up at the next login, then `disk-report.py`.
 
 ```bash
 bash maintenance/rotate-logs.sh   # run once now
@@ -90,6 +90,31 @@ of candidates two runs in a row, or the mount missing for 14 days.
 ```bash
 bash maintenance/drive-cold-evict.sh --dry-run
 ```
+
+## disk-report.py
+
+Weekly measurement of where the disk goes, so the two sweeps above are checked
+by an instrument and not by memory. `rotate-logs.sh` runs it after the hygiene
+pass; by hand: `maintenance/disk-report.py` (`--dry-run` prints and writes
+nothing). It uses du, stat and df only, so no Drive file hydrates. A run takes
+one to two minutes.
+
+- Writes `~/Library/Application Support/exobrain/disk-report/`: `history.jsonl`
+  (one line per run), `latest.json` and `latest.md` (tmp + rename).
+- Buckets: free space, the uv cache, Drive per folder (local against logical
+  bytes, pinned or not), backup staging, render frames, simulators, harness
+  `tmp/`, Console data, Chrome (profile, caches, framework versions that wait
+  for a relaunch), regenerable dirs by repo, models, Trash, Mail, `traces/data`,
+  `~/Library/Caches`.
+- Deltas: week over week (against the newest report 6 or more days old) and,
+  for the buckets fixed on 2026-12-01, since the fix. A fixed bucket is
+  REGRESSED when it exceeds its baseline by more than its tolerance: uv 8 GB,
+  Drive local bytes in unpinned folders 5 GB, idle frames 0.5 GB, idle
+  simulators 0.5 GB, tmp files over 21 days 0.2 GB.
+- `.claude/hooks/session-start.sh` reads `latest.json`: one OK line with the
+  weekly change, or WARN lines for a regression, a drop of more than 10 GB in
+  a week, an unpinned Drive folder over 5 GB local in two reports, a report
+  older than 9 days, and a Chrome relaunch that would free space.
 
 ## headless-chrome-reaper.sh
 
