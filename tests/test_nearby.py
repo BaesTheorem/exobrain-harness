@@ -126,3 +126,13 @@ def test_pay_is_annualized_from_the_posted_unit():
     text, low, high = nr.pay({"comp": {"unitOfWork": "HOUR", "range": {"min": 20, "max": 25}}})
     assert text == "$20 to $25/hour" and (low, high) == (41600, 52000)
     assert nr.pay({"comp": {}})[1:] == (None, None)
+
+
+def test_listing_keeps_each_link_valid():
+    base = {"dist": 0.5, "employer": "Acme", "pay": "", "posted": None, "tier": "A", "model": "on-site",
+            "flags": [], "group": "Technology"}
+    rows = [dict(base, title="Analyst [Night] | Tier 2", url="https://example.org/jobs/1_(a)"),
+            dict(base, title="Clerk", url="https://example.org/jobs/2", flags=["bulk listing"])]
+    text = nr.listing(3, rows, "run")
+    assert "[Analyst (Night) / Tier 2](<https://example.org/jobs/1_(a)>)" in text
+    assert text.index("## Technology (1)") < text.index("## Bulk listing: Acme (1)")

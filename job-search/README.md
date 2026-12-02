@@ -182,6 +182,7 @@ Daily unattended discovery scan for the `/job-search` skill.
   file with the chance that the posting is in the circle. The report removes remote work
   and food and drink work, and it writes each removed row with its cause. The outputs are
   `nearby.csv`, `maybe.csv`, `excluded.csv` and `summary.md` in `state/nearby/<date>/`.
+  `nearby.md` is the kept list as tables with a link for each posting.
   The comp floors are a column, not a filter. Start the lane with
   `python3 nearby.py all --miles 3`. A person keeps two tables, `state/nearby/sites.json`
   and `state/nearby/boards.json` (shapes: `nearby-sites.example.json`,

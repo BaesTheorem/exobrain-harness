@@ -1023,7 +1023,7 @@
     "repo_dir": "job-search",
     "source": "built",
     "added": "2026-12-02",
-    "notes": "Stages: geo, indeed (two passes merge when both files are in the run folder), far, craigslist, ats, boards, report. Outputs in the gitignored job-search/state/nearby/<date>/ (nearby.csv, maybe.csv, excluded.csv, summary.md). Home point from .env HOME_LAT/HOME_LON or MYKCMO_HOME_LAT/LON. Hand tables state/nearby/sites.json and boards.json (shapes in job-search/nearby-*.example.json). Full sweep approximately 20 minutes, 800 API calls. If the home point changes, remove geo/zip-classes.json and geo/place-reach.json. report stage alone runs from the files on disk. Tests: tests/test_nearby.py."
+    "notes": "Stages: geo, indeed (two passes merge when both files are in the run folder), far, craigslist, ats, boards, report. Outputs in the gitignored job-search/state/nearby/<date>/ (nearby.csv, nearby.md with a link for each posting, maybe.csv, excluded.csv, summary.md). Home point from .env HOME_LAT/HOME_LON or MYKCMO_HOME_LAT/LON. Hand tables state/nearby/sites.json and boards.json (shapes in job-search/nearby-*.example.json). Full sweep approximately 20 minutes, 800 API calls. If the home point changes, remove geo/zip-classes.json and geo/place-reach.json. report stage alone runs from the files on disk. Tests: tests/test_nearby.py."
   },
   {
     "name": "norris-jumps",

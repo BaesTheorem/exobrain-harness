@@ -1036,6 +1036,28 @@ def mid(r: dict) -> float | None:
     return sum(vals) / len(vals) if vals else None
 
 
+def listing(radius: float, kept: list[dict], run_name: str) -> str:
+    """The kept postings as Markdown: one table for each occupation group, nearest first."""
+    def line(r: dict) -> list:
+        text = r["title"].replace("[", "(").replace("]", ")")
+        url = r["url"].replace("|", "%7C")
+        url = f"<{url}>" if re.search(r"[\s()]", url) else url
+        return ["" if r["dist"] is None else f"{r['dist']:.2f}", f"[{text}]({url})", r["employer"] or "(not named)",
+                r["pay"], r["posted"].isoformat() if r["posted"] else "", r["tier"], r["model"]]
+
+    head = ["mi", "posting", "employer", "pay", "posted", "tier", "work model"]
+    groups: dict[str, list[dict]] = collections.defaultdict(list)
+    for r in kept:
+        groups[f"Bulk listing: {r['employer']}" if "bulk listing" in r["flags"] else r["group"]].append(r)
+    out = [f"# On-site postings within {radius:g} miles of home, run {run_name}", "",
+           f"{len(kept):,} postings. Tier A is a measured street address. Tier B is a ZIP or a city that is fully "
+           "in the circle. Tier C is likely (by the known sites of the employer). The pay is the figure that the "
+           "employer gave. A bulk listing is one out-of-state employer that posts the same openings at each office.", ""]
+    for g, rs in sorted(groups.items(), key=lambda kv: (kv[0].startswith("Bulk listing"), -len(kv[1]))):
+        out += [f"## {g} ({len(rs):,})", "", table(head, [line(r) for r in rs]), ""]
+    return "\n".join(out)
+
+
 def summary(run: Path, radius: float, counts: dict[str, int], placer: Placer, placed: list[dict],
             kept: list[dict], maybe: list[dict], dropped: list[dict], all_rows: list[dict]) -> str:
     tiers = collections.Counter(r["tier"] for r in kept)
@@ -1141,5 +1163,7 @@ def stage_report(run: Path, radius: float) -> None:
     write_csv(run / "excluded.csv", dropped, {}, extra="reason")
     text = summary(run, radius, counts, placer, inside, kept, maybe, dropped, rows)
     (run / "summary.md").write_text(text, encoding="utf-8")
+    (run / "nearby.md").write_text(listing(radius, kept, run.name), encoding="utf-8")
     print(text)
-    print(f"wrote nearby.csv ({len(kept):,}), maybe.csv ({len(maybe):,}), excluded.csv ({len(dropped):,}) in {run}")
+    print(f"wrote nearby.csv and nearby.md ({len(kept):,}), maybe.csv ({len(maybe):,}), "
+          f"excluded.csv ({len(dropped):,}) in {run}")
