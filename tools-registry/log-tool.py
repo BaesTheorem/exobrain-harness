@@ -192,17 +192,20 @@ def cmd_add(args):
     if len(kept) != len(other):
         save(kept, not args.private)
     entries = load(args.private)
+    existing = next((e for e in entries if e["name"].lower() == args.name.lower()), None)
+    # A re-log that omits a field keeps the logged value (an entry that moves between the
+    # public and the private file keeps its values too).
+    old = existing or next((e for e in other if e["name"].lower() == args.name.lower()), {})
     entry = {
         "name": args.name,
-        "command": args.command or "",
-        "repo_dir": args.dir or "",
+        "command": old.get("command", "") if args.command is None else args.command,
+        "repo_dir": old.get("repo_dir", "") if args.dir is None else args.dir,
         "source": args.source,
         "added": args.added or datetime.date.today().isoformat(),
-        "notes": args.notes or "",
+        "notes": old.get("notes", "") if args.notes is None else args.notes,
     }
     if args.category != "cli":
         entry["category"] = args.category
-    existing = next((e for e in entries if e["name"].lower() == args.name.lower()), None)
     if existing:
         # Keep the original logged date; a re-log is an update, not a new tool.
         entry["added"] = existing.get("added", entry["added"])
