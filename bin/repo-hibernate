@@ -22,6 +22,11 @@
 # ~/.local/share/mist-appshell references it; a venv interpreter carries a Full
 # Disk Access grant (the mist-*-python3 stubs: the grant dies with the file);
 # or a running process executes from one of the dirs.
+#
+# A procname shim (bin/procname) whose target interpreter sits in a removed
+# venv is removed with it, and HIBERNATED.md records the `procname make` line
+# that builds it again. Without this, `procname verify` fails after every
+# hibernation and post-brew-heal reports it as a Homebrew breakage.
 set -uo pipefail
 
 DRY=0; ALSO=""
@@ -108,6 +113,21 @@ for repo in "$@"; do
         rebuild="$rebuild"'```'$'\n'"(cd $rel && npm ci)"$'\n''```'$'\n'
     done <<< "$cands"
 
+    # procname shims whose interpreter lives in a dir about to be removed
+    shims="$(python3 - "$cands" <<'PY'
+import json, os, sys
+dirs = [d for d in sys.argv[1].splitlines() if d]
+try:
+    m = json.load(open(os.path.expanduser("~/.local/libexec/procname/manifest.json")))
+except (OSError, ValueError):
+    m = {}
+for name, e in sorted(m.items()):
+    t = e.get("target", "")
+    if any(t.startswith(d.rstrip("/") + "/") for d in dirs):
+        print(name + "\t" + t)
+PY
+)"
+
     {
         echo "# Hibernated"
         echo
@@ -121,6 +141,13 @@ for repo in "$@"; do
         echo "## Rebuild"
         echo
         printf '%s' "$rebuild"
+        if [ -n "$shims" ]; then
+            echo
+            echo "## procname shims"
+            echo
+            echo "Removed with the venv. Build them again after the rebuild:"
+            while IFS=$'\t' read -r sn st; do echo "- \`procname make $sn $st\` (procname is in the harness bin/)"; done <<< "$shims"
+        fi
         if [ -n "$labels_all" ]; then
             echo
             echo "## launchd"
@@ -131,6 +158,9 @@ for repo in "$@"; do
     } > "$repo/HIBERNATED.md"
 
     while IFS= read -r d; do rm -rf "$d"; done <<< "$cands"
+    if [ -n "$shims" ]; then
+        while IFS=$'\t' read -r sn _; do "$(dirname "$0")/procname" remove "$sn" >/dev/null && echo "  removed procname shim $sn"; done <<< "$shims"
+    fi
     owner="$(git -C "$repo" remote get-url origin 2>/dev/null | sed -E 's#\.git$##; s#.*[:/]([^/]+)/[^/]+$#\1#' | tr '[:upper:]' '[:lower:]')"
     me="$(gh api user -q .login 2>/dev/null | tr '[:upper:]' '[:lower:]')"
     if [ -n "$owner" ] && [ "$owner" != "$me" ]; then
