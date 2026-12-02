@@ -9,15 +9,18 @@ when the post goes out, so the file has to stay up until then.
         deletes objects after --days (Buffer keeps its own copy once a post is
         sent). Saves R2_MEDIA_BUCKET and R2_MEDIA_BASE to the harness .env.
     media-host put FILE
-        Upload FILE under a random name, check the public URL answers 200,
-        and print it.
+        Upload FILE (300 MB at most) under a random name, check that the
+        public URL answers 200, and print it.
     media-host ls
     media-host rm KEY_OR_URL
 
-Credentials come from the gitignored .env at the repo root: CF_ACCOUNT_ID,
-CF_R2_TOKEN (an R2 "Admin Read & Write" token, for the REST API) and
-CF_R2_ACCESS_KEY_ID / CF_R2_SECRET_ACCESS_KEY (the same token's S3 keys,
-for uploads). Store them with bin/env-set, never in a chat.
+Everything goes through the Cloudflare REST API. Credentials come from the
+gitignored .env at the repo root: CF_ACCOUNT_ID and CF_R2_TOKEN (an R2 "Admin
+Read & Write" token). Store them with bin/env-set, never in a chat.
+
+The S3 endpoint (<account>.r2.cloudflarestorage.com) is not used: on
+2026-12-01, right after R2 was turned on, Cloudflare's edge refused the TLS
+handshake for that hostname, while the REST object endpoints worked.
 """
 from __future__ import annotations
 
@@ -26,18 +29,20 @@ import json
 import mimetypes
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
-import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import BinaryIO
 
 ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
 API = "https://api.cloudflare.com/client/v4"
+MAX_BYTES = 300 * 1000 * 1000
+UA = "exobrain-harness/1.0 (+https://github.com/BaesTheorem/exobrain-harness)"
 
 
 def load_env() -> dict[str, str]:
@@ -72,46 +77,41 @@ def upsert_env(pairs: dict[str, str]) -> None:
     os.replace(tmp, ENV_PATH)
 
 
-def cf(env: dict[str, str], method: str, path: str, body: dict | None = None) -> dict:
+def cf(env: dict[str, str], method: str, path: str, body: dict | None = None,
+       data: BinaryIO | None = None, headers: dict[str, str] | None = None) -> dict:
     acct, token = need(env, "CF_ACCOUNT_ID", "CF_R2_TOKEN")
-    req = urllib.request.Request(
-        f"{API}/accounts/{acct}{path}", method=method,
-        data=json.dumps(body).encode() if body is not None else None,
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    hdrs = {"Authorization": f"Bearer {token}"}
+    if body is not None:
+        hdrs["Content-Type"] = "application/json"
+    hdrs.update(headers or {})
+    payload = json.dumps(body).encode() if body is not None else data
+    req = urllib.request.Request(f"{API}/accounts/{acct}{path}", method=method, data=payload, headers=hdrs)
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return json.loads(r.read())
+        with urllib.request.urlopen(req, timeout=300) as r:
+            return json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
-        return json.loads(e.read() or b"{}") | {"_status": e.code}
+        try:
+            return json.loads(e.read() or b"{}") | {"_status": e.code}
+        except json.JSONDecodeError:
+            return {"success": False, "errors": [{"code": e.code, "message": e.reason}]}
+    except OSError as e:  # URLError, connection reset, timeout
+        return {"success": False, "errors": [{"code": 0, "message": str(e)}]}
 
 
 def errors(resp: dict) -> str:
     return "; ".join(f"{e.get('code')}: {e.get('message')}" for e in resp.get("errors") or []) or str(resp)
 
 
-def s3(env: dict[str, str], method: str, key: str = "", query: str = "",
-       upload: Path | None = None, ctype: str = "") -> tuple[int, str]:
-    acct, akid, secret, bucket = need(env, "CF_ACCOUNT_ID", "CF_R2_ACCESS_KEY_ID",
-                                      "CF_R2_SECRET_ACCESS_KEY", "R2_MEDIA_BUCKET")
-    url = f"https://{acct}.r2.cloudflarestorage.com/{bucket}/{key}" + (f"?{query}" if query else "")
-    # The key pair goes in on stdin (-K -), so it never shows in the process list.
-    cmd = ["curl", "-sS", "-K", "-", "--aws-sigv4", "aws:amz:auto:s3",
-           "-H", "x-amz-content-sha256: UNSIGNED-PAYLOAD", "-o", "-", "-w", "\n%{http_code}"]
-    if upload:
-        cmd += ["-T", str(upload), "-H", f"Content-Type: {ctype}"]
-    else:
-        cmd += ["-X", method]
-    cmd.append(url)
-    res = subprocess.run(cmd, input=f'user = "{akid}:{secret}"\n', capture_output=True,
-                         text=True, check=False)
-    body, _, code = res.stdout.rpartition("\n")
-    return int(code or 0), body or res.stderr
+def object_path(env: dict[str, str], key: str = "") -> str:
+    (bucket,) = need(env, "R2_MEDIA_BUCKET")
+    return f"/r2/buckets/{bucket}/objects" + (f"/{urllib.parse.quote(key, safe='/')}" if key else "")
 
 
 def public_ok(url: str, tries: int = 6) -> bool:
     for i in range(tries):
         try:
-            req = urllib.request.Request(url, method="HEAD")
+            # r2.dev answers 403 to the default "Python-urllib" user agent.
+            req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": UA})
             with urllib.request.urlopen(req, timeout=20) as r:
                 if r.status == 200:
                     return True
@@ -157,13 +157,17 @@ def cmd_put(a: argparse.Namespace, env: dict[str, str]) -> int:
     f = Path(a.file)
     if not f.is_file():
         sys.exit(f"no such file: {f}")
+    if f.stat().st_size > MAX_BYTES:
+        sys.exit(f"{f} is over the REST API's 300 MB limit")
     (base,) = need(env, "R2_MEDIA_BASE")
     ext = f.suffix.lower()
     ctype = mimetypes.types_map.get(ext, "application/octet-stream")
     key = f"{uuid.uuid4().hex}{ext}"
-    code, body = s3(env, "PUT", key, upload=f, ctype=ctype)
-    if code != 200:
-        print(f"upload failed ({code}): {body[:300]}", file=sys.stderr)
+    with f.open("rb") as fh:
+        r = cf(env, "PUT", object_path(env, key), data=fh,
+               headers={"Content-Type": ctype, "Content-Length": str(f.stat().st_size)})
+    if not r.get("success"):
+        print(f"upload failed: {errors(r)}", file=sys.stderr)
         return 1
     url = f"{base}/{key}"
     if not public_ok(url):
@@ -174,22 +178,21 @@ def cmd_put(a: argparse.Namespace, env: dict[str, str]) -> int:
 
 
 def cmd_ls(a: argparse.Namespace, env: dict[str, str]) -> int:
-    code, body = s3(env, "GET", query="list-type=2")
-    if code != 200:
-        print(f"list failed ({code}): {body[:300]}", file=sys.stderr)
+    r = cf(env, "GET", object_path(env))
+    if not r.get("success"):
+        print(f"list failed: {errors(r)}", file=sys.stderr)
         return 1
-    ns = {"s3": "http://s3.amazonaws.com/doc/2006-03-01/"}
-    for c in ET.fromstring(body).findall("s3:Contents", ns):
-        print(f"{c.findtext('s3:LastModified', '', ns)[:19]}  "
-              f"{int(c.findtext('s3:Size', '0', ns)) / 1e6:8.1f} MB  {c.findtext('s3:Key', '', ns)}")
+    for o in r.get("result") or []:
+        print(f"{str(o.get('last_modified') or o.get('uploaded') or '')[:19]}  "
+              f"{int(o.get('size') or 0) / 1e6:8.1f} MB  {o.get('key')}")
     return 0
 
 
 def cmd_rm(a: argparse.Namespace, env: dict[str, str]) -> int:
     key = a.key.rstrip("/").rsplit("/", 1)[-1]
-    code, body = s3(env, "DELETE", key)
-    if code not in (200, 204):
-        print(f"delete failed ({code}): {body[:300]}", file=sys.stderr)
+    r = cf(env, "DELETE", object_path(env, key))
+    if not r.get("success"):
+        print(f"delete failed: {errors(r)}", file=sys.stderr)
         return 1
     print(f"deleted {key}")
     return 0
