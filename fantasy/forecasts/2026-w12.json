@@ -779,6 +779,757 @@
    "pf": 1104.2
   }
  ],
- "settled": null,
- "forecast_note": "Not in these lines: the pending Devaughn Vele claim (WR, New Orleans, for Keon Coleman, Wed 2:00 AM, priority 13 of 13; no rival has a WR need this week or next). If it lands, Coleman's line is void and Vele is unforecast. Walker's line is a mixture; lineup-watch owns the Thursday 7:20 PM lock."
+ "settled": {
+  "settled_at": "2026-12-01T18:01-06:00",
+  "players": [
+   {
+    "name": "Jayden Daniels",
+    "pos": "QB",
+    "slot": "QB",
+    "mist": {
+     "actual": 7.1,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -12.4,
+     "width50": 12.5,
+     "width90": 30.5
+    },
+    "baseline": {
+     "actual": 7.1,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -12.6,
+     "width50": 12.5,
+     "width90": 30.6
+    }
+   },
+   {
+    "name": "Kenneth Walker III",
+    "pos": "RB",
+    "slot": "RB",
+    "mist": {
+     "actual": 0.0,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -14.5,
+     "width50": 22.5,
+     "width90": 35.5
+    },
+    "baseline": {
+     "actual": 0.0,
+     "where": "below",
+     "in50": false,
+     "in90": false,
+     "error": -20.0,
+     "width50": 13.7,
+     "width90": 35.0
+    }
+   },
+   {
+    "name": "Ollie Gordon II",
+    "pos": "RB",
+    "slot": "RB",
+    "mist": {
+     "actual": 18.3,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": 8.3,
+     "width50": 10.5,
+     "width90": 26.0
+    },
+    "baseline": {
+     "actual": 18.3,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": 8.1,
+     "width50": 10.8,
+     "width90": 26.1
+    }
+   },
+   {
+    "name": "Ja'Marr Chase",
+    "pos": "WR",
+    "slot": "WR",
+    "mist": {
+     "actual": 2.5,
+     "where": "below",
+     "in50": false,
+     "in90": false,
+     "error": -17.5,
+     "width50": 15.5,
+     "width90": 41.0
+    },
+    "baseline": {
+     "actual": 2.5,
+     "where": "below",
+     "in50": false,
+     "in90": false,
+     "error": -17.4,
+     "width50": 15.9,
+     "width90": 41.3
+    }
+   },
+   {
+    "name": "Christian Watson",
+    "pos": "WR",
+    "slot": "WR",
+    "mist": {
+     "actual": 16.5,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": 3.0,
+     "width50": 11.5,
+     "width90": 28.5
+    },
+    "baseline": {
+     "actual": 16.5,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": 2.8,
+     "width50": 11.5,
+     "width90": 28.3
+    }
+   },
+   {
+    "name": "Trey McBride",
+    "pos": "TE",
+    "slot": "TE",
+    "mist": {
+     "actual": 18.7,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": 4.7,
+     "width50": 11.5,
+     "width90": 26.5
+    },
+    "baseline": {
+     "actual": 18.7,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": 4.5,
+     "width50": 11.9,
+     "width90": 26.6
+    }
+   },
+   {
+    "name": "Rhamondre Stevenson",
+    "pos": "RB",
+    "slot": "FLEX",
+    "mist": {
+     "actual": 42.0,
+     "where": "above",
+     "in50": false,
+     "in90": false,
+     "error": 31.5,
+     "width50": 11.0,
+     "width90": 26.5
+    },
+    "baseline": {
+     "actual": 42.0,
+     "where": "above",
+     "in50": false,
+     "in90": false,
+     "error": 31.4,
+     "width50": 11.2,
+     "width90": 26.6
+    }
+   },
+   {
+    "name": "Jaguars D/ST",
+    "pos": "D/ST",
+    "slot": "D/ST",
+    "mist": {
+     "actual": 2.0,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -6.0,
+     "width50": 9.0,
+     "width90": 20.5
+    },
+    "baseline": {
+     "actual": 2.0,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -6.0,
+     "width50": 9.0,
+     "width90": 20.7
+    }
+   },
+   {
+    "name": "Brandon Aubrey",
+    "pos": "K",
+    "slot": "K",
+    "mist": {
+     "actual": 9.0,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -0.5,
+     "width50": 8.0,
+     "width90": 19.5
+    },
+    "baseline": {
+     "actual": 9.0,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -0.3,
+     "width50": 7.9,
+     "width90": 19.5
+    }
+   },
+   {
+    "name": "Malik Washington",
+    "pos": "WR",
+    "slot": "BE",
+    "mist": {
+     "actual": 3.3,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -4.2,
+     "width50": 8.5,
+     "width90": 21.0
+    },
+    "baseline": {
+     "actual": 3.3,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -4.1,
+     "width50": 8.5,
+     "width90": 20.8
+    }
+   },
+   {
+    "name": "Mack Hollins",
+    "pos": "WR",
+    "slot": "BE",
+    "mist": {
+     "actual": 12.2,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": 7.7,
+     "width50": 9.0,
+     "width90": 22.0
+    },
+    "baseline": {
+     "actual": 12.2,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": 7.6,
+     "width50": 8.8,
+     "width90": 22.0
+    }
+   },
+   {
+    "name": "Bo Nix",
+    "pos": "QB",
+    "slot": "BE",
+    "mist": {
+     "actual": 1.5,
+     "where": "below",
+     "in50": false,
+     "in90": false,
+     "error": -11.5,
+     "width50": 8.0,
+     "width90": 20.0
+    },
+    "baseline": {
+     "actual": 1.5,
+     "where": "below",
+     "in50": false,
+     "in90": false,
+     "error": -11.4,
+     "width50": 8.1,
+     "width90": 19.7
+    }
+   },
+   {
+    "name": "Xavier Hutchinson",
+    "pos": "WR",
+    "slot": "BE",
+    "mist": {
+     "actual": 2.1,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -4.4,
+     "width50": 7.5,
+     "width90": 17.5
+    },
+    "baseline": {
+     "actual": 2.1,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -4.3,
+     "width50": 7.3,
+     "width90": 17.7
+    }
+   },
+   {
+    "name": "Keon Coleman",
+    "unsettled": "not on the roster at week end"
+   },
+   {
+    "name": "Pat Bryant",
+    "pos": "WR",
+    "slot": "BE",
+    "mist": {
+     "actual": 8.2,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": 2.2,
+     "width50": 7.0,
+     "width90": 16.5
+    },
+    "baseline": {
+     "actual": 8.2,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": 2.2,
+     "width50": 6.7,
+     "width90": 16.5
+    }
+   },
+   {
+    "name": "Samaje Perine",
+    "pos": "RB",
+    "slot": "BE",
+    "mist": {
+     "actual": 6.4,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -0.6,
+     "width50": 7.0,
+     "width90": 17.5
+    },
+    "baseline": {
+     "actual": 6.4,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -0.3,
+     "width50": 7.2,
+     "width90": 17.4
+    }
+   }
+  ],
+  "team_total": {
+   "mist": {
+    "actual": 118.2,
+    "where": "in50",
+    "in50": true,
+    "in90": true,
+    "error": -15.3,
+    "width50": 37.5,
+    "width90": 91
+   },
+   "baseline": {
+    "actual": 118.2,
+    "where": "in90",
+    "in50": false,
+    "in90": true,
+    "error": -18.3,
+    "width50": 37.4,
+    "width90": 90.7
+   }
+  },
+  "opp_total": {
+   "mist": {
+    "actual": 91.3,
+    "where": "in90",
+    "in50": false,
+    "in90": true,
+    "error": -17.2,
+    "width50": 28.0,
+    "width90": 69.5
+   },
+   "baseline": {
+    "actual": 91.3,
+    "where": "in90",
+    "in50": false,
+    "in90": true,
+    "error": -17.2,
+    "width50": 27.9,
+    "width90": 69.3
+   }
+  },
+  "result": {
+   "won": true,
+   "us": 118.2,
+   "them": 91.32,
+   "mist_win_prob": 0.78,
+   "baseline_win_prob": 0.798,
+   "mist_brier": 0.0484,
+   "baseline_brier": 0.0408
+  },
+  "standing": {
+   "rank": 1,
+   "mist": {
+    "actual": 1,
+    "where": "in50",
+    "in50": true,
+    "in90": true,
+    "error": null,
+    "width50": 0,
+    "width90": 1
+   },
+   "baseline": {
+    "actual": 1,
+    "where": "in50",
+    "in50": true,
+    "in90": true,
+    "error": null,
+    "width50": 0,
+    "width90": 0
+   },
+   "mist_p_first": 0.97,
+   "baseline_p_first": 0.97,
+   "mist_p_top2": 0.995,
+   "baseline_p_top2": 0.998,
+   "first_brier_mist": 0.0009,
+   "first_brier_baseline": 0.0009
+  },
+  "standings_after": [
+   {
+    "team_id": 12,
+    "team": "Chaos Legion",
+    "w": 9,
+    "l": 2,
+    "pf": 1347.1
+   },
+   {
+    "team_id": 5,
+    "team": "End-Zone Dancers",
+    "w": 8,
+    "l": 3,
+    "pf": 1316.1
+   },
+   {
+    "team_id": 1,
+    "team": "The Oprah Winfreys",
+    "w": 7,
+    "l": 4,
+    "pf": 1298.3
+   },
+   {
+    "team_id": 9,
+    "team": "Waiting for Gordon",
+    "w": 7,
+    "l": 4,
+    "pf": 1197.4
+   },
+   {
+    "team_id": 7,
+    "team": "Namaslay",
+    "w": 6,
+    "l": 5,
+    "pf": 1350.1
+   },
+   {
+    "team_id": 11,
+    "team": "The Mighty Marmots",
+    "w": 6,
+    "l": 5,
+    "pf": 1141.0
+   },
+   {
+    "team_id": 4,
+    "team": "Njigba Please!",
+    "w": 5,
+    "l": 6,
+    "pf": 1315.8
+   },
+   {
+    "team_id": 13,
+    "team": "Goedel, Escher, Butkus",
+    "w": 5,
+    "l": 6,
+    "pf": 1258.5
+   },
+   {
+    "team_id": 6,
+    "team": "KC Breathmints",
+    "w": 5,
+    "l": 7,
+    "pf": 1221.4
+   },
+   {
+    "team_id": 10,
+    "team": "Cutie Mark Crusaders",
+    "w": 4,
+    "l": 7,
+    "pf": 1253.8
+   },
+   {
+    "team_id": 14,
+    "team": "Ayahuasca Rodgers",
+    "w": 4,
+    "l": 7,
+    "pf": 1242.6
+   },
+   {
+    "team_id": 3,
+    "team": "The Chefs",
+    "w": 4,
+    "l": 7,
+    "pf": 1158.8
+   },
+   {
+    "team_id": 2,
+    "team": "The Winners",
+    "w": 2,
+    "l": 9,
+    "pf": 1208.0
+   }
+  ],
+  "source_error": {
+   "espn": {
+    "mae": 9.14,
+    "n": 15
+   },
+   "sleeper": {
+    "mae": 8.91,
+    "n": 15
+   },
+   "cbs": {
+    "mae": 8.1,
+    "n": 14
+   },
+   "consensus": {
+    "mae": 8.95,
+    "n": 15
+   },
+   "mist": {
+    "mae": 8.6,
+    "n": 15
+   },
+   "market": {
+    "mae": 4.31,
+    "n": 6
+   }
+  },
+  "coverage": {
+   "mist": {
+    "n": 17,
+    "cov50": 0.412,
+    "cov90": 0.824,
+    "mae": 9.5
+   },
+   "baseline": {
+    "n": 17,
+    "cov50": 0.294,
+    "cov90": 0.765,
+    "mae": 9.91
+   }
+  },
+  "market": {
+   "n": 13,
+   "mist": {
+    "n": 13,
+    "corr_lean_vs_move": 0.599,
+    "sign_agree_on_moves": 0.6,
+    "moves": 5,
+    "mae": 8.346,
+    "mae_market_close_same_rows": 7.98,
+    "mae_market_then_same_rows": 8.005
+   },
+   "consensus": {
+    "n": 13,
+    "corr_lean_vs_move": 0.567,
+    "sign_agree_on_moves": 0.8,
+    "moves": 5,
+    "mae": 8.238,
+    "mae_market_close_same_rows": 7.98,
+    "mae_market_then_same_rows": 8.005
+   },
+   "espn": {
+    "n": 13,
+    "corr_lean_vs_move": 0.65,
+    "sign_agree_on_moves": 1.0,
+    "moves": 5,
+    "mae": 8.515,
+    "mae_market_close_same_rows": 7.98,
+    "mae_market_then_same_rows": 8.005
+   },
+   "rows": [
+    {
+     "week": 12,
+     "name": "Jayden Daniels",
+     "pos": "QB",
+     "then_src": "open",
+     "market_then": 19.0,
+     "market_close": 19.24,
+     "mist": 19.5,
+     "consensus": 22.4,
+     "espn": 22.0,
+     "actual": 7.1
+    },
+    {
+     "week": 12,
+     "name": "Ollie Gordon II",
+     "pos": "RB",
+     "then_src": "forecast-time",
+     "market_then": 14.48,
+     "market_close": 13.29,
+     "mist": 10.0,
+     "consensus": 12.7,
+     "espn": 14.0,
+     "actual": 18.3
+    },
+    {
+     "week": 12,
+     "name": "Ja'Marr Chase",
+     "pos": "WR",
+     "then_src": "open",
+     "market_then": 20.92,
+     "market_close": 21.56,
+     "mist": 20.0,
+     "consensus": 21.6,
+     "espn": 25.1,
+     "actual": 2.5
+    },
+    {
+     "week": 12,
+     "name": "Christian Watson",
+     "pos": "WR",
+     "then_src": "forecast-time",
+     "market_then": 14.65,
+     "market_close": 14.55,
+     "mist": 13.5,
+     "consensus": 15.0,
+     "espn": 14.1,
+     "actual": 16.5
+    },
+    {
+     "week": 12,
+     "name": "Trey McBride",
+     "pos": "TE",
+     "then_src": "open",
+     "market_then": 13.66,
+     "market_close": 14.72,
+     "mist": 14.0,
+     "consensus": 16.2,
+     "espn": 14.6,
+     "actual": 18.7
+    },
+    {
+     "week": 12,
+     "name": "Rhamondre Stevenson",
+     "pos": "RB",
+     "then_src": "open",
+     "market_then": 11.3,
+     "market_close": 11.72,
+     "mist": 10.5,
+     "consensus": 12.7,
+     "espn": 13.0,
+     "actual": 42.0
+    },
+    {
+     "week": 12,
+     "name": "Brandon Aubrey",
+     "pos": "K",
+     "then_src": "forecast-time",
+     "market_then": 9.42,
+     "market_close": 9.58,
+     "mist": 9.5,
+     "consensus": 10.0,
+     "espn": 10.4,
+     "actual": 9.0
+    },
+    {
+     "week": 12,
+     "name": "Malik Washington",
+     "pos": "WR",
+     "then_src": "forecast-time",
+     "market_then": 9.23,
+     "market_close": 8.14,
+     "mist": 7.5,
+     "consensus": 9.2,
+     "espn": 8.5,
+     "actual": 3.3
+    },
+    {
+     "week": 12,
+     "name": "Mack Hollins",
+     "pos": "WR",
+     "then_src": "open",
+     "market_then": 6.88,
+     "market_close": 7.73,
+     "mist": 4.5,
+     "consensus": 6.6,
+     "espn": 8.4,
+     "actual": 12.2
+    },
+    {
+     "week": 12,
+     "name": "Bo Nix",
+     "pos": "QB",
+     "then_src": "forecast-time",
+     "market_then": 14.32,
+     "market_close": 14.03,
+     "mist": 13.0,
+     "consensus": 14.4,
+     "espn": 14.1,
+     "actual": 1.5
+    },
+    {
+     "week": 12,
+     "name": "Xavier Hutchinson",
+     "pos": "WR",
+     "then_src": "open",
+     "market_then": 7.75,
+     "market_close": 8.18,
+     "mist": 6.5,
+     "consensus": 7.8,
+     "espn": 8.8,
+     "actual": 2.1
+    },
+    {
+     "week": 12,
+     "name": "Pat Bryant",
+     "pos": "WR",
+     "then_src": "forecast-time",
+     "market_then": 7.12,
+     "market_close": 6.92,
+     "mist": 6.0,
+     "consensus": 7.2,
+     "espn": 6.6,
+     "actual": 8.2
+    },
+    {
+     "week": 12,
+     "name": "Samaje Perine",
+     "pos": "RB",
+     "then_src": "open",
+     "market_then": 7.51,
+     "market_close": 7.94,
+     "mist": 7.0,
+     "consensus": 8.1,
+     "espn": 8.5,
+     "actual": 6.4
+    }
+   ]
+  }
+ },
+ "forecast_note": "Not in these lines: the pending Devaughn Vele claim (WR, New Orleans, for Keon Coleman, Wed 2:00 AM, priority 13 of 13; no rival has a WR need this week or next). If it lands, Coleman's line is void and Vele is unforecast. Walker's line is a mixture; lineup-watch owns the Thursday 7:20 PM lock.",
+ "review_note": "Coverage 0.41 on the 50% bands and 0.82 on the 90% bands (17 lines), against the baseline's 0.29 and 0.77. Season: 0.47 and 0.91 on 153 lines, inside the 50% alarm band (0.40 to 0.60). WIS 3.54 against the baseline's 3.68 (difference -0.14, se 0.10). Landing slices: no middle slice at 35% (23% and 18%). Closing line value: corr 0.284, sign agreement 0.464 on 56 moves, so hand moves stay on probation. Source MAE: MIST 5.85, consensus 5.99, ESPN 6.22, market 6.31. FantasyPros method: -29.7 for week 12 (MIST better), mean -6.0 over 6 weeks. Misses, judged: Stevenson 42.0 above the 90 was 4 touchdowns on 18 carries at 74% snaps, a touchdown spike on normal volume (variance, and a SELL shape, not a role change). Chase 2.5 below the 90 had 5 targets at a 28% share, and his share is intact, so variance. Walker 0.0 landed on the floor of the mixture band at 0.73 to play: the questionable mixture worked as designed. Daniels 7.1 and Nix 1.5 were low QB weeks inside or near the tail. No reasoning error, no rule change."
 }

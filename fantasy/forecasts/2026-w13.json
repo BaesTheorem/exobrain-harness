@@ -1,0 +1,759 @@
+{
+ "season": 2026,
+ "week": 13,
+ "issued": "2026-12-01T19:42-06:00",
+ "team_id": 12,
+ "team": "Chaos Legion",
+ "opponent": "Waiting for Gordon",
+ "opponent_id": 9,
+ "forecast": {
+  "week": 13,
+  "author": "MIST",
+  "method": "Each median is the unit-normalized consensus (ESPN, Sleeper, CBS, FantasyPros, FFToday and the sportsbook props where posted) times the tier median from the residual library, with the 50 and 90 widths from the tier quantiles. Hand moves stay on probation (closing line value sign agreement 0.464 on 56 moves), so no median leaves its anchor; the one shaped line is Christian Watson, a concussion-protocol mixture at 0.70 to play. Season 50% coverage 0.47 on 153 lines, no slice alarm, so no width change. Three pending claims (Fields for Washington, Dike for Hutchinson, Buccaneers D/ST for Jaguars D/ST, Wed 2:00 AM) are not on the roster and are not in these lines.",
+  "players": [
+   {
+    "name": "Jayden Daniels",
+    "median": 19.0,
+    "p50": [
+     13.5,
+     25.0
+    ],
+    "p90": [
+     5.5,
+     34.5
+    ],
+    "why": "QB, starts. Washington -4.5 at Tennessee, implied 25.0. 7.1 in week 12 against a 21.9 projection, one low week on a normal role. Consensus 21.4 (espn 22.8, sleeper 20.9, cbs 22.9, market 18.8). Tier quantiles, anchor, no hand move.",
+    "id": 4426348,
+    "pos": "QB",
+    "slot": "QB",
+    "consensus": 21.4,
+    "espn": 22.8,
+    "sources": {
+     "espn": 22.8,
+     "sleeper": 20.9,
+     "cbs": 22.9,
+     "market": 18.8
+    }
+   },
+   {
+    "name": "Kenneth Walker III",
+    "median": 15.5,
+    "p50": [
+     10.5,
+     21.5
+    ],
+    "p90": [
+     5.5,
+     32.0
+    ],
+    "why": "RB, starts. Back to ACTIVE (12-01) after the week 12 scratch; KC -2.5 at the Rams, implied 22.5. Sources spread 4.5 (market 13.9, ESPN 18.4), so the anchor is the consensus, not ESPN. Consensus 16.1 (espn 18.4, sleeper 17.3, cbs 14.7, market 13.9). Tier quantiles, anchor, no hand move.",
+    "id": 4567048,
+    "pos": "RB",
+    "slot": "RB",
+    "consensus": 16.1,
+    "espn": 18.4,
+    "sources": {
+     "espn": 18.4,
+     "sleeper": 17.3,
+     "cbs": 14.7,
+     "market": 13.9
+    }
+   },
+   {
+    "name": "Ollie Gordon II",
+    "median": 9.5,
+    "p50": [
+     5.5,
+     15.5
+    ],
+    "p90": [
+     1.5,
+     26.0
+    ],
+    "why": "RB, starts. Miami at Denver, Denver -16.5, Miami implied 10.0, a bad script; 84% snaps and 16 carries in week 12. Consensus 11.3 (espn 13.5, sleeper 9.6, cbs 10.7). Tier quantiles, anchor, no hand move.",
+    "id": 4711533,
+    "pos": "RB",
+    "slot": "RB",
+    "consensus": 11.3,
+    "espn": 13.5,
+    "sources": {
+     "espn": 13.5,
+     "sleeper": 9.6,
+     "cbs": 10.7
+    }
+   },
+   {
+    "name": "Ja'Marr Chase",
+    "median": 17.0,
+    "p50": [
+     10.5,
+     24.5
+    ],
+    "p90": [
+     3.5,
+     38.5
+    ],
+    "why": "WR, starts. Cincinnati -6.5 at Cleveland, implied 25.0, showers; target share 28% held through two low weeks. Consensus 18.7 (espn 21.2, sleeper 17.6, cbs 17.2). Tier quantiles, anchor, no hand move.",
+    "id": 4362628,
+    "pos": "WR",
+    "slot": "WR",
+    "consensus": 18.7,
+    "espn": 21.2,
+    "sources": {
+     "espn": 21.2,
+     "sleeper": 17.6,
+     "cbs": 17.2
+    }
+   },
+   {
+    "name": "Christian Watson",
+    "median": 9.5,
+    "p50": [
+     0.0,
+     17.0
+    ],
+    "p90": [
+     0.0,
+     30.0
+    ],
+    "why": "QUESTIONABLE (concussion), left week 12 in the second quarter; LaFleur says he passed part of the protocol, Rapoport 'some hope' for Sunday at New Orleans; no practice report until Wednesday. Priced as a mixture at 0.70 to play and 0.91 of projection when playing; Vele (same game) or Hollins covers through lineup-watch. Consensus 16.6 (espn 14.0, sleeper 17.0, cbs 18.7).",
+    "id": 4248528,
+    "pos": "WR",
+    "slot": "WR",
+    "consensus": 16.6,
+    "espn": 14.0,
+    "sources": {
+     "espn": 14.0,
+     "sleeper": 17.0,
+     "cbs": 18.7
+    }
+   },
+   {
+    "name": "Trey McBride",
+    "median": 14.5,
+    "p50": [
+     10.0,
+     22.0
+    ],
+    "p90": [
+     4.0,
+     31.0
+    ],
+    "why": "TE, starts. Arizona +4.5 vs Philadelphia, implied 17.0, dome. Consensus 16.4 (espn 15.0, sleeper 15.7, cbs 18.5). Tier quantiles, anchor, no hand move.",
+    "id": 4361307,
+    "pos": "TE",
+    "slot": "TE",
+    "consensus": 16.4,
+    "espn": 15.0,
+    "sources": {
+     "espn": 15.0,
+     "sleeper": 15.7,
+     "cbs": 18.5
+    }
+   },
+   {
+    "name": "Rhamondre Stevenson",
+    "median": 13.0,
+    "p50": [
+     9.0,
+     18.5
+    ],
+    "p90": [
+     4.5,
+     28.0
+    ],
+    "why": "FLEX, starts. New England +9.5 vs Buffalo, implied 16.5; 42.0 in week 12 was 4 TDs on 18 carries, so no move up. Consensus 13.9 (espn 14.4, sleeper 13.8, cbs 15.7, market 11.9). Tier quantiles, anchor, no hand move.",
+    "id": 4569173,
+    "pos": "RB",
+    "slot": "FLEX",
+    "consensus": 13.9,
+    "espn": 14.4,
+    "sources": {
+     "espn": 14.4,
+     "sleeper": 13.8,
+     "cbs": 15.7,
+     "market": 11.9
+    }
+   },
+   {
+    "name": "Jaguars D/ST",
+    "median": 4.5,
+    "p50": [
+     2.0,
+     8.0
+    ],
+    "p90": [
+     -2.0,
+     15.0
+    ],
+    "why": "D/ST, starts unless the pending Buccaneers D/ST claim lands (Bears implied 25.0 against Jacksonville, `stream-scan` BENCH). Rain at Chicago. Consensus 5.5 (espn 5.3, sleeper 5.8, cbs 5.4). Tier quantiles, anchor, no hand move.",
+    "id": -16030,
+    "pos": "D/ST",
+    "slot": "D/ST",
+    "consensus": 5.5,
+    "espn": 5.3,
+    "sources": {
+     "espn": 5.3,
+     "sleeper": 5.8,
+     "cbs": 5.4
+    }
+   },
+   {
+    "name": "Brandon Aubrey",
+    "median": 8.5,
+    "p50": [
+     5.0,
+     12.0
+    ],
+    "p90": [
+     1.0,
+     18.0
+    ],
+    "why": "K, starts. Dallas at Seattle, implied 22.5, 43F; `stream-scan` hold. Consensus 8.8 (espn 10.0, sleeper 8.3, cbs 8.0). Tier quantiles, anchor, no hand move.",
+    "id": 3953687,
+    "pos": "K",
+    "slot": "K",
+    "consensus": 8.8,
+    "espn": 10.0,
+    "sources": {
+     "espn": 10.0,
+     "sleeper": 8.3,
+     "cbs": 8.0
+    }
+   },
+   {
+    "name": "Malik Washington",
+    "median": 0.0,
+    "p50": [
+     0.0,
+     0.0
+    ],
+    "p90": [
+     0.0,
+     0.5
+    ],
+    "why": "INJURY_RESERVE (season-ending ACL) and the drop in the pending Malachi Fields claim (Wed 2:00 AM). Zero. Consensus 0.0 (espn 0.0).",
+    "id": 4569603,
+    "pos": "WR",
+    "slot": "BE",
+    "consensus": 0.0,
+    "espn": 0.0,
+    "sources": {
+     "espn": 0.0
+    }
+   },
+   {
+    "name": "Mack Hollins",
+    "median": 7.0,
+    "p50": [
+     3.5,
+     11.0
+    ],
+    "p90": [
+     0.0,
+     18.5
+    ],
+    "why": "Bench, QUESTIONABLE (ankle). New England implied 16.5. Consensus 8.2 (espn 8.8, cbs 7.7). Tier quantiles, anchor, no hand move.",
+    "id": 2991662,
+    "pos": "WR",
+    "slot": "BE",
+    "consensus": 8.2,
+    "espn": 8.8,
+    "sources": {
+     "espn": 8.8,
+     "cbs": 7.7
+    }
+   },
+   {
+    "name": "Bo Nix",
+    "median": 15.5,
+    "p50": [
+     10.5,
+     20.0
+    ],
+    "p90": [
+     4.5,
+     27.5
+    ],
+    "why": "Bench, the Daniels bridge. Denver -16.5 vs Miami, implied 26.5. Consensus 17.2 (espn 15.1, sleeper 17.1, cbs 18.7, market 18.1). Tier quantiles, anchor, no hand move.",
+    "id": 4426338,
+    "pos": "QB",
+    "slot": "BE",
+    "consensus": 17.2,
+    "espn": 15.1,
+    "sources": {
+     "espn": 15.1,
+     "sleeper": 17.1,
+     "cbs": 18.7,
+     "market": 18.1
+    }
+   },
+   {
+    "name": "Xavier Hutchinson",
+    "median": 4.0,
+    "p50": [
+     0.0,
+     8.5
+    ],
+    "p90": [
+     0.0,
+     19.5
+    ],
+    "why": "Bench, the drop in the pending Chimere Dike claim (Wed 2:00 AM); if it lands, this line is void. Consensus 6.0 (espn 6.5, sleeper 5.1, cbs 6.4). Tier quantiles, anchor, no hand move.",
+    "id": 4686422,
+    "pos": "WR",
+    "slot": "BE",
+    "consensus": 6.0,
+    "espn": 6.5,
+    "sources": {
+     "espn": 6.5,
+     "sleeper": 5.1,
+     "cbs": 6.4
+    }
+   },
+   {
+    "name": "Pat Bryant",
+    "median": 6.5,
+    "p50": [
+     3.5,
+     11.0
+    ],
+    "p90": [
+     0.0,
+     18.5
+    ],
+    "why": "Bench. Denver implied 26.5. Consensus 8.1 (espn 6.8, sleeper 8.3, cbs 9.3, market 7.8). Tier quantiles, anchor, no hand move.",
+    "id": 4600981,
+    "pos": "WR",
+    "slot": "BE",
+    "consensus": 8.1,
+    "espn": 6.8,
+    "sources": {
+     "espn": 6.8,
+     "sleeper": 8.3,
+     "cbs": 9.3,
+     "market": 7.8
+    }
+   },
+   {
+    "name": "Samaje Perine",
+    "median": 7.0,
+    "p50": [
+     4.0,
+     11.5
+    ],
+    "p90": [
+     1.0,
+     19.0
+    ],
+    "why": "Bench, the RB cover. Cincinnati implied 25.0. Consensus 8.2 (espn 9.0, sleeper 8.7, cbs 7.0). Tier quantiles, anchor, no hand move.",
+    "id": 3116389,
+    "pos": "RB",
+    "slot": "BE",
+    "consensus": 8.2,
+    "espn": 9.0,
+    "sources": {
+     "espn": 9.0,
+     "sleeper": 8.7,
+     "cbs": 7.0
+    }
+   },
+   {
+    "name": "Devaughn Vele",
+    "median": 7.0,
+    "p50": [
+     3.5,
+     11.5
+    ],
+    "p90": [
+     0.0,
+     19.0
+    ],
+    "why": "Bench, the Watson cover (same game, dome). Green Bay implied 18.5 at New Orleans. Consensus 8.4 (espn 8.2, sleeper 8.1, cbs 8.9). Tier quantiles, anchor, no hand move.",
+    "id": 4569559,
+    "pos": "WR",
+    "slot": "BE",
+    "consensus": 8.4,
+    "espn": 8.2,
+    "sources": {
+     "espn": 8.2,
+     "sleeper": 8.1,
+     "cbs": 8.9
+    }
+   }
+  ],
+  "team_total": {
+   "median": 122.5,
+   "p50": [
+    107.5,
+    139.5
+   ],
+   "p90": [
+    86.5,
+    165.5
+   ],
+   "why": "Baseline bootstrap 124.6 (q25 109.2, q75 141.7) with Watson at full rate; less about 2 for the 0.30 chance he sits and Vele (8.2) plays. A landed Buccaneers D/ST claim adds about 2 over the Jaguars, not priced."
+  },
+  "opp_total": {
+   "median": 111.0,
+   "p50": [
+    96.0,
+    126.5
+   ],
+   "p90": [
+    74.0,
+    150.0
+   ],
+   "why": "Waiting for Gordon: Jefferson 18.1, Charbonnet 15.1, Corum 14.6, Burden 14.2, Collins 14.2, Reichard 9.7, Gesicki 7.4, Steelers D/ST 5.9 on consensus, baseline 98.2 with the QB slot EMPTY (they dropped Deshaun Watson 11-30 after dropping Lamar Jackson 11-22). A QB fill is worth about 17.9; their fix rate is 6 of 7 (shrunk 0.78), last seen 7 hours ago, so the median carries the fix at 0.78."
+  },
+  "win_prob": 0.63,
+  "standing": {
+   "median": 1,
+   "p50": [
+    1,
+    1
+   ],
+   "p90": [
+    1,
+    2
+   ],
+   "p_first": 0.92,
+   "p_top2": 0.995,
+   "why": "We are #1 at 9-2 (1347.1); End-Zone Dancers 8-3 (1316.1) host The Mighty Marmots (consensus 125.2 to 106.3). We lose #1 only if we lose, they win, and they outscore us by 31 or more this week, about 0.08. The Oprah Winfreys at 7-4 cannot pass us this week."
+  }
+ },
+ "baseline": {
+  "players": {
+   "Jayden Daniels": {
+    "q05": 5.2,
+    "q25": 13.27,
+    "q50": 19.02,
+    "q75": 25.29,
+    "q95": 34.41
+   },
+   "Kenneth Walker III": {
+    "q05": 5.52,
+    "q25": 10.28,
+    "q50": 15.36,
+    "q75": 21.09,
+    "q95": 32.22
+   },
+   "Ollie Gordon II": {
+    "q05": 1.8,
+    "q25": 5.82,
+    "q50": 9.67,
+    "q75": 15.54,
+    "q95": 26.73
+   },
+   "Ja'Marr Chase": {
+    "q05": 3.52,
+    "q25": 10.78,
+    "q50": 17.24,
+    "q75": 24.66,
+    "q95": 38.7
+   },
+   "Christian Watson": {
+    "q05": 2.91,
+    "q25": 9.45,
+    "q50": 14.69,
+    "q75": 21.03,
+    "q95": 34.3
+   },
+   "Trey McBride": {
+    "q05": 3.79,
+    "q25": 9.77,
+    "q50": 14.35,
+    "q75": 21.98,
+    "q95": 30.76
+   },
+   "Rhamondre Stevenson": {
+    "q05": 4.75,
+    "q25": 9.01,
+    "q50": 13.18,
+    "q75": 18.45,
+    "q95": 28.26
+   },
+   "Jaguars D/ST": {
+    "q05": -1.92,
+    "q25": 1.84,
+    "q50": 4.5,
+    "q75": 7.94,
+    "q95": 14.98
+   },
+   "Brandon Aubrey": {
+    "q05": 1.08,
+    "q25": 5.06,
+    "q50": 8.49,
+    "q75": 12.31,
+    "q95": 18.62
+   },
+   "Malik Washington": {
+    "q05": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 0.0,
+    "q95": 0.0
+   },
+   "Mack Hollins": {
+    "q05": 0.0,
+    "q25": 3.67,
+    "q50": 6.82,
+    "q75": 11.33,
+    "q95": 19.13
+   },
+   "Bo Nix": {
+    "q05": 4.25,
+    "q25": 10.53,
+    "q50": 15.11,
+    "q75": 20.0,
+    "q95": 27.58
+   },
+   "Xavier Hutchinson": {
+    "q05": 0.0,
+    "q25": 0.0,
+    "q50": 4.09,
+    "q75": 8.51,
+    "q95": 20.33
+   },
+   "Pat Bryant": {
+    "q05": 0.0,
+    "q25": 3.61,
+    "q50": 6.76,
+    "q75": 10.99,
+    "q95": 18.25
+   },
+   "Samaje Perine": {
+    "q05": 1.06,
+    "q25": 3.74,
+    "q50": 6.72,
+    "q75": 11.08,
+    "q95": 18.66
+   },
+   "Devaughn Vele": {
+    "q05": 0.0,
+    "q25": 3.64,
+    "q50": 6.75,
+    "q75": 11.55,
+    "q95": 19.29
+   }
+  },
+  "team_total": {
+   "q05": 88.33,
+   "q25": 109.15,
+   "q50": 124.64,
+   "q75": 141.65,
+   "q95": 167.6
+  },
+  "opp_total": {
+   "q05": 66.26,
+   "q25": 84.0,
+   "q50": 98.2,
+   "q75": 112.9,
+   "q95": 135.98
+  },
+  "win_prob": 0.806,
+  "rank": {
+   "q05": 1,
+   "q25": 1,
+   "q50": 1,
+   "q75": 1,
+   "q95": 2
+  },
+  "p_first": 0.935,
+  "p_top2": 1.0,
+  "p_top6": 1.0,
+  "rank_dist": {
+   "1": 0.935,
+   "2": 0.065
+  },
+  "sims": 5000,
+  "residual_n": {
+   "QB": 1449,
+   "RB": 2913,
+   "WR": 4634,
+   "TE": 1994,
+   "K": 1426,
+   "D/ST": 1442
+  }
+ },
+ "sources": {
+  "ok": [
+   "cbs",
+   "fantasypros",
+   "fftoday",
+   "market",
+   "sleeper"
+  ],
+  "failed": []
+ },
+ "market_at_forecast": {
+  "4426348": {
+   "name": "Jayden Daniels",
+   "pos": "QB",
+   "team": "WSH",
+   "market": 18.79,
+   "lines": {
+    "pass_yds": 207.5,
+    "completions": 19.5,
+    "pass_td": 1.5,
+    "rush_yds": 27.5,
+    "pass_att": 28.5,
+    "pass_rush_yds": 238.5
+   },
+   "implied": 25.0,
+   "game": "401873102"
+  },
+  "4567048": {
+   "name": "Kenneth Walker III",
+   "pos": "RB",
+   "team": "KC",
+   "market": 13.92,
+   "lines": {
+    "carries": 15.5,
+    "rush_yds": 62.5,
+    "rec_yds": 14.5,
+    "receptions": 2.5,
+    "rush_rec_yds": 81.5
+   },
+   "implied": 22.5,
+   "game": "401873096"
+  },
+  "4569173": {
+   "name": "Rhamondre Stevenson",
+   "pos": "RB",
+   "team": "NE",
+   "market": 11.93,
+   "lines": {
+    "carries": 13.5,
+    "rush_yds": 54.5,
+    "rec_yds": 18.5,
+    "receptions": 2.5,
+    "rush_rec_yds": 77.5
+   },
+   "implied": 16.5,
+   "game": "401873105"
+  },
+  "4426338": {
+   "name": "Bo Nix",
+   "pos": "QB",
+   "team": "DEN",
+   "market": 18.13,
+   "lines": {
+    "pass_yds": 203.5,
+    "completions": 19.5,
+    "pass_td": 1.5,
+    "ints": 0.5,
+    "pass_att": 31.5
+   },
+   "implied": 26.5,
+   "game": "401873103"
+  },
+  "4600981": {
+   "name": "Pat Bryant",
+   "pos": "WR",
+   "team": "DEN",
+   "market": 7.83,
+   "lines": {
+    "rec_yds": 29.5,
+    "receptions": 2.5
+   },
+   "implied": 26.5,
+   "game": "401873103"
+  }
+ },
+ "standings_before": [
+  {
+   "team_id": 12,
+   "team": "Chaos Legion",
+   "w": 9,
+   "l": 2,
+   "pf": 1347.1
+  },
+  {
+   "team_id": 5,
+   "team": "End-Zone Dancers",
+   "w": 8,
+   "l": 3,
+   "pf": 1316.1
+  },
+  {
+   "team_id": 1,
+   "team": "The Oprah Winfreys",
+   "w": 7,
+   "l": 4,
+   "pf": 1298.3
+  },
+  {
+   "team_id": 9,
+   "team": "Waiting for Gordon",
+   "w": 7,
+   "l": 4,
+   "pf": 1197.4
+  },
+  {
+   "team_id": 7,
+   "team": "Namaslay",
+   "w": 6,
+   "l": 5,
+   "pf": 1350.1
+  },
+  {
+   "team_id": 11,
+   "team": "The Mighty Marmots",
+   "w": 6,
+   "l": 5,
+   "pf": 1141.0
+  },
+  {
+   "team_id": 4,
+   "team": "Njigba Please!",
+   "w": 5,
+   "l": 6,
+   "pf": 1315.8
+  },
+  {
+   "team_id": 13,
+   "team": "Goedel, Escher, Butkus",
+   "w": 5,
+   "l": 6,
+   "pf": 1258.5
+  },
+  {
+   "team_id": 6,
+   "team": "KC Breathmints",
+   "w": 5,
+   "l": 7,
+   "pf": 1221.4
+  },
+  {
+   "team_id": 10,
+   "team": "Cutie Mark Crusaders",
+   "w": 4,
+   "l": 7,
+   "pf": 1253.8
+  },
+  {
+   "team_id": 14,
+   "team": "Ayahuasca Rodgers",
+   "w": 4,
+   "l": 7,
+   "pf": 1242.6
+  },
+  {
+   "team_id": 3,
+   "team": "The Chefs",
+   "w": 4,
+   "l": 7,
+   "pf": 1158.8
+  },
+  {
+   "team_id": 2,
+   "team": "The Winners",
+   "w": 2,
+   "l": 9,
+   "pf": 1208.0
+  }
+ ],
+ "settled": null,
+ "forecast_note": "Not in these lines: three pending claims for Wed 2:00 AM at priority 13 of 13. Malachi Fields for Malik Washington (IR, ACL), Chimere Dike for Xavier Hutchinson, and Buccaneers D/ST for Jaguars D/ST (Bears implied 25.0 against the Jaguars, Buccaneers' opponent 16.8; if it lands, the Buccaneers start). If they land, the Washington, Hutchinson and Jaguars lines are void and the adds are unforecast. Watson's line is a concussion-protocol mixture; lineup-watch owns the Sunday 12:00 PM lock with Vele as the cover. The opponent's QB slot is empty, priced at their 0.78 fix rate."
+}
