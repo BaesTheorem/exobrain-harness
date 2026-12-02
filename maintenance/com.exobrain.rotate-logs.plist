@@ -12,8 +12,11 @@
         <string>/Users/alexhedtke/Documents/Exobrain harness/maintenance/rotate-logs.sh</string>
     </array>
 
-    <!-- Sundays at 04:00. The laptop is usually asleep then, so launchd runs
-         this on the next wake instead; rotation is not time-critical. -->
+    <!-- Sundays at 04:00, and at load. A slot that falls while the Mac is asleep
+         runs once at wake; a slot that falls while it is powered off never
+         runs, so RunAtLoad covers it at the next login. rotate-logs.sh gates
+         the disk hygiene on a 6-day last-success stamp, so the extra runs
+         only rotate logs. -->
     <key>StartCalendarInterval</key>
     <dict>
         <key>Weekday</key>
@@ -30,7 +33,7 @@
     <string>/Users/alexhedtke/Library/Logs/exobrain/rotate-logs.log</string>
 
     <key>RunAtLoad</key>
-    <false/>
+    <true/>
     <!-- Login Items shows the job under this app instead of its executable's name;
          only honored because mist-launch is signed by the same team. -->
     <key>AssociatedBundleIdentifiers</key>

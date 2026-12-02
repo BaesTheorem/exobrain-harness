@@ -25,10 +25,70 @@ the correct behavior.
 
 ### Run by
 
-`~/Library/LaunchAgents/com.exobrain.rotate-logs.plist` (Sundays 04:00).
+`~/Library/LaunchAgents/com.exobrain.rotate-logs.plist` (Sundays 04:00, and at
+load). After the rotation it runs `disk-hygiene.sh` when that script's last
+success is more than 6 days old, so a Sunday the Mac spent powered off is
+caught up at the next login.
 
 ```bash
 bash maintenance/rotate-logs.sh   # run once now
+```
+
+## disk-hygiene.sh
+
+Weekly sweep of disk use that regrows on its own. `rotate-logs.sh` runs it when
+the stamp `~/Library/Application Support/exobrain/disk-hygiene/last-success` is
+more than 6 days old; the stamp is written only after a completed pass.
+`--dry-run` prints the plan. Each step logs one line; none of them alerts on
+space freed. Steps, with the size each one found on 2026-12-01:
+
+- Harness `tmp/`: files older than 21 days, then empty dirs (0.7 GB). The old
+  sweep removed top-level entries by age, so a container dir such as
+  `tmp/unmix/` stayed as long as its newest child was fresh (1.6 GB).
+- `~/Documents/claude-animation*/out/frames*`: a frames dir whose newest file
+  is 14 days old (4.2 GB). Frames are functions of time; `render.mjs --frames`
+  makes them again.
+- iOS simulators: a shut-down device with over 100 MB of data and no boot in
+  30 days is erased, and unavailable devices are deleted (3.7 GB). `SIM_DAYS=0`
+  erases every shut-down device with data.
+- `uv cache prune`, skipped with a log line while any `uv` process is resident.
+  The daemons that once held the cache lock run from venvs now
+  (`bin/run-script-venv`).
+- `npm cache verify` and `brew cleanup`.
+- Chrome, report only: with two framework versions installed, the line says
+  how much a relaunch frees (old version plus the code-sign clone, 2.9 GB).
+- `drive-cold-evict.sh`, below.
+
+```bash
+bash maintenance/disk-hygiene.sh --dry-run
+SIM_DAYS=0 bash maintenance/disk-hygiene.sh
+```
+
+## drive-cold-evict.sh
+
+Drops the local bytes of Google Drive files nothing has opened for 14 days, so
+they go back to cloud-only placeholders. Drive for desktop keeps every file it
+uploaded or downloaded on the disk; the `Videos` folder held 12.3 GB that no
+app had opened (2026-12-01), and the backups folder once held 77 GB the same
+way. This is Finder's "Remove Download", done by rule once a week.
+
+Per top-level folder under My Drive: a name in `DRIVE_COLD_SKIP` (config.sh)
+is left alone, and so is a folder pinned "Available offline" (the pin is
+Alex's call). A file is a candidate when it has local blocks, is at least
+`DRIVE_COLD_MIN_MB`, and both its mtime and Finder's last-open date are older
+than `DRIVE_COLD_DAYS`. atime is not a signal: an indexer read 25 video files
+in one minute on 2026-11-23 and would have kept them local for two more weeks.
+Eviction goes through `bin/drive-evict`, which refuses pinned items and items
+Drive has not uploaded; refusals are counted, never retried blindly.
+
+An absent mount or a failing `fileproviderctl` is a deferral (exit 0, no
+state change). The state file `drive-evict.json` and the log `drive-evict.log`
+sit next to the hygiene stamp. One banner and Discord digest only for a real
+cost: a file Drive has not uploaded in 7 days, eviction failing for over 10%
+of candidates two runs in a row, or the mount missing for 14 days.
+
+```bash
+bash maintenance/drive-cold-evict.sh --dry-run
 ```
 
 ## headless-chrome-reaper.sh

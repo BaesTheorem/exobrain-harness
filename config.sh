@@ -21,6 +21,14 @@ GDRIVE_PLAUD="$HOME/My Drive/Plaud"
 GDRIVE_SUPERNOTE="$HOME/My Drive/Supernote/Note"
 GDRIVE_DISCORD="$HOME/My Drive/Discord"
 GDRIVE_IMESSAGE="$HOME/My Drive/iMessage"
+# Drive folders maintenance/drive-cold-evict.sh must never evict, by top-level
+# name under "My Drive". Pinned ("Available offline") folders are skipped on
+# their own; add here any unpinned folder that still has to stay local.
+DRIVE_COLD_SKIP=()
+# Days a file must go unread (mtime and Finder last-open) before its
+# local copy is dropped, and the smallest file worth evicting.
+DRIVE_COLD_DAYS=14
+DRIVE_COLD_MIN_MB=1
 
 # Vault subdirectories
 DAILY_NOTES_DIR="$VAULT_DIR/Daily notes"

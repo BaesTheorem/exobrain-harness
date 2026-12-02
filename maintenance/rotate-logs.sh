@@ -43,28 +43,17 @@ pruned=$(find "$LOG_DIR" \( -name 'job-scan-2*' -o -name 'bodyguard-weekly-2*.js
 
 echo "$(date '+%Y-%m-%d %H:%M:%S') rotate-logs: ${rotated} rotated, ${pruned} pruned"
 
-# Disk hygiene, same weekly cadence. The 2026-10-08 cleanup found 11GB in the
-# uv cache, 4GB in npm, 2GB in brew and 11GB of finished scratch in the harness
-# tmp/ dir; none of it has an owner that prunes it. Package caches re-fill on
-# demand (uv is the exception, see below). tmp/ entries are scratch by convention and go after TMP_DAYS.
-TMP_DIR="$(cd "$(dirname "$0")/.." && pwd)/tmp"
-TMP_DAYS=21
-export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
-# No uv prune: the Console, the hotkey agent and the MCP servers run as
-# `uv run --script`, and each holds a shared lock on ~/.cache/uv for its whole
-# lifetime because its environment lives in the cache (environments-v2). The
-# lock never frees on a running Mac, and prune would time out at 300s.
-command -v npm >/dev/null && npm cache verify >/dev/null 2>&1
-command -v brew >/dev/null && brew cleanup -s --prune=all >/dev/null 2>&1
-if [ -d "$TMP_DIR" ]; then
-    swept=$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -mtime +${TMP_DAYS} -print -exec rm -rf {} + 2>/dev/null | wc -l | tr -d ' ')
-    echo "disk-hygiene: swept ${swept} tmp entries older than ${TMP_DAYS} days"
-fi
-free_gb=$(( $(df -k /System/Volumes/Data | awk 'NR==2 {print $4}') / 1048576 ))
-echo "disk-hygiene: ${free_gb}GB free"
-if [ "$free_gb" -lt 60 ]; then
-    "$(dirname "$0")/../mist-voice/bin/mist-notify" \
-        "Disk is down to ${free_gb}GB free after the weekly cleanup. The backup needs 30." \
-        "MIST" Basso --discord 2>/dev/null || true
+# Disk hygiene (maintenance/disk-hygiene.sh): tmp, render frames, simulators,
+# the uv cache, package caches and cold Drive files. It runs when its last
+# success is over 6 days old, so a Sunday the Mac spent asleep or powered off
+# is caught up at the next load (the plist has RunAtLoad) instead of waiting a
+# week. The stamp is written by disk-hygiene.sh after a completed pass.
+STAMP="$HOME/Library/Application Support/exobrain/disk-hygiene/last-success"
+last=$(cat "$STAMP" 2>/dev/null || echo 0)
+age_days=$(( ( $(date +%s) - last ) / 86400 ))
+if [ "$age_days" -ge 6 ]; then
+    bash "$(dirname "$0")/disk-hygiene.sh"
+else
+    echo "disk-hygiene: last success ${age_days}d ago, skipped"
 fi
 exit 0

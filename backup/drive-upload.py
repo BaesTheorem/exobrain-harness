@@ -34,6 +34,13 @@ Subcommands:
   verify NAME       exit 0 iff NAME exists in the backup folder (prints id/md5)
   list              list archives in the backup folder
   prune             GFS retention over cloud archives (--daily/--weekly/--monthly)
+
+upload, verify, list and delete take --folder "A/B" to work in another Drive
+folder (created under My Drive when missing). Uploads into such a folder are
+recorded in their own ledger, uploaded-<slug>.log, so backup-exobrain.sh,
+which reads the newest name in uploaded.log, never sees them. prune has no
+--folder: it only ever touches the backup folder. Used for cold storage of
+project data that is too big to keep local (turn-to books, 2026-12-01).
   delete NAME       delete one file by exact name (test cleanup)
 """
 
@@ -43,6 +50,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import re
 import os
 import sys
 import time
@@ -66,7 +74,14 @@ HARNESS_DIR = Path(os.environ.get("EXOBRAIN_HARNESS_DIR", str(Path.home() / "Doc
 STAGING_DIR = Path(os.environ.get("BACKUP_STAGING_DIR", str(Path.home() / "Exobrain backup staging")))
 FOLDER_NAME = os.environ.get("BACKUP_DRIVE_FOLDER_NAME", "Exobrain backups")
 TOKEN_FILE = STAGING_DIR / ".drive-token.json"
-LEDGER_FILE = STAGING_DIR / "uploaded.log"
+DEFAULT_FOLDER_NAME = FOLDER_NAME
+
+
+def ledger_file() -> Path:
+    if FOLDER_NAME == DEFAULT_FOLDER_NAME:
+        return STAGING_DIR / "uploaded.log"
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", FOLDER_NAME).strip("-").lower()
+    return STAGING_DIR / f"uploaded-{slug}.log"
 
 
 def log(msg: str) -> None:
@@ -181,23 +196,28 @@ def api_json(
 
 
 def find_folder_id() -> str:
-    q = (
-        f"name = '{FOLDER_NAME}' and mimeType = 'application/vnd.google-apps.folder' "
-        "and 'root' in parents and trashed = false"
-    )
-    url = f"{API}/files?" + urllib.parse.urlencode({"q": q, "fields": "files(id,name)"})
-    files = api_json("GET", url).get("files", [])
-    if isinstance(files, list) and files:
-        return str(files[0]["id"])  # type: ignore[index]
-    created = api_json(
-        "POST",
-        f"{API}/files?fields=id",
-        body=json.dumps(
-            {"name": FOLDER_NAME, "mimeType": "application/vnd.google-apps.folder"}
-        ).encode(),
-    )
-    log(f"Created Drive folder '{FOLDER_NAME}'")
-    return str(created["id"])
+    """Id of FOLDER_NAME under My Drive; "A/B" walks down, creating as needed."""
+    parent = "root"
+    for name in [n for n in FOLDER_NAME.split("/") if n]:
+        q = (
+            f"name = '{name}' and mimeType = 'application/vnd.google-apps.folder' "
+            f"and '{parent}' in parents and trashed = false"
+        )
+        url = f"{API}/files?" + urllib.parse.urlencode({"q": q, "fields": "files(id,name)"})
+        files = api_json("GET", url).get("files", [])
+        if isinstance(files, list) and files:
+            parent = str(files[0]["id"])  # type: ignore[index]
+            continue
+        created = api_json(
+            "POST",
+            f"{API}/files?fields=id",
+            body=json.dumps(
+                {"name": name, "mimeType": "application/vnd.google-apps.folder", "parents": [parent]}
+            ).encode(),
+        )
+        log(f"Created Drive folder '{name}'")
+        parent = str(created["id"])
+    return parent
 
 
 def list_archives(folder_id: str) -> list[dict[str, object]]:
@@ -429,7 +449,7 @@ def cmd_upload(file_arg: str, deadline_min: int) -> None:
 def record_ledger(name: str, file_id: str, md5: str) -> None:
     STAGING_DIR.mkdir(parents=True, exist_ok=True)
     stamp = dt.datetime.now().isoformat(timespec="seconds")
-    with LEDGER_FILE.open("a") as fh:
+    with ledger_file().open("a") as fh:
         fh.write(f"{stamp}\t{name}\t{file_id}\t{md5}\n")
 
 
@@ -511,12 +531,17 @@ def main() -> None:
     p_pr.add_argument("--weekly", type=int, default=int(os.environ.get("KEEP_WEEKLY", "4")))
     p_pr.add_argument("--monthly", type=int, default=int(os.environ.get("KEEP_MONTHLY", "6")))
     p_pr.add_argument("--dry-run", action="store_true")
-    sub.add_parser("list")
+    p_li = sub.add_parser("list")
     p_ve = sub.add_parser("verify")
     p_ve.add_argument("name")
     p_de = sub.add_parser("delete")
     p_de.add_argument("name")
+    for sp in (p_up, p_li, p_ve, p_de):
+        sp.add_argument("--folder", default=None, help='Drive folder path such as "Cold storage/turn-to"')
     args = ap.parse_args()
+    if getattr(args, "folder", None):
+        global FOLDER_NAME
+        FOLDER_NAME = args.folder
 
     if args.cmd == "auth":
         cmd_auth()
