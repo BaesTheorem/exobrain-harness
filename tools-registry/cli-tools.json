@@ -1050,6 +1050,14 @@
     "notes": "Threaded, 127.0.0.1 only, gzip on .html/.js/.json/.webmanifest, Cache-Control max-age=600, ACAO *. No directory listings. The landing page tests start and stop it themselves when the port is free."
   },
   {
+    "name": "partiful",
+    "command": "partiful",
+    "repo_dir": "~/.local/bin",
+    "source": "built",
+    "added": "2026-12-01",
+    "notes": "Release binary v3.1.1 from KalebCole/partiful-cli (MIT), checksum verified. Login is human-only: 'partiful auth login' in a terminal (phone + SMS code). Writes take --dry-run; cancel/delete/cohost removal prompt on a TTY unless --force. Skill: .claude/skills/partiful. Not part of eventsync."
+  },
+  {
     "name": "penny-lane",
     "command": "~/Documents/penny-lane/bin/penny <serve|stores|sources|verify|sweep|watch|predict|all|lookup|upc|top|open>",
     "repo_dir": "~/Documents/penny-lane",
