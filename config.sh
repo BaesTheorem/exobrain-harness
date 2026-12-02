@@ -103,12 +103,15 @@ BACKUP_REPO_CAPS=(
 )
 # Regenerable paths inside a repo's gitignored data, "repo:ERE" matched against
 # the repo-relative path. Use this instead of excluding the whole repo when the
-# repo also holds data that exists nowhere else.
+# repo also holds data that exists nowhere else. The repo part is a shell
+# pattern, so "claude-animation*" also covers that repo's film worktrees.
 BACKUP_EXCLUDE_PATHS=(
     "mist-console:^models/"                     # Whisper weights, downloaded again on demand (2GB)
     "turn-to:^books/[^/]+/candidates/"          # source PDFs, fetched again with aa-get (3.8GB); OCR, notes and book.json stay
     "turn-to:^books/[^/]+/app/pages/"           # page images, rendered again from the scans (3GB)
-    "claude-animation:^out/"                    # rendered frames and videos, made again from the scene code (3.6GB)
+    "claude-animation*:^out/"                   # rendered frames and videos, made again from the scene code (3.6GB); the worktrees too
+    "kc-hustle-frontier:^raw/census-sbo-2007-pums/"  # Census PUMS download (0.7GB), fetched again by the repo's pull script
+    "yt-sideload:^work/"                        # IPA patch work dir, made again from upstream/ (0.45GB)
     "hp1-sorcerers-stone-macos:^native/game/"   # game files staged from the ISO on Drive (0.5GB); the engine clone and its patch stay
     "ig-sideload:^(packages|SCInsta/packages|resign-work)/"  # fetched and intermediate IPAs (1.2GB); the signed IPA at the top level stays
     "common-lot:^data/raw/"                     # county ArcGIS pulls, fetched again by the site's build (0.75GB)

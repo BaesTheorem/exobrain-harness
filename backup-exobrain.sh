@@ -392,6 +392,9 @@ echo "[$(date)] Adding harness: $HARNESS_BASENAME"
 add_section "harness" \
     --exclude="$HARNESS_BASENAME/tmp" \
     --exclude="$HARNESS_BASENAME/mist-voice/models" \
+    --exclude="$HARNESS_BASENAME/claude-bot/.ace-venv" \
+    --exclude="$HARNESS_BASENAME/claude-bot/.ace-cache" \
+    --exclude="$HARNESS_BASENAME/traces/data/traces.duckdb" \
     --exclude='Default/Cache' \
     --exclude='Default/Code Cache' \
     --exclude='Default/GPUCache' \
@@ -464,6 +467,8 @@ fi
 #        prunes caches nested inside an otherwise-wanted directory.
 #      - List is newline-delimited (no data file here contains a newline).
 echo "[$(date)] Scanning repos under: $REPO_SCAN_ROOT"
+# A .git FILE marks a git worktree (the claude-animation-<film> dirs); the scan
+# skipped those for a month because it looked for directories only (2026-12-01).
 while IFS= read -r gitdir; do
     repo="$(dirname "$gitdir")"
     name="$(basename "$repo")"
@@ -496,7 +501,8 @@ while IFS= read -r gitdir; do
     ) > "$list" 2>/dev/null || true
     # Regenerable paths inside this repo (config.sh BACKUP_EXCLUDE_PATHS).
     for rule in ${BACKUP_EXCLUDE_PATHS[@]+"${BACKUP_EXCLUDE_PATHS[@]}"}; do
-        [ "${rule%%:*}" = "$name" ] || continue
+        # The repo part is a shell pattern, so one rule covers a repo's worktrees too.
+        case "$name" in ${rule%%:*}) ;; *) continue ;; esac
         grep -Ev -- "${rule#*:}" "$list" > "$list.kept" || true
         mv -f "$list.kept" "$list"
     done
@@ -523,7 +529,7 @@ while IFS= read -r gitdir; do
     # -s prepends the namespace so repos can't collide on a shared relative path.
     # The list stays on disk: the section reads it later, when the merge gets there.
     add_section "$name" -s "|^|repos-gitignored/$name/|" -C "$repo" -T "$list"
-done < <(find "$REPO_SCAN_ROOT" -maxdepth 2 -type d -name .git 2>/dev/null)
+done < <(find "$REPO_SCAN_ROOT" -maxdepth 2 \( -type d -o -type f \) -name .git 2>/dev/null)
 
 # A cap skip went unseen for 23 days once (mist-console chats, 2026-09-21), because
 # only the log recorded it. One banner + Discord DM per run, never per repo.
