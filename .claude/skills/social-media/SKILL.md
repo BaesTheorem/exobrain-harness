@@ -27,7 +27,7 @@ When new data changes a number or a rule, change the vault note. Do not write th
 
 The data for each point is in the Phase 0 report.
 
-- **Metric:** actions for each 1,000 views on a tracked link. Followers and views are inputs.
+- **Metric:** actions for each 1,000 views. Until a profile link is possible, the call to action is the Capitol switchboard (202-224-3121) plus "comment 'called'", and `tiktok-scan comments` counts those comments. Followers and views are inputs.
 - **Format:** a talking head shot on a phone at home, a text hook in the top third, burned-in captions.
 - **Hooks that worked in the niche:** a question to the viewer, a number surprise, "the first evidence of...", a dated receipt, an insider title.
 - **Topics, highest share rate first:** actual incidents, persons who paid a cost to speak up, his own lobbying, local stakes such as data centers. Use CEO quotes as a second beat only, because they attract "it's hype" replies.
@@ -45,7 +45,16 @@ The data for each point is in the Phase 0 report.
 | Feed guard for Safari | `shortform/userscripts/tiktok-no-feed.user.js` |
 | Public video links for Buffer | `shortform/bin/media-host put FILE` (Cloudflare R2; objects are deleted after 30 days). One-time `media-host setup`. |
 | Secrets into `.env` without a chat | `bin/env-set NAME ...` (hidden prompt) |
-| Video edit | auto-editor (silence cuts), whisper.cpp `-ml 1` (word times), a caption burner, ffmpeg loudness step. See the Phase 0 report, section 5. |
+| Video edit | `shortform/bin/reel build RAW --hook "..." --terms "names"`: crop to 1080x1920, cut silence (auto-editor), word captions (whisper.cpp), hook box, -16 LUFS. `reel sheet OUT.mp4` makes a contact sheet. |
+
+## Make a video
+
+1. Pick a script from `Projects/AI Risk TikTok/Scripts/`. Check its "Do not say" list and its sources first.
+2. Alex records on the iPhone rear camera with the clip-on mic, then AirDrops the take to the Mac.
+3. Run `shortform/bin/reel build RAW --hook "<hook>" --terms "<names in the script>"`.
+4. Read the transcript (`OUT.txt`) against the script for wrong words and wrong facts.
+5. Run `reel sheet OUT.mp4` and look at the captions and the hook box.
+6. Show Alex the result. Fix and rebuild on his notes.
 
 ## Draft a post in Buffer
 

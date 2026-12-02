@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""reel: turn a raw phone take into a finished vertical video.
+
+    reel build RAW --hook "TEXT" [--out OUT.mp4] [--terms "Anthropic, Amodei"]
+               [--margin 0.15] [--threshold 0.04] [--no-cut] [--hook-secs N]
+    reel sheet VIDEO [--n 12]
+
+build:
+  1. Scale and crop to 1080x1920, 30 fps.
+  2. Cut silence and dead air with auto-editor (--no-cut skips this).
+  3. Time every word with whisper.cpp (large-v3-turbo). --terms biases the
+     spelling of names and jargon.
+  4. Burn in captions (1 to 3 words at a time) and the hook box in the top
+     third. The captions are PNGs drawn with Pillow and laid over the video,
+     because this ffmpeg has no libass or freetype.
+  5. Normalize loudness to -16 LUFS with a -1.5 dBTP ceiling (two passes).
+  6. Write OUT.mp4 (H.264, AAC, faststart), OUT.srt and OUT.txt (transcript).
+  The work files stay in OUT.work/ for a re-run.
+sheet: a contact sheet of N frames, for a quick look at the result.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+W, H, FPS = 1080, 1920, 30
+FONT = "/System/Library/Fonts/Supplemental/Arial Black.ttf"
+MODELS = [Path.home() / "Documents/mist-console/models/ggml-large-v3-turbo.bin",
+          Path.home() / "Documents/mist-console/models/ggml-small.en.bin"]
+CAPTION_Y = int(H * 0.60)   # centre line; TikTok's buttons and caption text sit lower
+HOOK_TOP = 300              # below TikTok's top tabs
+TAIL_WORDS = {"a", "an", "the", "to", "of", "and", "or", "in", "on", "for", "with", "my", "our", "your", "is", "that"}
+
+
+def run(cmd: list[str], quiet: bool = True) -> subprocess.CompletedProcess:
+    res = subprocess.run(cmd, capture_output=quiet, text=True, check=False)
+    if res.returncode != 0:
+        tail = (res.stderr or "")[-1500:] if quiet else ""
+        sys.exit(f"failed: {' '.join(cmd[:3])} ...\n{tail}")
+    return res
+
+
+def duration(path: Path) -> float:
+    out = run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)])
+    return float(out.stdout.strip() or 0)
+
+
+def font(size: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(FONT, size)
+
+
+def wrap(draw: ImageDraw.ImageDraw, text: str, size: int, max_w: int) -> tuple[list[str], ImageFont.FreeTypeFont]:
+    while True:
+        f = font(size)
+        lines, cur = [], ""
+        for word in text.split():
+            trial = f"{cur} {word}".strip()
+            if draw.textlength(trial, font=f) <= max_w or not cur:
+                cur = trial
+            else:
+                lines.append(cur)
+                cur = word
+        lines.append(cur)
+        if all(draw.textlength(l, font=f) <= max_w for l in lines) or size <= 36:
+            return lines, f
+        size -= 4
+
+
+def caption_png(text: str, path: Path) -> None:
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    lines, f = wrap(d, text, 88, 880)
+    lh = int(f.size * 1.18)
+    y = CAPTION_Y - lh * len(lines) // 2
+    for line in lines:
+        x = (W - d.textlength(line, font=f)) / 2
+        d.text((x, y), line, font=f, fill="white", stroke_width=9, stroke_fill="black")
+        y += lh
+    img.save(path)
+
+
+def hook_png(text: str, path: Path) -> None:
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    lines, f = wrap(d, text, 64, 900)
+    lh = int(f.size * 1.22)
+    pad_x, pad_y = 34, 26
+    box_w = int(max(d.textlength(l, font=f) for l in lines)) + 2 * pad_x
+    box_h = lh * len(lines) + 2 * pad_y
+    x0 = (W - box_w) // 2
+    d.rounded_rectangle([x0, HOOK_TOP, x0 + box_w, HOOK_TOP + box_h], radius=26, fill=(255, 255, 255, 245))
+    y = HOOK_TOP + pad_y
+    for line in lines:
+        d.text(((W - d.textlength(line, font=f)) / 2, y), line, font=f, fill="black")
+        y += lh
+    img.save(path)
+
+
+def words_from_whisper(path: Path) -> list[dict]:
+    data = json.loads(path.read_text())
+    words = []
+    for seg in data.get("transcription", []):
+        text = seg.get("text", "").strip()
+        if not text or re.fullmatch(r"\[.*\]|\(.*\)", text):
+            continue
+        words.append({"w": text, "t0": seg["offsets"]["from"] / 1000, "t1": seg["offsets"]["to"] / 1000})
+    return words
+
+
+def chunk(words: list[dict], max_words: int = 3, max_chars: int = 16, max_secs: float = 1.6) -> list[dict]:
+    chunks, cur = [], []
+    for w in words:
+        if cur and (len(cur) >= max_words or len(" ".join(x["w"] for x in cur + [w])) > max_chars
+                    or w["t1"] - cur[0]["t0"] > max_secs):
+            carry = [cur.pop()] if len(cur) > 1 and cur[-1]["w"].lower() in TAIL_WORDS else []
+            chunks.append(cur)
+            cur = carry
+        cur.append(w)
+        if re.search(r"[.?!,;:]$", w["w"]):
+            chunks.append(cur)
+            cur = []
+    if cur:
+        chunks.append(cur)
+    out = []
+    for c in chunks:
+        text = re.sub(r"[.,;:]+$", "", " ".join(x["w"] for x in c))
+        out.append({"text": text, "t0": c[0]["t0"], "t1": max(c[-1]["t1"], c[0]["t0"] + 0.3)})
+    for a, b in zip(out, out[1:], strict=False):   # close short gaps so captions do not flicker
+        if 0 < b["t0"] - a["t1"] < 0.35:
+            a["t1"] = b["t0"]
+        a["t1"] = min(a["t1"], b["t0"])
+    return out
+
+
+def srt_time(t: float) -> str:
+    ms = int(round(t * 1000))
+    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+
+
+def loudnorm_filter(src: Path) -> str:
+    target = "I=-16:TP=-1.5:LRA=11"
+    res = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(src), "-af",
+                          f"loudnorm={target}:print_format=json", "-f", "null", "-"],
+                         capture_output=True, text=True, check=False)
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", res.stderr, re.S)
+    if not m:
+        return f"loudnorm={target}"
+    s = json.loads(m.group(0))
+    return (f"loudnorm={target}:measured_I={s['input_i']}:measured_TP={s['input_tp']}:"
+            f"measured_LRA={s['input_lra']}:measured_thresh={s['input_thresh']}:"
+            f"offset={s['target_offset']}:linear=true")
+
+
+def cmd_build(a: argparse.Namespace) -> int:
+    raw = Path(a.raw).resolve()
+    out = Path(a.out).resolve() if a.out else raw.with_name(raw.stem + "-reel.mp4")
+    work = out.with_suffix(".work")
+    work.mkdir(parents=True, exist_ok=True)
+    model = next((m for m in MODELS if m.exists()), None)
+    if model is None:
+        sys.exit("no whisper.cpp model found; see MODELS in this script")
+    for tool in ("ffmpeg", "whisper-cli") + (() if a.no_cut else ("auto-editor",)):
+        if not shutil.which(tool):
+            sys.exit(f"missing tool: {tool}")
+
+    norm = work / "norm.mp4"
+    run(["ffmpeg", "-y", "-i", str(raw), "-vf",
+         f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS}",
+         "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
+         "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2", str(norm)])
+    cut = work / "cut.mp4"
+    if a.no_cut:
+        shutil.copy(norm, cut)
+    else:
+        run(["auto-editor", str(norm), "--edit", f"audio:threshold={a.threshold}",
+             "--margin", f"{a.margin}s", "-o", str(cut), "--no-open", "--quiet"])
+    wav = work / "audio.wav"
+    run(["ffmpeg", "-y", "-i", str(cut), "-ar", "16000", "-ac", "1", str(wav)])
+    wcmd = ["whisper-cli", "-m", str(model), "-f", str(wav), "-l", "en", "-ml", "1", "-sow",
+            "-oj", "-of", str(work / "words")]
+    if a.terms:
+        wcmd += ["--prompt", a.terms]
+    run(wcmd)
+    words = words_from_whisper(work / "words.json")
+    caps = chunk(words)
+
+    hook = work / "hook.png"
+    hook_png(a.hook, hook)
+    blank = work / "blank.png"
+    Image.new("RGBA", (W, H), (0, 0, 0, 0)).save(blank)
+    total = duration(cut)
+    lines, t = ["ffconcat version 1.0"], 0.0
+    for i, c in enumerate(caps):
+        png = work / f"cap{i:04d}.png"
+        caption_png(c["text"], png)
+        if c["t0"] > t:
+            lines += ["file 'blank.png'", f"duration {c['t0'] - t:.3f}"]
+        lines += [f"file '{png.name}'", f"duration {max(c['t1'] - c['t0'], 0.04):.3f}"]
+        t = c["t1"]
+    lines += ["file 'blank.png'", f"duration {max(total - t, 0.04):.3f}", "file 'blank.png'"]
+    (work / "captions.ffconcat").write_text("\n".join(lines) + "\n")
+
+    hook_enable = f":enable='lte(t,{a.hook_secs})'" if a.hook_secs else ""
+    graph = (f"[0:v][1:v]overlay=0:0:shortest=1{hook_enable}[v1];"
+             f"[2:v]format=rgba[c];[v1][c]overlay=0:0:eof_action=pass[v]")
+    run(["ffmpeg", "-y", "-i", str(cut), "-loop", "1", "-i", str(hook),
+         "-f", "concat", "-safe", "0", "-i", str(work / "captions.ffconcat"),
+         "-filter_complex", graph, "-map", "[v]", "-map", "0:a",
+         "-af", loudnorm_filter(cut), "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+         "-pix_fmt", "yuv420p", "-r", str(FPS), "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+         "-t", f"{total:.3f}", "-movflags", "+faststart", str(out)])
+
+    out.with_suffix(".srt").write_text("".join(
+        f"{i + 1}\n{srt_time(c['t0'])} --> {srt_time(c['t1'])}\n{c['text']}\n\n" for i, c in enumerate(caps)))
+    out.with_suffix(".txt").write_text(" ".join(w["w"] for w in words) + "\n")
+    print(f"raw {duration(raw):.1f}s -> cut {total:.1f}s -> {out.name} ({duration(out):.1f}s)")
+    print(f"{len(words)} words, {len(caps)} captions, model {model.name}")
+    print(f"transcript: {out.with_suffix('.txt')}")
+    return 0
+
+
+def cmd_sheet(a: argparse.Namespace) -> int:
+    video = Path(a.video).resolve()
+    total = duration(video)
+    work = video.with_suffix(".sheet")
+    work.mkdir(exist_ok=True)
+    for i in range(a.n):
+        t = total * (i + 0.5) / a.n
+        run(["ffmpeg", "-y", "-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1",
+             "-vf", "scale=270:480", str(work / f"f{i:03d}.png")])
+    cols = min(6, a.n)
+    rows = -(-a.n // cols)
+    sheet = video.with_name(video.stem + "-sheet.png")
+    run(["ffmpeg", "-y", "-pattern_type", "glob", "-i", str(work / "f*.png"),
+         "-filter_complex", f"tile={cols}x{rows}:padding=4", str(sheet)])
+    shutil.rmtree(work)
+    print(sheet)
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("build")
+    b.add_argument("raw")
+    b.add_argument("--hook", required=True, help="text for the box in the top third")
+    b.add_argument("--out")
+    b.add_argument("--terms", default="", help="names and jargon to bias the transcript")
+    b.add_argument("--margin", type=float, default=0.15, help="seconds kept around speech")
+    b.add_argument("--threshold", type=float, default=0.04, help="auto-editor audio threshold")
+    b.add_argument("--no-cut", action="store_true")
+    b.add_argument("--hook-secs", type=float, default=0, help="show the hook only this long (0 = whole video)")
+    b.set_defaults(fn=cmd_build)
+    s = sub.add_parser("sheet")
+    s.add_argument("video")
+    s.add_argument("--n", type=int, default=12)
+    s.set_defaults(fn=cmd_sheet)
+    a = ap.parse_args()
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
