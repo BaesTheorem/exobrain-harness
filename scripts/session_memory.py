@@ -138,12 +138,14 @@ def parse_iso(s: str | None) -> dt.datetime | None:
     except ValueError:
         return None
     if d.tzinfo is None:
-        d = d.replace(tzinfo=LOCAL_TZ)
+        d = d.astimezone()
     return d
 
 
 def local(d: dt.datetime) -> dt.datetime:
-    return d.astimezone(LOCAL_TZ)
+    """Wall-clock time on that date. LOCAL_TZ is today's offset, which is an
+    hour off for a date on the other side of a daylight-saving change."""
+    return d.astimezone()
 
 
 def yaml_str(v: str) -> str:
@@ -1116,7 +1118,7 @@ def cmd_backfill(args) -> int:
                 continue
             p, m = by_stem[stem]
             when = parse_iso(m.get("covered_through")) or dt.datetime.strptime(
-                p.name[:15], "%Y-%m-%d_%H%M").replace(tzinfo=LOCAL_TZ)
+                p.name[:15], "%Y-%m-%d_%H%M").astimezone()
             source = f"[[{stem}]]"
             zlinks: list[str] = []
             titles: dict[str, str] = {}

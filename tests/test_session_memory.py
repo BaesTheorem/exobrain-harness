@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import sys
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -18,7 +19,10 @@ REPO = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def sm(tmp_path, monkeypatch):
-    """Import the module against a throwaway vault."""
+    """Import the module against a throwaway vault, in a zone with daylight
+    saving, so a summer stamp read in winter is a real case on any machine."""
+    monkeypatch.setenv("TZ", "America/Chicago")
+    time.tzset()
     monkeypatch.setenv("VAULT_DIR", str(tmp_path))
     monkeypatch.setenv("SESSION_MEMORY_DIR", str(tmp_path / "Claude"))
     monkeypatch.setenv("EXOBRAIN_LOG_DIR", str(tmp_path / "logs"))
@@ -29,7 +33,9 @@ def sm(tmp_path, monkeypatch):
     sys.modules["session_memory_under_test"] = mod
     spec.loader.exec_module(mod)
     mod.ensure_dirs()
-    return mod
+    yield mod
+    monkeypatch.undo()
+    time.tzset()
 
 
 def _entry(kind, ts, content, sidechain=False):
