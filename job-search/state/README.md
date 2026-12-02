@@ -41,3 +41,17 @@ seen dates). It rebuilds itself; the run after a fresh clone is a baseline.
 `../lawfirm-boards.example.json`. Rebuild viRecruit entries with
 `python3 lawfirms.py --discover <tenant> --firm "<Firm>"`. `lawfirms-seen.json` is its
 seen-file and rebuilds itself (the first run shows everything).
+
+`nearby.py` keeps the folder `nearby/` here. `geo/` holds the ZIP polygons, the class of
+each ZIP for the circle, the geocoder cache and the city polygon cache. Each time the lane
+operates, it writes a folder with the date as its name. That folder has the source files
+(`indeed*.jsonl`, `far.jsonl`, `craigslist.jsonl`, `ats.jsonl`, `boards.jsonl`, `cells/`)
+and the report files. `python3 nearby.py all --miles <N>` makes all of it again in
+approximately 20 minutes. If the home point changes, first remove
+`nearby/geo/zip-classes.json` and `nearby/geo/place-reach.json`. The two files hold
+distances from the point before the change. The lane cannot make two tables, so a person
+keeps them. `nearby/sites.json` has the known sites of an employer when its postings name
+only a city, and other names for an employer. `nearby/boards.json` has the Workday boards
+of employers that the other sources do not have, with the address of each location name.
+Their shapes are in `../nearby-sites.example.json` and `../nearby-boards.example.json`.
+Without the two tables the lane operates, and more rows go to the maybe file.

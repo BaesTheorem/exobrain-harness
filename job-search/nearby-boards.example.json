@@ -1,0 +1,21 @@
+[
+ {
+  "_comment": "Copy to state/nearby/boards.json. One entry for each Workday board of an employer that Indeed and the open dataset do not carry. `places` maps a location name of the board to an address (a point is optional, and the Census geocoder places a street with no point). `title_places` is for a location name that is a department with more than one building: a regular expression on the title selects the place.",
+  "employer": "Example Hospital",
+  "city": "Kansas City",
+  "state": "MO",
+  "url": "https://example.wd1.myworkdayjobs.com/External_Career_Site",
+  "places": {
+   "Example Medical Center": {
+    "street": "100 Example Street", "city": "Kansas City", "state": "MO", "zip": "00000",
+    "lat": 39.0800, "lon": -94.5700, "source": "https://example.org/locations/"
+   },
+   "East Clinic": {"city": "Independence", "state": "MO", "source": "the location name"}
+  },
+  "title_places": [
+   {"location": "Behavioral Health", "title": "downtown|crossroads",
+    "place": {"street": "300 Example Terrace", "city": "Kansas City", "state": "MO", "zip": "00000",
+              "source": "https://example.org/locations/downtown/"}}
+  ]
+ }
+]

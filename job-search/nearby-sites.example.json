@@ -1,0 +1,25 @@
+[
+ {
+  "_comment": "Copy to state/nearby/sites.json. One entry for each known site of an employer whose postings name only a city. Give a point from a map source (lat, lon), or a street that the Census geocoder can place. `source` says where the point is from. `aliases` are other names for the same employer: a web slug of its job board, or a name variant on Indeed. An entry with aliases and no site only links the names.",
+  "employer": "Example Bank",
+  "city": "Kansas City",
+  "state": "MO",
+  "lat": 39.1000,
+  "lon": -94.5800,
+  "street": "1000 Example Boulevard",
+  "zip": "00000",
+  "source": "OpenStreetMap node/1",
+  "aliases": ["examplebank"]
+ },
+ {
+  "employer": "Example Clinic",
+  "city": "Kansas City",
+  "state": "KS",
+  "street": "200 Sample Avenue",
+  "zip": "00000"
+ },
+ {
+  "employer": "Example County, MO",
+  "aliases": ["examplegov"]
+ }
+]

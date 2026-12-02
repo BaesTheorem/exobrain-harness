@@ -167,6 +167,26 @@ Daily unattended discovery scan for the `/job-search` skill.
   prints instructions and exits 0 so the headless scan logs the lane as skipped, not failed.
   `--control ID ...` prints the full record for known postings (the JD-read path; the API
   ignores a `ControlNumber` parameter, so the script matches by keyword and checks the ID).
+- **`nearby.py`** + **`nearby_report.py`** (added 2026-12-02) -- each posting that has a work
+  site in a circle around the home point. The lane keeps each title and each industry. The
+  other lanes look for one type of work in the full metro area. This lane gives an answer to
+  a different question: which jobs are less than N miles from home. The distance filter of a
+  job board measures from a ZIP centroid and gives a sample, so this lane does a full scan.
+  It sends one Indeed search for each ZIP at radius 0, through the app GraphQL path that
+  JobSpy uses. It does each ZIP one time in full and one time in windows of posting age.
+  Craigslist, the open applicant-system dataset and the Workday boards in
+  `state/nearby/boards.json` supply the employers that Indeed does not hold. The report
+  gives each posting a tier. Tier A is a street address that the Census geocoder measured.
+  Tier B is a ZIP or a city that is fully in the circle. Tier C is "likely" (each known
+  site of the employer in that city is in the circle). Tiers D, E and F go to a second
+  file with the chance that the posting is in the circle. The report removes remote work
+  and food and drink work, and it writes each removed row with its cause. The outputs are
+  `nearby.csv`, `maybe.csv`, `excluded.csv` and `summary.md` in `state/nearby/<date>/`.
+  The comp floors are a column, not a filter. Start the lane with
+  `python3 nearby.py all --miles 3`. A person keeps two tables, `state/nearby/sites.json`
+  and `state/nearby/boards.json` (shapes: `nearby-sites.example.json`,
+  `nearby-boards.example.json`). The folder is not in the repo because the distances show
+  where the home point is.
 - **`com.exobrain.job-scan.plist`** -- source copy of the launchd job. Runs daily at 09:00
   (deliberately staggered after the other morning jobs).
   The live copy is a **real file** at `~/Library/LaunchAgents/com.exobrain.job-scan.plist`
