@@ -16,6 +16,11 @@ INVARIANTS:
   one error that names a block or a checkpoint, stops the lane until ``eventsync probe``.
   A network failure (no DNS, no route, a timeout) is not the platform's answer: the lane is
   "down" for that run and never stops for it, because the next run finds out by itself.
+- A group announcement goes out at most one time per mirror, only for a published mirror
+  whose event starts within the target's ``announce_days``, and at most once per
+  ``announce_gap_minutes`` (default 15) on a lane. The platform does not say whether an event
+  was announced, so the ledger's ``announced`` stamp is the only record. A refusal is
+  recorded on the link and reported one time, and that mirror is not tried again.
 - Order inside a run: first the mirrors that exist (corrections), then the cancels, then the
   new mirrors. A lane with a daily pace thus spends its write on a correction before a create.
 """
@@ -101,6 +106,7 @@ class Adapter:
     quiet: tuple[str, ...] = ()
     text: tuple[str, ...] = ("description", "contents")  # the fields made from Luma's rich text
     drafts = True  # False: create makes the event public in one step
+    announces = False  # True: the platform can announce a published event to its group
     ledger: Ledger | None = None  # set by Run, for a platform whose only memory is the ledger
 
     def __init__(self, cfg: dict[str, Any], venues: dict[str, dict[str, Any]]):
@@ -162,6 +168,10 @@ class Adapter:
 
     def public_view(self, remote_id: str) -> dict[str, Any] | None:
         """What a logged-out visitor sees, read by a path that did not do the write."""
+        raise NotImplementedError
+
+    def announce(self, remote: Remote) -> None:
+        """Send the group announcement of a published event. ByHand = the platform refused it."""
         raise NotImplementedError
 
 
@@ -473,6 +483,8 @@ class Run:
             self._update(ev, ad, link, remote, changes, want)
         if link.get("state") == "draft" and ad.drafts:
             self._publish(ev, ad, link, remote)
+        if ad.announces and link.get("state") == "published":
+            self._announce(ev, ad, link, remote)
 
     def _update(self, ev: Event, ad: Adapter, link: dict[str, Any], remote: Remote,
                 changes: dict[str, Any], want: dict[str, Any]) -> None:
@@ -536,6 +548,32 @@ class Run:
         link["published"] = iso_z(self.now)
         self._spend(ad)
         self._pub_spent(ad)
+        self._done(act, remote_id=remote.id, url=link.get("url"))
+
+    def _announce(self, ev: Event, ad: Adapter, link: dict[str, Any], remote: Remote) -> None:
+        days = ad.cfg.get("announce_days")
+        if days is None or link.get("announced") or link.get("announce_refused"):
+            return
+        if not self.now < ev.start <= self.now + int(days) * 86400:
+            return
+        pace = self.ledger.data["pace"].setdefault(f"{ad.name}:announce", {})
+        gap = int(ad.cfg.get("announce_gap_minutes", 15)) * 60
+        last = pace.get("last")
+        if last and self.now - epoch(str(last)) < gap:
+            self.waiting[ad.name] = self.waiting.get(ad.name, 0) + 1
+            return
+        act = self._act("announce", ad, ev.title, ev.when, "to the whole group")
+        if self.apply:
+            try:
+                ad.announce(remote)
+            except ByHand as e:
+                link["announce_refused"] = str(e)[:300]
+                self._by_hand(act, e, f"announce:{ad.name}:{ev.api_id}")
+                return
+            except LaneError as e:
+                act.outcome, act.error = FAILED, str(e)
+                raise
+        link["announced"] = pace["last"] = iso_z(self.now)
         self._done(act, remote_id=remote.id, url=link.get("url"))
 
     # -- events that left the feed -------------------------------------------------------------

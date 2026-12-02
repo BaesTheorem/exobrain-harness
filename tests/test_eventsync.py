@@ -85,6 +85,7 @@ class Fake(Adapter):
         self.skew = 0
         self.budget: dict[str, int] | None = None
         self.by_hand = False
+        self.refuse_announce = False
         for key, value in over.items():
             setattr(self, key, value)
 
@@ -131,6 +132,11 @@ class Fake(Adapter):
     def public_view(self, remote_id):
         found = self.store.get(remote_id)
         return {"start": found.fields["start"]} if found else None
+
+    def announce(self, remote):
+        if self.refuse_announce:
+            raise ByHand("too late to announce")
+        self.calls.append(("announce", remote.id))
 
 
 def mirror(ev: Event, rid: str = "m1", *, status: str = "published", marked: bool = True, **fields) -> Remote:
@@ -364,6 +370,60 @@ def test_lead_days_keeps_a_far_event_back(ledger):
     near, far = event(1, days=10), event(2, days=20)
     go([near, far], fake, ledger)
     assert [c for c in fake.calls if c[0] == "create"] == [("create", near.api_id)]
+
+
+def announcer(**cfg):
+    fake = Fake(cfg={"announce_days": 14, **cfg})
+    fake.announces = True
+    return fake
+
+
+def test_announce_goes_out_once_for_an_event_inside_the_window(ledger):
+    fake, near, far = announcer(), event(1, days=10), event(2, days=20)
+    run = go([near, far], fake, ledger)
+    assert [c[0] for c in fake.calls] == ["create", "publish", "announce", "create", "publish"]
+    assert kinds(run).count("announce") == 1
+    assert ledger.link(near.api_id, "fake")["announced"]
+    later = go([near, far], fake, ledger, now=NOW + DAY)
+    assert "announce" not in kinds(later)
+
+
+def test_announce_waits_for_the_gap_between_two_announcements(ledger):
+    fake = announcer()
+    events = [event(1, days=5), event(2, days=6)]
+    first = go(events, fake, ledger)
+    assert kinds(first).count("announce") == 1 and first.waiting == {"fake": 1}
+    assert kinds(go(events, fake, ledger, now=NOW + 600)).count("announce") == 0
+    assert kinds(go(events, fake, ledger, now=NOW + 900)).count("announce") == 1
+    assert [c for c in fake.calls if c[0] == "announce"] == [("announce", "r1"), ("announce", "r2")]
+
+
+def test_announce_plan_writes_nothing_and_a_refusal_is_not_retried(ledger):
+    fake, ev = announcer(), event(days=3)
+    assert "announce" in kinds(go([ev], fake, ledger, apply=False)) and fake.calls == []
+    fake.refuse_announce = True
+    run = go([ev], fake, ledger)
+    assert [a.outcome for a in run.actions if a.kind == "announce"] == [BY_HAND]
+    assert "too late" in ledger.link(ev.api_id, "fake")["announce_refused"]
+    assert "announce" not in kinds(go([ev], fake, ledger, now=NOW + 3600))
+
+
+def test_no_announce_without_announce_days_or_for_a_draft(ledger):
+    fake = Fake()
+    fake.announces = True
+    go([event(days=3)], fake, ledger)
+    assert "announce" not in [c[0] for c in fake.calls]
+
+
+def test_meetup_announce_maps_a_refusal_to_by_hand_and_a_403_to_a_stop():
+    ad = meetup.Meetup({"group": "g"}, VENUES, run=Cli((0, {"event": {"id": "5"}}, "")))
+    ad.announce(Remote("5", "published", {}))
+    assert ad.run.calls[0][0] == ["announce", "5", "--yes", "--json"]
+    with pytest.raises(ByHand):
+        meetup.Meetup({"group": "g"}, VENUES, run=Cli((1, "", "meetup: announceEvent: too late"))).announce(Remote("5", "published", {}))
+    with pytest.raises(LaneError) as err:
+        meetup.Meetup({"group": "g"}, VENUES, run=Cli((1, "", "meetup: HTTP 403: non-JSON response:"))).announce(Remote("5", "published", {}))
+    assert err.value.stop and not isinstance(err.value, ByHand)
 
 
 def test_publish_cap_spreads_new_mirrors_over_runs(ledger):

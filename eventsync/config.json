@@ -13,7 +13,9 @@
       "enabled": true,
       "group": "kc_rat_ea",
       "timezone": "America/Chicago",
-      "max_publishes_per_run": 25
+      "max_publishes_per_run": 25,
+      "announce_days": 14,
+      "announce_gap_minutes": 15
     },
     "lesswrong": {
       "enabled": true,

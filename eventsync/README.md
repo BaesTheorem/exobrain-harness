@@ -46,7 +46,7 @@ The docstring of each module has an `INVARIANTS` block with the rules for that m
 
 | Platform | How it writes | Sign-in | Who gets a notification |
 | --- | --- | --- | --- |
-| Meetup | `meetup/bin/meetup` (this repo), as a subprocess | `meetup auth import` | New time or new venue: the members who sent an RSVP. Removal: not measured, and the digest gives the RSVP count. Publish: no group mail (`announceEvent` is not used) |
+| Meetup | `meetup/bin/meetup` (this repo), as a subprocess | `meetup auth import` | New time or new venue: the members who sent an RSVP. Removal: not measured, and the digest gives the RSVP count. Publish: no group mail. Announce (one time, event 14 days out or less, 15 minutes apart): the whole group, on-site and by email or push as each member's settings allow |
 | LessWrong | GraphQL, `createPost` and `updatePost` | `eventsync auth lesswrong` | Publish: the group's subscribers, and the users who set a notification radius that includes the venue. New time or venue: each person who sent an RSVP |
 | EA Forum (switched off in `config.json` since 2026-11-29) | The same client, through the site's bot host | `eventsync auth eaforum` | The same |
 | Facebook Page | The Chrome browser through patchright, one new event a day | `eventsync fb login`, by hand | Not measured |

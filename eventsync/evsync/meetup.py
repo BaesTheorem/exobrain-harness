@@ -12,7 +12,11 @@ INVARIANTS:
   (Meetup's help page "What notifications Meetup can send"). That page says the same of a
   cancelled event. A cancel here deletes the mirror. What Meetup sends for a delete was not
   measured, so the digest gives the RSVP count of each mirror that it removes.
-- ``announceEvent`` (mail to the whole group) is not used.
+- ``announce`` sends the group announcement (``meetup announce``). Meetup's help page
+  "Announcing your events" asks for fifteen minutes between two announcements, and its
+  Announce button leaves the event page seven days before the event. A GraphQL refusal comes
+  back as ByHand, so the engine records it on the link and does not retry; an HTTP, login or
+  network failure is a lane error as usual.
 """
 
 from __future__ import annotations
@@ -26,7 +30,7 @@ from typing import Any, Callable
 
 from evsync.canon import Event, body, epoch, meetup_title, slug_in, wall
 from evsync.config import HARNESS
-from evsync.reconcile import Adapter, LaneError, Remote
+from evsync.reconcile import Adapter, ByHand, LaneError, Remote
 
 CLI = HARNESS / "meetup" / "bin" / "meetup"
 Runner = Callable[[list[str], bool], "tuple[int, str, str]"]
@@ -45,6 +49,7 @@ def run_cli(args: list[str], anon: bool = False) -> tuple[int, str, str]:
 class Meetup(Adapter):
     name = "meetup"
     label = "Meetup"
+    announces = True
     loud = ("start", "minutes", "venue")
     quiet = ("title", "description", "how_to_find_us")
 
@@ -192,6 +197,15 @@ class Meetup(Adapter):
         if not done.get("success"):
             raise LaneError(f"meetup delete-event {remote.id} did not report success")
         return "deleted the Meetup event"
+
+    def announce(self, remote: Remote) -> None:
+        code, _, err = self._call(["announce", remote.id, "--yes", "--json"])
+        if code == 0:
+            return
+        failed = self._error(f"announce {remote.id}", code, err)
+        if failed.stop or failed.offline or "HTTP " in err:
+            raise failed
+        raise ByHand(f"Meetup refused the announcement: {err[:200]}")
 
     def public_view(self, remote_id: str) -> dict[str, Any] | None:
         rows = self._json(["group-events", self.group, "--json", "--limit", "500"], anon=True) or []

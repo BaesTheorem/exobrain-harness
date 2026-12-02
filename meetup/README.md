@@ -145,6 +145,7 @@ meetup create-venue --name "Pawn and Pint" --address "613 Walnut St" --city "Kan
 meetup create-event kc_rat_ea --title "Coworking" --start 2026-09-14T11:00 \
     --duration PT4H --venue 25566301 --desc-file coworking.txt
 meetup publish 316471432                            # asks first; makes it member-visible
+meetup announce 316471432                           # asks first; notifies the whole group
 meetup edit-event 316471432 --start 2026-09-14T12:00 --duration PT3H   # only the named fields change
 meetup delete-event 316471432                       # asks first
 meetup --anon group-events kc_rat_ea --json         # what a logged-out visitor sees
@@ -173,9 +174,11 @@ meetup --anon group-events kc_rat_ea --json         # what a logged-out visitor 
   without it (`MEETUP_ANON=1` does the same). Use it to check an organizer write through the
   public side. This group is private, so a logged-out read returns id, title, time and status,
   with `venue` null.
-- **`announceEvent` is not implemented on purpose.** It emails the whole group, and a blast
-  needs an explicit go-ahead for that specific send, which a CLI flag cannot stand in for.
-  Publishing is as far as this client goes.
+- **`announce` sends the group announcement** of a published event (`announceEvent`, input
+  `{eventId}`). Publishing alone notifies nobody. Meetup's help page "Announcing your events"
+  says the Announce button leaves the event page seven days before the event, and asks for at
+  least fifteen minutes between two announcements. No Event field says whether an event was
+  announced, so the caller keeps that record (eventsync keeps it in its ledger).
 
 ## Wire notes (for extending beyond the CLI)
 
@@ -200,7 +203,7 @@ meetup --anon group-events kc_rat_ea --json         # what a logged-out visitor 
 | Hosted invoices | `invoice.taxamo.com` pages, public capability URLs, no cookie. Plain HTML with the invoice number, billing cycle, order date, product and totals. Money is written `US$\u00a098.94` on pre-2023 invoices and `98.94 USD` after; both shapes are parsed |
 | `self.memberships` | Includes dead and blocked groups (`metadata.status` DEAD, GROUP_BLOCKED, ...); filter `{status: [ACTIVE, LEADER]}` for the live ones. `metadata.role` reads ORGANIZER on a group you run |
 | Chrome cookies | yt-dlp `--cookies-from-browser chrome` decrypted the store with no Keychain prompt on this machine (the grant already existed from another tool); the export is the same trick the Instagram toolkit uses |
-| Mutations | `rsvp(input: {eventId, response: YES\|NO, guestsCount})`, `saveEvent`, `unsaveEvent`; organizer-side `createEvent`, `editEvent(input: {eventId, title, description, startDateTime, duration, venueId, howToFindUs, publishStatus, ...})`, `publishEventDraft`, `deleteEvent`, `createVenue` are built. `joinGroup`, `createGroupEventPhoto` (cover photos, with `featuredPhotoId` on create and edit) and `closeEventRsvps` exist and are not built. `announceEvent` is left out on purpose |
+| Mutations | `rsvp(input: {eventId, response: YES\|NO, guestsCount})`, `saveEvent`, `unsaveEvent`; organizer-side `createEvent`, `editEvent(input: {eventId, title, description, startDateTime, duration, venueId, howToFindUs, publishStatus, ...})`, `publishEventDraft`, `announceEvent`, `deleteEvent`, `createVenue` are built. `joinGroup`, `createGroupEventPhoto` (cover photos, with `featuredPhotoId` on create and edit) and `closeEventRsvps` exist and are not built. |
 
 ### The empty 403 (2026-11-29)
 

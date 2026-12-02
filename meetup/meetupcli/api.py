@@ -30,8 +30,11 @@ INVARIANTS:
   its records are member-entered and go stale (its ``Pawn and Pint`` still carries the old
   Southwest Blvd address). Check the address on the hit you pick, and ``createVenue`` a fresh
   one when it disagrees with the real address.
-- ``announceEvent`` emails the group and is deliberately not implemented; see the note above
-  the organizer mutations.
+- ``announceEvent`` sends the group's announcement (on-site, and email or push as each
+  member's settings allow). Meetup's help page "Announcing your events" says the Announce
+  button leaves the event page seven days before the event, and asks for at least fifteen
+  minutes between two announcements. No Event field says whether an event was announced, so
+  the caller keeps that record.
 - Every request carries an ``apollographql-client-name`` header. Without it the edge answers
   403 with an empty body. A dead cookie gives ``self: null`` with HTTP 200, so an empty 403 on
   every call is a sign that this edge rule changed again.
@@ -254,9 +257,6 @@ mutation Unsave($input: UnsaveEventInput!) {
 """
 
 # -- organizer writes ------------------------------------------------------------------------
-# announceEvent exists on the endpoint and emails the whole group. It is deliberately NOT
-# wired up here: a blast needs the user's explicit go-ahead for that specific send, which a
-# CLI flag cannot represent honestly. Publishing a draft is the furthest this client goes.
 
 Q_SUGGEST_VENUES = """
 query SuggestVenues($query: String!, $lat: Float!, $lon: Float!, $radius: Float, $first: Int) {
@@ -299,6 +299,12 @@ mutation PublishEventDraft($input: PublishEventDraftInput!) {
 M_EDIT_EVENT = EVENT_WRITE_RESULT + """
 mutation EditEvent($input: EditEventInput!) {
   editEvent(input: $input) { errors { code field message } event { ...EventWriteResult } }
+}
+"""
+
+M_ANNOUNCE_EVENT = EVENT_WRITE_RESULT + """
+mutation AnnounceEvent($input: AnnounceEventInput!) {
+  announceEvent(input: $input) { errors { code field message } event { ...EventWriteResult } }
 }
 """
 
@@ -640,6 +646,11 @@ class MeetupClient:
     def publish_draft(self, event_id: str) -> Json:
         """Flip a DRAFT to PUBLISHED. This makes it member-visible; gate it on the user."""
         return self._mutate(M_PUBLISH_DRAFT, "publishEventDraft", {"input": {"eventId": event_id}})
+
+    def announce_event(self, event_id: str) -> Json:
+        """Send the group announcement of a published event. It notifies the whole group and
+        cannot be unsent."""
+        return self._mutate(M_ANNOUNCE_EVENT, "announceEvent", {"input": {"eventId": event_id}})
 
     def edit_event(self, event_id: str, *, title: str | None = None, description: str | None = None,
                    start: str | None = None, duration: str | None = None,

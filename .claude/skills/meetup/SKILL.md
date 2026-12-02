@@ -82,10 +82,19 @@ means no cookie or a rejected one: re-run `auth import`, don't retry the command
 
 ## Organizer writes
 
-`create-event`, `publish`, `edit-event`, `create-venue`, `delete-event`, and `venues` cover the
-organizer lane. `create-event` makes a **draft** unless `--publish`; publishing is its own
-prompted step. `edit-event` sends only the fields it is given. `announceEvent` emails the whole
-group and is deliberately not implemented, same per-send approval rule as Luma blasts.
+`create-event`, `publish`, `announce`, `edit-event`, `create-venue`, `delete-event`, and
+`venues` cover the organizer lane. `create-event` makes a **draft** unless `--publish`;
+publishing is its own prompted step. `edit-event` sends only the fields it is given.
+Publishing alone notifies nobody: members hear about an event only when it is announced
+(`announce`, prompted, one time per event).
+
+- **eventsync announces the KC EA mirrors automatically** (Alex, 2026-12-01): each published
+  mirror whose event starts within 14 days, one time, at most one announcement per 15 minutes
+  (Meetup's own spacing advice). For any other event, `announce` needs his go-ahead for that
+  send: it reaches the whole group and cannot be unsent.
+- **Meetup's help page says the Announce button leaves the event page seven days before the
+  event.** Whether the API also refuses inside seven days was not known on 2026-12-01; the
+  first eventsync announce (an event 4.6 days out) answers it. Record the result here.
 
 - **The KC EA mirrors publish automatically through eventsync** (Alex, 2026-11-29). For any
   other event on any group, publishing by hand still needs his go-ahead for that event: it is
@@ -116,7 +125,8 @@ group and is deliberately not implemented, same per-send approval rule as Luma b
 `eventsync/` (harness root) keeps `kc_rat_ea` in step with the KC EA Luma calendar: it
 creates, corrects time and venue, and deletes the mirror of an event that Luma reports as
 cancelled. Luma is the source of truth, and a hand edit to a mirror's title or text survives.
-Each listing opens with a link back to its Luma page. Venues come from the checked list
+Each listing opens with a link back to its Luma page, and each one is announced to the group
+once it is inside 14 days. Venues come from the checked list
 `eventsync/venues.json`. Rules and commands: the `/luma` skill, section "Mirrors (eventsync)".
 
 Superseded 2026-11-29: `bin/luma-to-meetup` (create-only, drafts unless `--publish`) is

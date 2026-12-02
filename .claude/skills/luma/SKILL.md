@@ -78,14 +78,20 @@ Current rules (Alex, 2026-11-29):
   a venue that is not there is held and reported. Add a venue only after its address is
   confirmed. A private address never goes in (the repo is public): put that event's slug in
   `skip_slugs` in `eventsync/config.json`.
-- **Group-wide mail is still per-send.** Luma blasts and Meetup's `announceEvent` are not
-  built, and each send needs Alex's go-ahead for that send.
+- **Meetup mirrors are announced to the group automatically** (Alex, 2026-12-01): one time,
+  when the event is 14 days out or less, one announcement per run at most 15 minutes apart
+  (`announce_days` and `announce_gap_minutes` in `eventsync/config.json`). A refusal is kept
+  on the ledger link as `announce_refused`, reported one time, and not retried.
+- **Luma blasts are still per-send.** They are not built, and each send needs Alex's go-ahead.
 - **The Facebook Page lane has its own pace** (one new event a day, home network, VPN off,
   stop on any checkpoint). Any other use of Alex's Facebook session still needs his say-so
   each time.
 
 ### Corrections (superseded rules, kept as data)
 
+- 2026-12-01: "Group-wide mail is still per-send: Meetup's `announceEvent` is not built"
+  (2026-11-29) is superseded for the Meetup mirrors. Alex asked for automatic announcements
+  of events within about two weeks.
 - 2026-11-29: `bin/luma-to-meetup` is removed. It could only create, so a reschedule, a venue
   move and a cancellation did not reach Meetup, and its match on title and start minute broke
   when an event moved. eventsync replaces it.

@@ -603,6 +603,24 @@ def cmd_publish(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_announce(args: argparse.Namespace) -> int:
+    event_id = parse_event_ref(args.ref)
+    client = make_client()
+    if not args.json:
+        node = client.event(event_id)
+        if node:
+            ev = normalize_event(node)
+            print(f"{ev['title']} · {fmt_when(ev['start'])} · {fmt_where(ev)}")
+    confirm("Announce this event? Meetup notifies the whole group, and this cannot be unsent.", args.yes)
+    result = client.announce_event(event_id)
+    if args.json:
+        emit_json(result)
+        return 0
+    ev = result.get("event") or {}
+    print(f"announced: {ev.get('title')} · {ev.get('eventUrl')}")
+    return 0
+
+
 def cmd_edit_event(args: argparse.Namespace) -> int:
     event_id = parse_event_ref(args.ref)
     description = Path(args.desc_file).read_text() if args.desc_file else args.desc
@@ -811,6 +829,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("ref", help="event id or URL")
     s.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
     s.set_defaults(func=cmd_publish)
+
+    s = sub.add_parser("announce", parents=[common],
+                       help="announce a published event to the whole group (asks first)")
+    s.add_argument("ref", help="event id or URL")
+    s.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
+    s.set_defaults(func=cmd_announce)
 
     s = sub.add_parser("edit-event", parents=[common],
                        help="change fields of an event (a new time or venue notifies the RSVPs of a published one)")

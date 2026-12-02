@@ -234,6 +234,19 @@ def test_edit_event_sends_only_the_named_fields():
     assert err.value.auth
 
 
+def test_announce_event_sends_the_event_id_and_needs_the_cookie():
+    ok = (200, {"data": {"announceEvent": {"errors": None, "event": {"id": "9", "title": "Coworking"}}}})
+    client, t = make(ok, cookie="c=1")
+    assert client.announce_event("9")["event"]["id"] == "9"
+    assert t.calls[0][2]["variables"] == {"input": {"eventId": "9"}}
+    assert "announceEvent" in t.calls[0][2]["query"]
+
+    refused = (200, {"data": {"announceEvent": {"errors": [{"code": "x", "field": None, "message": "too late"}]}}})
+    client, _ = make(refused, cookie="c=1")
+    with pytest.raises(MeetupError, match="too late"):
+        client.announce_event("9")
+
+
 def test_cli_anon_flag_reaches_the_client(monkeypatch):
     monkeypatch.setattr(store, "load_cookie", lambda: "c=1")
     monkeypatch.delenv("MEETUP_ANON", raising=False)
