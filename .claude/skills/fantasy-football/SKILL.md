@@ -249,6 +249,11 @@ the site by hand.
   (return odds 0.53, return factor 0.89 on IR and 0.66 otherwise, against the
   starter each would replace, over the `--leverage` weights); `--banner`
   offers an IR-slot PASS once. The Tuesday routine runs it from week 9
+- `fantasy/bin/playoff-scan`: our lineup and the wire priced on the playoff
+  weeks alone, in title points. `--trades` adds the trade market before
+  the deadline. Use it once the bye is safe: a rest-of-season rate hides a
+  bad matchup in weeks 16 and 17. The Tuesday routine runs it from the
+  week the bye odds reach 95%
 - `fantasy/bin/stream-scan`: the D/ST (our opponent implied 4+ points
   above a free agent's opponent, ranked by the line) and K (a free agent's
   offense 6+ above ours, fair weather) gaps, both backtested 2026-10-15,

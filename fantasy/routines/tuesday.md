@@ -81,7 +81,17 @@ Follow `fantasy/routines/COMMON.md` first. If today is not Tuesday, stop.
    factor - the starter he would replace) x the --leverage weights from his
    return week`, gate +20. It banners Alex once for a PASS that fits the open
    IR slot; a PASS that needs a bench spot is logged for his decision, never
-   filed. Then `fantasy/bin/volume fa --pos
+   filed. **Then, from the week our bye odds reach 95% or the regular season
+   ends, `fantasy/bin/playoff-scan`** (2026-12-01; the 95% line is MIST's
+   choice and has no backtest): it prices our lineup and every free agent
+   on ESPN's projections for the weighted playoff weeks alone, in title
+   points. `swap-scan` and `stash-scan` price a rest-of-season rate, and a
+   star's rate can hide a bad playoff matchup (our QB on 2026-12-01: a
+   different free agent projected above him in each of weeks 16 and 17).
+   A row is a candidate: check the role and the news, then file it under
+   the playbook's playoff rules in *Never a second QB or TE*. Drop only a
+   player the scan shows as a spare. The position maximums still apply.
+   Then `fantasy/bin/volume fa --pos
    RB` (the same for WR and TE; `--sort trend` for risers): targets, target
    share, WOPR, snap share, last week's role move, and the BUY/SELL/ROLE-UP
    flags, which is what "rank by opportunity" means from now on; `espn fa

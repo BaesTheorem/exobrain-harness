@@ -1,0 +1,409 @@
+#!/usr/bin/env python3
+"""playoff-scan: price our lineup, the wire and the trade market on the playoff weeks alone.
+
+Every other scan values a player on a rest-of-season rate (`ros_rate`, or the
+ESPN season projection). That is the wrong currency once the bye is safe. The
+title is then a small set of named weeks, and `season_sim.py --leverage`
+prices a projected point in them at 37 to 50 times a regular-season point
+(2026-12-01). On that day a star's season rate hid two bad matchups: our QB
+projected 16.0 and 15.1 for weeks 16 and 17, below a different free agent in
+each week (18.3 and 18.4), and no scan showed it, because swap-scan prices a
+second QB as a rare starter.
+
+So this scan asks one question of each player: how many points does he add to
+our best lineup in each playoff week, and what is that worth in title points
+(percentage points of title odds, the unit of `--leverage`)?
+
+  OUR LINEUP   the best lineup for each playoff week on ESPN's projection for
+               that week, and the rostered players who start in none of them
+  FREE AGENTS  each free agent or waiver player who raises one of those
+               lineups, with the starter he replaces
+  LEAGUE       each team's best lineup in those weeks: the field we play
+  TRADES       (`--trades`, before the deadline only) each 1-for-1 and 2-for-1
+               that raises our title odds while the partner gains points in
+               the regular-season weeks that are left. Such a deal exists
+               because the two sides weigh the weeks differently. Both sides
+               can also start a replacement: the second-best healthy free
+               agent at the position that week.
+
+    playoff-scan [--json] [--min 0.3] [--top 15] [--trades] [--their-min 2.0]
+
+INVARIANTS
+- Read-only. Never files anything. A row is a candidate for the Tuesday
+  routine, which checks role and news before a claim.
+- The unit comes from fantasy/.cache/leverage.json. A missing cache stops the
+  scan. A guess never replaces the weights.
+- Pending adds are ours and pending drops are gone, the same as stream-scan.
+- Injury cover is not priced. A player who starts in no playoff week is a
+  spare on projections only.
+- The lineup shape is the league's own `lineupSlotCounts`. A slot this scan
+  cannot fill (a superflex, for example) is reported in the notes.
+- A playoff week that ESPN has passed is left out. When none is left the scan
+  stops.
+- Position maximums are not checked, and the roster spot that a 2-for-1 opens
+  is not priced. The routine checks both before a move.
+- Standard library and espncli only, so it runs under any job's interpreter.
+"""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import sys
+import time
+from pathlib import Path
+
+FANTASY = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(FANTASY))
+
+LEVERAGE = FANTASY / ".cache" / "leverage.json"
+SHAPE = {"QB": 1, "RB": 2, "WR": 2, "TE": 1, "FLEX": 1, "D/ST": 1, "K": 1}   # scan() loads the league's own counts
+FLEX_POS = ("RB", "WR", "TE")
+SKILL = ("QB", "RB", "WR", "TE")
+UNAVAILABLE = {"OUT", "IR", "D", "SUSP", "INJURY_RESERVE", "DOUBTFUL", "SUSPENSION"}
+POOL_PULLS = (("QB", 150), ("FLEX", 300), ("K", 40), ("DST", 40))
+
+
+def load_weights(path: Path = LEVERAGE) -> tuple[dict[int, float], dict[int, float], int, float | None]:
+    """(playoff week -> title points a point, regular week -> the same, weeks played, bye odds).
+
+    A playoff week under a tenth of the largest weight is left out: with the
+    bye safe, week 15 is a week we do not play.
+    """
+    try:
+        d = json.loads(path.read_text())
+    except (OSError, ValueError):
+        raise SystemExit(f"playoff-scan: no leverage cache at {path}. "
+                         "Run `python3 fantasy/season_sim.py --leverage --sims 40000` first.") from None
+    po = {int(k): float(v) * 100 for k, v in (d.get("playoff_per_point") or {}).items()}
+    if not po or max(po.values()) <= 0:
+        raise SystemExit("playoff-scan: the leverage cache has no playoff weights. Rerun `season_sim.py --leverage`.")
+    top = max(po.values())
+    po = {k: v for k, v in sorted(po.items()) if v >= 0.1 * top}
+    reg = {int(k): float((v or {}).get("title_per_point") or 0.0) * 100 for k, v in (d.get("weeks") or {}).items()}
+    return po, reg, int(d.get("weeks_played") or 0), (d.get("base") or {}).get("bye")
+
+
+def open_weeks(w: dict[int, float], week: int) -> dict[int, float]:
+    """The playoff weeks that are not over: ESPN's current week and later."""
+    return {wk: v for wk, v in w.items() if wk >= week}
+
+
+def league_shape(counts: dict, names: dict[int, str], skip: tuple[int, ...]) -> tuple[dict[str, int], list[str]]:
+    """(starter slot -> count, the slots this scan cannot fill) from ESPN's `lineupSlotCounts`."""
+    shape: dict[str, int] = {}
+    unknown: list[str] = []
+    for k, n in counts.items():
+        sid = int(k)
+        if not n or sid in skip:
+            continue
+        if names.get(sid) in SHAPE:
+            shape[names[sid]] = int(n)
+        else:
+            unknown.append(f"slot {sid} x{n}")
+    return shape, unknown
+
+
+def lineup(players: list[dict], wk: int) -> tuple[float, list[tuple[str, dict]]]:
+    """The best legal lineup for one week on that week's projections: (total, [(slot, player)])."""
+    left = sorted(players, key=lambda p: -(p["proj"].get(wk) or 0.0))
+    out: list[tuple[str, dict]] = []
+
+    def take(slot: str, ok: tuple[str, ...], n: int) -> None:
+        for _ in range(n):
+            pick = next((p for p in left if p["pos"] in ok), None)
+            if pick is None:
+                return
+            left.remove(pick)
+            out.append((slot, pick))
+
+    for pos in ("QB", "RB", "WR", "TE"):
+        take(pos, (pos,), SHAPE.get(pos, 0))
+    take("FLEX", FLEX_POS, SHAPE.get("FLEX", 0))
+    for pos in ("D/ST", "K"):
+        take(pos, (pos,), SHAPE.get(pos, 0))
+    return sum(p["proj"].get(wk) or 0.0 for _, p in out), out
+
+
+def totals(players: list[dict], weeks) -> dict[int, float]:
+    return {wk: lineup(players, wk)[0] for wk in weeks}
+
+
+def price_adds(roster: list[dict], pool: list[dict], w: dict[int, float]) -> list[dict]:
+    """Each pool player's gain to our best lineup, per playoff week and in title points."""
+    base = {wk: lineup(roster, wk) for wk in w}
+    rows = []
+    for p in pool:
+        weeks = {}
+        for wk in w:
+            tot, starters = lineup([*roster, p], wk)
+            gain = tot - base[wk][0]
+            if gain <= 1e-9:
+                continue
+            now = {id(q) for _, q in starters}
+            out = next((q for _, q in base[wk][1] if id(q) not in now), None)
+            weeks[wk] = {"gain": gain, "proj": p["proj"].get(wk) or 0.0,
+                         "over": out["name"] if out else "an empty slot",
+                         "over_proj": (out["proj"].get(wk) or 0.0) if out else 0.0}
+        title = sum(w[wk] * v["gain"] for wk, v in weeks.items())
+        if weeks:
+            rows.append({"name": p["name"], "pos": p["pos"], "team": p.get("team"), "avail": p.get("avail"),
+                         "status": p.get("status") or "", "owned": p.get("owned"), "title": title, "weeks": weeks})
+    return sorted(rows, key=lambda r: -r["title"])
+
+
+def spares(roster: list[dict], weeks) -> list[dict]:
+    """Rostered players who start in none of the playoff weeks, on projections."""
+    starts = {id(p) for wk in weeks for _, p in lineup(roster, wk)[1]}
+    return [p for p in roster if id(p) not in starts]
+
+
+def replacements(pool: list[dict], weeks) -> list[dict]:
+    """One stand-in per position per week: the second-best healthy free agent.
+
+    Any manager can add a free agent, so an empty slot or a traded starter
+    costs only the gap to this level. The second-best is the level, because
+    a team with a better waiver priority can take the best.
+    """
+    out = []
+    for wk in weeks:
+        for pos in ("QB", "RB", "WR", "TE", "K", "D/ST"):
+            ranked = sorted((p["proj"].get(wk) or 0.0 for p in pool
+                             if p["pos"] == pos and (p.get("status") or "") not in UNAVAILABLE), reverse=True)
+            level = ranked[1] if len(ranked) > 1 else (ranked[0] if ranked else 0.0)
+            out.append({"name": f"free agent {pos}", "pos": pos, "proj": {wk: level}, "virtual": True})
+    return out
+
+
+def price_trades(mine: list[dict], teams: dict[int, dict], repl: list[dict], w_all: dict[int, float],
+                 now_weeks: list[int], po_weeks: list[int], their_min: float, our_min: float) -> list[dict]:
+    """1-for-1 and 2-for-1 trades that raise our title odds while the partner gains now.
+
+    Ours is priced in title points over every weighted week. Theirs is lineup
+    points: the weeks that are left of the regular season (what a team in the
+    playoff race needs) and the playoff weeks (what the deal costs them).
+    """
+    weeks = list(w_all)
+    base = totals([*mine, *repl], weeks)
+    chips = [p for p in mine if p["pos"] in SKILL]
+    rows = []
+    for tid, t in teams.items():
+        theirs = t["players"]
+        tb = totals([*theirs, *repl], weeks)
+        targets = [p for p in theirs if p["pos"] in SKILL and sum(p["proj"].get(wk) or 0.0 for wk in po_weeks) > 0]
+        for n in (1, 2):
+            for give in itertools.combinations(chips, n):
+                gone = {id(g) for g in give}
+                rest = [p for p in mine if id(p) not in gone]
+                for get in targets:
+                    ours = totals([*rest, get, *repl], weeks)
+                    title = sum(w_all[wk] * (ours[wk] - base[wk]) for wk in weeks)
+                    if title < our_min:
+                        continue
+                    th = totals([*(p for p in theirs if p is not get), *give, *repl], weeks)
+                    now = sum(th[wk] - tb[wk] for wk in now_weeks)
+                    if now < their_min:
+                        continue
+                    rows.append({"team": t["name"], "team_id": tid, "give": [g["name"] for g in give],
+                                 "get": get["name"], "title": title,
+                                 "ours": {wk: ours[wk] - base[wk] for wk in po_weeks},
+                                 "their_now": {wk: th[wk] - tb[wk] for wk in now_weeks},
+                                 "their_playoff": sum(th[wk] - tb[wk] for wk in po_weeks)})
+    rows.sort(key=lambda r: -r["title"])
+    best: dict[tuple, dict] = {}
+    for r in rows:                      # the best offer for each target
+        best.setdefault((r["team_id"], r["get"]), r)
+    return list(best.values())
+
+
+# ---- ESPN reads ---------------------------------------------------------------
+
+def read_rosters(api, weeks: list[int]) -> dict[int, dict]:
+    """team id -> {name, record, players: [{id, name, pos, team, status, proj: {week: points}}]}."""
+    from espncli.client import POS, team_name, week_proj  # noqa: PLC0415 - keeps `import` of this file free of the client
+    teams: dict[int, dict] = {}
+    seen: dict[tuple[int, int], dict] = {}
+    for wk in weeks:
+        for t in api.league("mTeam", "mRoster", period=wk)["teams"]:
+            rec = (t.get("record") or {}).get("overall") or {}
+            T = teams.setdefault(t["id"], {"name": team_name(t), "wins": rec.get("wins"), "losses": rec.get("losses"),
+                                           "players": []})
+            for e in (t.get("roster") or {}).get("entries", []):
+                p = e["playerPoolEntry"]["player"]
+                row = seen.get((t["id"], p["id"]))
+                if row is None:
+                    row = {"id": p["id"], "name": p.get("fullName"), "pos": POS.get(p.get("defaultPositionId") or 0, "?"),
+                           "team": api.pro(p.get("proTeamId"))["abbrev"], "status": p.get("injuryStatus") or "", "proj": {}}
+                    seen[(t["id"], p["id"])] = row
+                    T["players"].append(row)
+                row["proj"][wk] = week_proj(p, api.season, wk) or 0.0
+    return teams
+
+
+def read_pool(api, weeks: list[int]) -> list[dict]:
+    """Free agents and waiver players with a projection for each week."""
+    from espncli.cli import pool_rows  # noqa: PLC0415
+    by_id: dict[int, dict] = {}
+    for wk in weeks:
+        for pos, limit in POOL_PULLS:
+            for r in pool_rows(api, wk, pos, limit, ["FREEAGENT", "WAIVERS"]):
+                row = by_id.setdefault(r["id"], {"id": r["id"], "name": r["name"], "pos": r["pos"], "team": r["team"],
+                                                 "avail": r["avail"], "status": r["status"], "owned": r["owned"], "proj": {}})
+                row["proj"][wk] = r["proj"] or 0.0
+    return list(by_id.values())
+
+
+def pending_ids(api) -> tuple[set[int], set[int], str | None]:
+    """Player ids we add and drop in pending claims and trades. An unreadable
+    queue is reported in the notes."""
+    try:
+        me = int(api.creds["team_id"])
+        adds: set[int] = set()
+        drops: set[int] = set()
+        for t in api.pending_transactions():
+            for i in t.get("items") or []:
+                pid = i.get("playerId")
+                if pid is None:
+                    continue
+                if i.get("type") == "DROP" or (i.get("type") != "ADD" and i.get("fromTeamId") == me):
+                    drops.add(int(pid))
+                elif i.get("type") == "ADD" or i.get("toTeamId") == me:
+                    adds.add(int(pid))
+        return adds, drops, None
+    except Exception as exc:  # noqa: BLE001 - the scan still runs, with the gap stated
+        return set(), set(), f"pending claims unreadable ({exc}); the roster is priced as ESPN shows it"
+
+
+# ---- output -------------------------------------------------------------------
+
+def scan(api, args) -> dict:
+    from espncli.client import BENCH, IR, SLOT, Espn  # noqa: PLC0415
+    w, w_reg, played, bye = load_weights()
+    head = api.league("mSettings", "mStatus")
+    week = Espn.current_week(head)
+    w = open_weeks(w, week)
+    if not w:
+        raise SystemExit(f"playoff-scan: ESPN is on week {week} and no weighted playoff week is left.")
+    po_weeks = list(w)
+    settings = head.get("settings") or {}
+    shape, unknown = league_shape((settings.get("rosterSettings") or {}).get("lineupSlotCounts") or {}, SLOT, (BENCH, IR))
+    if shape:
+        SHAPE.clear()
+        SHAPE.update(shape)
+    reg_weeks = int((settings.get("scheduleSettings") or {}).get("matchupPeriodCount") or 14)
+    deadline_ms = (settings.get("tradeSettings") or {}).get("deadlineDate") or 0
+    trades_open = bool(deadline_ms) and time.time() * 1000 < deadline_ms
+    now_weeks = [wk for wk in range(week, reg_weeks + 1)] if args.trades and trades_open else []
+    weeks = sorted({*po_weeks, *now_weeks})
+
+    me = int(api.creds["team_id"])
+    teams = read_rosters(api, weeks)
+    pool = read_pool(api, weeks)
+    adds, drops, pending_note = pending_ids(api)
+    mine = [p for p in teams[me]["players"] if p["id"] not in drops]
+    claimed = [p for p in pool if p["id"] in adds]
+    mine += [{**p, "pending": True} for p in claimed]
+    pool = [p for p in pool if p["id"] not in adds]
+
+    ours = {wk: lineup(mine, wk) for wk in po_weeks}
+    out: dict = {
+        "week": week, "weights": w, "weeks_played": played, "bye": bye,
+        "notes": [n for n in (pending_note,
+                              f"lineup slots not priced: {', '.join(unknown)}" if unknown else None,
+                              f"the leverage cache is from {played} weeks played and ESPN is on week {week}; "
+                              "rerun `season_sim.py --leverage` for current weights" if played < week - 1 else None) if n],
+        "lineup": {wk: {"total": tot, "starters": [{"slot": s, "name": p["name"], "pos": p["pos"], "proj": p["proj"].get(wk) or 0.0,
+                                                     "status": p.get("status") or "", "pending": bool(p.get("pending"))}
+                                                    for s, p in st]} for wk, (tot, st) in ours.items()},
+        "spares": [{"name": p["name"], "pos": p["pos"], "proj": {wk: p["proj"].get(wk) or 0.0 for wk in po_weeks},
+                    "pending": bool(p.get("pending"))} for p in spares(mine, po_weeks)],
+        "free_agents": [r for r in price_adds(mine, pool, w) if r["title"] >= args.min][: args.top],
+        "league": sorted(({"team": t["name"], "wins": t["wins"], "losses": t["losses"], "mine": tid == me,
+                           "by_week": totals(t["players"] if tid != me else mine, po_weeks)} for tid, t in teams.items()),
+                         key=lambda r: -sum(r["by_week"].values())),
+        "trades": None, "trades_note": None,
+    }
+    if args.trades and not trades_open:
+        out["trades_note"] = "the trade deadline has passed; no trades priced"
+    elif args.trades:
+        w_all = {**{wk: w_reg.get(wk, 0.0) for wk in now_weeks}, **w}
+        repl = replacements(pool, weeks)
+        others = {tid: t for tid, t in teams.items() if tid != me}
+        out["trades"] = price_trades(mine, others, repl, w_all, now_weeks, po_weeks, args.their_min, max(args.min, 1.0))[: args.top]
+    return out
+
+
+def render(d: dict) -> None:
+    w = d["weights"]
+    weeks = list(w)
+    rate = ", ".join(f"week {wk} {v:.2f}" for wk, v in w.items())
+    print(f"Playoff scan -- ESPN week {d['week']}; title points for one projected point: {rate}")
+    if d.get("bye") is not None:
+        print(f"  bye odds {d['bye']:.1%} after {d['weeks_played']} weeks (the leverage cache). Under 95% with regular-season "
+              "weeks left, those weeks still count: weigh each row against swap-scan.")
+    for n in d["notes"]:
+        print(f"  !! {n}")
+    print("\nOUR LINEUP on each week's projection (pending claims counted)")
+    rows = [d["lineup"][wk]["starters"] for wk in weeks]
+    for i in range(max(len(r) for r in rows)):
+        cells = []
+        for r in rows:
+            if i < len(r):
+                s = r[i]
+                mark = "*" if s["pending"] else (" " + s["status"][:1] if s["status"] not in ("", "ACTIVE") else "")
+                cells.append(f"{s['slot']:5} {(s['name'] + mark)[:24]:24} {s['proj']:5.1f}")
+            else:
+                cells.append(" " * 36)
+        print("  " + "    ".join(cells))
+    print("  " + "    ".join(f"{'total, week ' + str(wk):30} {d['lineup'][wk]['total']:5.1f}" for wk in weeks))
+    if d["spares"]:
+        print("\n  start in no playoff week (spares on projection; injury cover is not priced):")
+        for p in d["spares"]:
+            print(f"    {p['pos']:4} {p['name'][:24]:24} " + "  ".join(f"wk{wk} {p['proj'][wk]:4.1f}" for wk in weeks)
+                  + ("   (pending add)" if p["pending"] else ""))
+    print(f"\nFREE AGENTS that raise a playoff lineup ({len(d['free_agents'])} shown)")
+    if not d["free_agents"]:
+        print("  none over the minimum")
+    for r in d["free_agents"]:
+        parts = [f"wk{wk} {v['proj']:.1f} over {v['over']} {v['over_proj']:.1f} ({v['gain']:+.1f})" for wk, v in r["weeks"].items()]
+        own = f"{r['owned']:.0f}%" if r["owned"] is not None else "?"
+        print(f"  {r['title']:+5.2f}  {r['name'][:22]:22} {r['pos']:4} {r['team'] or '':4} {r['avail'] or '':3} {r['status']:4} own {own:>4}   " + "; ".join(parts))
+    print("\nLEAGUE: best lineup in the playoff weeks, ESPN projections")
+    for r in d["league"]:
+        print(f"  {'>' if r['mine'] else ' '} {r['team'][:26]:26} {r['wins']}-{r['losses']:<3}"
+              + "  ".join(f"wk{wk} {r['by_week'][wk]:5.1f}" for wk in weeks) + f"   sum {sum(r['by_week'].values()):6.1f}")
+    if d["trades_note"]:
+        print(f"\nTRADES: {d['trades_note']}")
+    if d["trades"] is not None:
+        print(f"\nTRADES: best offer for each target; the partner gains points before the playoffs ({len(d['trades'])} shown)")
+        for r in d["trades"]:
+            now = " ".join(f"wk{wk} {v:+.1f}" for wk, v in r["their_now"].items())
+            us = " ".join(f"wk{wk} {v:+.1f}" for wk, v in r["ours"].items())
+            print(f"  {r['title']:+5.2f}  give {' + '.join(r['give'])[:40]:40} get {r['get'][:22]:22} {r['team'][:22]:22} "
+                  f"us {us} | them {now}, playoff weeks {r['their_playoff']:+.1f}")
+        print("  Replacement level on both sides: the second-best healthy free agent at the position that week.")
+    print("\nEvery number is ESPN's projection for that week, made weeks ahead. Check the role and the news before a claim.")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--min", type=float, default=0.3, help="smallest gain to show, in title points (default 0.3)")
+    ap.add_argument("--top", type=int, default=15, help="rows to show in each list")
+    ap.add_argument("--trades", action="store_true", help="price 1-for-1 and 2-for-1 trades (before the deadline only)")
+    ap.add_argument("--their-min", type=float, default=2.0,
+                    help="points a partner must gain over the regular-season weeks left (default 2.0)")
+    args = ap.parse_args()
+    from espncli.client import Espn  # noqa: PLC0415
+    d = scan(Espn(), args)
+    if args.json:
+        json.dump(d, sys.stdout, indent=1, default=float)
+        print()
+    else:
+        render(d)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
