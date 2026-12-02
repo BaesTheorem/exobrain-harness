@@ -43,13 +43,15 @@ The data for each point is in the Phase 0 report.
 | Buffer posts, drafts, metrics | `buffer` (npm `@bufferapp/cli`). Use `buffer context` for its pitfalls and `buffer schema describe posts create` for fields |
 | Buffer key | `BUFFER_API_KEY` in the harness root `.env` (gitignored). Export it for each command. Do not print it. |
 | Feed guard for Safari | `shortform/userscripts/tiktok-no-feed.user.js` |
+| Public video links for Buffer | `shortform/bin/media-host put FILE` (Cloudflare R2; objects are deleted after 30 days). One-time `media-host setup`. |
+| Secrets into `.env` without a chat | `bin/env-set NAME ...` (hidden prompt) |
 | Video edit | auto-editor (silence cuts), whisper.cpp `-ml 1` (word times), a caption burner, ffmpeg loudness step. See the Phase 0 report, section 5. |
 
 ## Draft a post in Buffer
 
 1. Export the key: `export BUFFER_API_KEY="$(rg -N '^BUFFER_API_KEY=' .env | cut -d= -f2-)"`.
 2. Get channel ids with `buffer channels list --output json`. Do not hardcode them.
-3. Host the final MP4 at a public, direct HTTPS URL. Buffer has no upload endpoint, and it fetches the file when the post goes out.
+3. Host the final MP4 with `shortform/bin/media-host put FILE`. Buffer has no upload endpoint, and it fetches the file when the post goes out.
 4. Check the URL: `curl -sI <url>` must show 200 and `video/mp4`.
 5. Write one payload for each channel with `saveToDraft: true`, `schedulingType: automatic` and `mode: customScheduled` plus `dueAt`, or `mode: addToQueue`.
 6. Add the metadata for each platform:

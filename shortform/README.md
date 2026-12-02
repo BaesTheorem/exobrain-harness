@@ -26,7 +26,7 @@ On 2026-12-01, yt-dlp could not read TikTok comments, hashtag pages or search. T
 
 ## Posting through Buffer
 
-Posting uses Buffer's official CLI (`npm install -g @bufferapp/cli`), not a script in this folder. The CLI reads `BUFFER_API_KEY` from the environment. Keep the key in the gitignored root `.env` and export it for each command. Buffer has no upload endpoint, so each video must be at a public, direct HTTPS URL until the post publishes. The `/social-media` skill has the procedure.
+Posting uses Buffer's official CLI (`npm install -g @bufferapp/cli`), not a script in this folder. The CLI reads `BUFFER_API_KEY` from the environment. Keep the key in the gitignored root `.env` and export it for each command. Buffer has no upload endpoint, so each video must be at a public, direct HTTPS URL until the post publishes. `bin/media-host put FILE` uploads a file to a Cloudflare R2 bucket under a random name and prints its public URL. `media-host setup` makes the bucket once, turns on its r2.dev URL and deletes objects after 30 days. Its credentials go into the root `.env` through the repo-level `bin/env-set` (hidden prompt). The `/social-media` skill has the procedure.
 
 ## Data folder
 

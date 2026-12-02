@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""media-host: public video links on Cloudflare R2, for Buffer posts.
+
+Buffer's API has no upload endpoint. It fetches each video from a public URL
+when the post goes out, so the file has to stay up until then.
+
+    media-host setup [--bucket shortform-media] [--days 30]
+        Create the bucket, turn on its public r2.dev URL, and add a rule that
+        deletes objects after --days (Buffer keeps its own copy once a post is
+        sent). Saves R2_MEDIA_BUCKET and R2_MEDIA_BASE to the harness .env.
+    media-host put FILE
+        Upload FILE under a random name, check the public URL answers 200,
+        and print it.
+    media-host ls
+    media-host rm KEY_OR_URL
+
+Credentials come from the gitignored .env at the repo root: CF_ACCOUNT_ID,
+CF_R2_TOKEN (an R2 "Admin Read & Write" token, for the REST API) and
+CF_R2_ACCESS_KEY_ID / CF_R2_SECRET_ACCESS_KEY (the same token's S3 keys,
+for uploads). Store them with bin/env-set, never in a chat.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
+API = "https://api.cloudflare.com/client/v4"
+
+
+def load_env() -> dict[str, str]:
+    env: dict[str, str] = {}
+    if ENV_PATH.exists():
+        for line in ENV_PATH.read_text().splitlines():
+            m = re.match(r"^([A-Z][A-Z0-9_]*)=(.*)$", line.strip())
+            if m:
+                v = m.group(2).strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+                    v = v[1:-1]
+                env[m.group(1)] = v
+    return {**env, **{k: v for k, v in os.environ.items() if k.startswith(("CF_", "R2_"))}}
+
+
+def need(env: dict[str, str], *names: str) -> list[str]:
+    missing = [n for n in names if not env.get(n)]
+    if missing:
+        sys.exit(f"missing in .env: {', '.join(missing)} (store them with bin/env-set)")
+    return [env[n] for n in names]
+
+
+def upsert_env(pairs: dict[str, str]) -> None:
+    lines = ENV_PATH.read_text().splitlines() if ENV_PATH.exists() else []
+    for k, v in pairs.items():
+        lines = [l for l in lines if not l.startswith(f"{k}=")] + [f"{k}={v}"]
+    fd, tmp = tempfile.mkstemp(dir=ENV_PATH.parent, prefix=".env.")
+    with os.fdopen(fd, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    if ENV_PATH.exists():
+        os.chmod(tmp, ENV_PATH.stat().st_mode & 0o777)
+    os.replace(tmp, ENV_PATH)
+
+
+def cf(env: dict[str, str], method: str, path: str, body: dict | None = None) -> dict:
+    acct, token = need(env, "CF_ACCOUNT_ID", "CF_R2_TOKEN")
+    req = urllib.request.Request(
+        f"{API}/accounts/{acct}{path}", method=method,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return json.loads(e.read() or b"{}") | {"_status": e.code}
+
+
+def errors(resp: dict) -> str:
+    return "; ".join(f"{e.get('code')}: {e.get('message')}" for e in resp.get("errors") or []) or str(resp)
+
+
+def s3(env: dict[str, str], method: str, key: str = "", query: str = "",
+       upload: Path | None = None, ctype: str = "") -> tuple[int, str]:
+    acct, akid, secret, bucket = need(env, "CF_ACCOUNT_ID", "CF_R2_ACCESS_KEY_ID",
+                                      "CF_R2_SECRET_ACCESS_KEY", "R2_MEDIA_BUCKET")
+    url = f"https://{acct}.r2.cloudflarestorage.com/{bucket}/{key}" + (f"?{query}" if query else "")
+    # The key pair goes in on stdin (-K -), so it never shows in the process list.
+    cmd = ["curl", "-sS", "-K", "-", "--aws-sigv4", "aws:amz:auto:s3",
+           "-H", "x-amz-content-sha256: UNSIGNED-PAYLOAD", "-o", "-", "-w", "\n%{http_code}"]
+    if upload:
+        cmd += ["-T", str(upload), "-H", f"Content-Type: {ctype}"]
+    else:
+        cmd += ["-X", method]
+    cmd.append(url)
+    res = subprocess.run(cmd, input=f'user = "{akid}:{secret}"\n', capture_output=True,
+                         text=True, check=False)
+    body, _, code = res.stdout.rpartition("\n")
+    return int(code or 0), body or res.stderr
+
+
+def public_ok(url: str, tries: int = 6) -> bool:
+    for i in range(tries):
+        try:
+            req = urllib.request.Request(url, method="HEAD")
+            with urllib.request.urlopen(req, timeout=20) as r:
+                if r.status == 200:
+                    return True
+        except urllib.error.URLError:
+            pass
+        time.sleep(2 * (i + 1))
+    return False
+
+
+def cmd_setup(a: argparse.Namespace, env: dict[str, str]) -> int:
+    r = cf(env, "POST", "/r2/buckets", {"name": a.bucket})
+    if r.get("success"):
+        print(f"bucket {a.bucket}: created")
+    elif "already" in errors(r).lower() or "exists" in errors(r).lower():
+        print(f"bucket {a.bucket}: exists")
+    else:
+        print(f"bucket create failed: {errors(r)}", file=sys.stderr)
+        return 1
+    r = cf(env, "PUT", f"/r2/buckets/{a.bucket}/domains/managed", {"enabled": True})
+    domain = (r.get("result") or {}).get("domain")
+    if not r.get("success") or not domain:
+        print(f"public r2.dev URL failed: {errors(r)}", file=sys.stderr)
+        return 1
+    print(f"public URL: https://{domain}")
+    day = 86400
+    rules = [
+        {"id": f"delete-after-{a.days}-days", "enabled": True, "conditions": {"prefix": ""},
+         "deleteObjectsTransition": {"condition": {"type": "Age", "maxAge": a.days * day}}},
+        {"id": "abort-multipart-after-7-days", "enabled": True, "conditions": {"prefix": ""},
+         "abortMultipartUploadsTransition": {"condition": {"type": "Age", "maxAge": 7 * day}}},
+    ]
+    r = cf(env, "PUT", f"/r2/buckets/{a.bucket}/lifecycle", {"rules": rules})
+    if not r.get("success"):
+        print(f"lifecycle rule failed: {errors(r)}", file=sys.stderr)
+        return 1
+    print(f"lifecycle: objects deleted after {a.days} days")
+    upsert_env({"R2_MEDIA_BUCKET": a.bucket, "R2_MEDIA_BASE": f"https://{domain}"})
+    print("saved R2_MEDIA_BUCKET and R2_MEDIA_BASE to .env")
+    return 0
+
+
+def cmd_put(a: argparse.Namespace, env: dict[str, str]) -> int:
+    f = Path(a.file)
+    if not f.is_file():
+        sys.exit(f"no such file: {f}")
+    (base,) = need(env, "R2_MEDIA_BASE")
+    ext = f.suffix.lower()
+    ctype = mimetypes.types_map.get(ext, "application/octet-stream")
+    key = f"{uuid.uuid4().hex}{ext}"
+    code, body = s3(env, "PUT", key, upload=f, ctype=ctype)
+    if code != 200:
+        print(f"upload failed ({code}): {body[:300]}", file=sys.stderr)
+        return 1
+    url = f"{base}/{key}"
+    if not public_ok(url):
+        print(f"uploaded, but {url} did not answer 200", file=sys.stderr)
+        return 1
+    print(url)
+    return 0
+
+
+def cmd_ls(a: argparse.Namespace, env: dict[str, str]) -> int:
+    code, body = s3(env, "GET", query="list-type=2")
+    if code != 200:
+        print(f"list failed ({code}): {body[:300]}", file=sys.stderr)
+        return 1
+    ns = {"s3": "http://s3.amazonaws.com/doc/2006-03-01/"}
+    for c in ET.fromstring(body).findall("s3:Contents", ns):
+        print(f"{c.findtext('s3:LastModified', '', ns)[:19]}  "
+              f"{int(c.findtext('s3:Size', '0', ns)) / 1e6:8.1f} MB  {c.findtext('s3:Key', '', ns)}")
+    return 0
+
+
+def cmd_rm(a: argparse.Namespace, env: dict[str, str]) -> int:
+    key = a.key.rstrip("/").rsplit("/", 1)[-1]
+    code, body = s3(env, "DELETE", key)
+    if code not in (200, 204):
+        print(f"delete failed ({code}): {body[:300]}", file=sys.stderr)
+        return 1
+    print(f"deleted {key}")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("setup"); s.add_argument("--bucket", default="shortform-media")
+    s.add_argument("--days", type=int, default=30); s.set_defaults(fn=cmd_setup)
+    p = sub.add_parser("put"); p.add_argument("file"); p.set_defaults(fn=cmd_put)
+    sub.add_parser("ls").set_defaults(fn=cmd_ls)
+    r = sub.add_parser("rm"); r.add_argument("key"); r.set_defaults(fn=cmd_rm)
+    a = ap.parse_args()
+    return a.fn(a, load_env())
+
+
+if __name__ == "__main__":
+    sys.exit(main())
