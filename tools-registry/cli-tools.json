@@ -264,6 +264,22 @@
     "notes": "Pull the friend-group Discord digest. Backs the /discord-digest skill and the com.exobrain.discord-digest job."
   },
   {
+    "name": "disk-hygiene",
+    "command": "bash maintenance/disk-hygiene.sh [--dry-run]",
+    "repo_dir": "maintenance",
+    "source": "built",
+    "added": "2026-12-01",
+    "notes": "Run by rotate-logs.sh when ~/Library/Application Support/exobrain/disk-hygiene/last-success is over 6 days old (RunAtLoad catches a missed Sunday). Never alerts on space freed. uv prune is skipped while a uv process is resident. The frames sweep removes a whole out/frames* dir once its newest file is 14 days old. Simulator erase keeps the device. Chrome is report-only."
+  },
+  {
+    "name": "disk-report",
+    "command": "maintenance/disk-report.py [--dry-run] [--quiet]",
+    "repo_dir": "maintenance",
+    "source": "built",
+    "added": "2026-12-01",
+    "notes": "Run by rotate-logs.sh after the hygiene pass; one run takes about a minute (du, stat, df only; no Drive file hydrates). Output in ~/Library/Application Support/exobrain/disk-report/ (history.jsonl, latest.json, latest.md). Fixed buckets and tolerances are the SERIES table at the top of the script; a fixed bucket's baseline is the first report on or after its fixed_since date. The session-start hook reads latest.json. /usr/bin/python3 (3.9) compatible."
+  },
+  {
     "name": "dolphin-happy-mode",
     "command": "python3 flipper/dolphin-happy-mode.py {show|patch} <state-file>",
     "repo_dir": "/Users/alexhedtke/Documents/Exobrain harness/flipper",
@@ -278,6 +294,14 @@
     "source": "built",
     "added": "2026-10-12",
     "notes": "Dribbble refuses bare curl; this uses headless Chromium with a normal user agent and fetches the images through the browser context. Saves only images 600 px wide or more plus og:image."
+  },
+  {
+    "name": "drive-cold-evict",
+    "command": "bash maintenance/drive-cold-evict.sh [--dry-run]",
+    "repo_dir": "maintenance",
+    "source": "built",
+    "added": "2026-12-01",
+    "notes": "Needs bin/drive-evict (Swift) and fileproviderctl. Rule: blocks > 0, size >= DRIVE_COLD_MIN_MB, max(mtime, Finder com.apple.lastuseddate#PS) older than DRIVE_COLD_DAYS (14); atime is NOT used (the indexer refreshes it). Pinned folders are skipped (pinned-decoration or ACTION_UNPIN YES); DRIVE_COLD_SKIP in config.sh adds more. State and log in ~/Library/Application Support/exobrain/disk-hygiene/. Mount absent = exit 0 without a state update; alerts (banner + Discord) only for a stuck upload over 7 days, over 10 percent failures two runs running, or a mount absent 14 days."
   },
   {
     "name": "duel-rpg-build-decks",
