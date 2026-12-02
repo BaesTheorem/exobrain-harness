@@ -175,7 +175,10 @@ def board_scores(teams):
             for team, ps in picks.items()}
 
 
-def load_actuals(season, week):
+ACTUALS_CACHE = HERE / ".cache" / "actuals-{season}.json"
+
+
+def load_actuals(season, week, final=False):
     """Every team's real starter total for one completed week.
 
     Summed from the lineups rather than read from ESPN's own `totalPoints`,
@@ -183,7 +186,22 @@ def load_actuals(season, week):
     therefore invisible in the standings for the better part of a day, and a
     simulator that trusted that field would silently run preseason numbers
     while looking like it had folded results in.
+
+    The per-week pull is the full ~11 MB league view, and a run reads every
+    completed week, so on a slow link (a phone hotspot) the fetches alone took
+    7 minutes a run and the Tuesday routine timed out (2026-12-01). A week
+    passed in as `final` (two or more weeks old, so ESPN's stat corrections
+    are in) is cached on disk by its totals and never fetched again.
     """
+    cache = pathlib.Path(str(ACTUALS_CACHE).format(season=season))
+    stored = {}
+    if final and cache.exists():
+        try:
+            stored = json.loads(cache.read_text())
+        except json.JSONDecodeError:
+            stored = {}
+        if str(week) in stored:
+            return {int(k): v for k, v in stored[str(week)].items()}
     cl = Espn(fresh=True)
     data = cl.league("mTeam", "mRoster", "mMatchup", period=week)
     out = {}
@@ -194,6 +212,12 @@ def load_actuals(season, week):
                 continue
             total += week_actual(e["playerPoolEntry"]["player"], season, week) or 0.0
         out[t["id"]] = round(total, 2)
+    if final and out and all(v > 0.0 for v in out.values()):
+        stored[str(week)] = out
+        cache.parent.mkdir(exist_ok=True)
+        tmp = cache.with_suffix(".tmp")
+        tmp.write_text(json.dumps(stored))
+        tmp.replace(cache)
     return out
 
 
@@ -221,7 +245,7 @@ def completed_weeks(season, games, reg, explicit=None):
         playing = {t for wk, h, a in games if wk == w for t in (h, a)}
         if not playing:
             continue
-        scores = load_actuals(season, w)
+        scores = load_actuals(season, w, final=current is not None and w <= current - 2)
         if any(scores.get(t, 0.0) <= 0.0 for t in playing):
             break
         actuals[w] = scores
