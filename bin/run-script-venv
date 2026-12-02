@@ -1,0 +1,77 @@
+#!/bin/bash
+# run-script-venv: run a PEP 723 script from a stable .venv instead of uv's cache.
+#
+# Usage: run-script-venv [--sync-only] SCRIPT PYVER [VENV_DIR]
+#   SCRIPT    absolute path of a script with a "# /// script" dependency block
+#   PYVER     "3.14" (resolved to the uv-managed minor-stable interpreter when
+#             one is installed, so patch upgrades do not move it) or any
+#             --python spec uv accepts
+#   VENV_DIR  where the venv lives (default: <script dir>/.venv)
+#
+# Why: `uv run --script` builds the environment inside ~/.cache/uv and holds a
+# shared lock on the cache for the life of the process. Three daemons ran that
+# way, so `uv cache prune` could never run (it waits on the lock and then
+# times out), and the cache grew by about 20 GB a month. Worse, prune removes
+# EVERY cached script environment, so a forced prune would have deleted the
+# daemons' live environments (a lazy import then fails weeks later). A venv
+# next to the script is outside the cache: prune is safe, and no uv process
+# stays resident.
+#
+# The dependency block and PYVER are hashed into VENV_DIR/.script-sha. When the
+# hash changes, or the venv is missing, the venv is synced with
+# `uv sync --script --active` before the script starts. A sync failure with a
+# usable venv (offline, lock held) is logged and the script starts anyway; a
+# failure with no venv exits 75 after a pause so launchd KeepAlive retries.
+#
+# launchd use: ProgramArguments = mist-launch, /bin/bash, this file, SCRIPT, PYVER.
+set -uo pipefail
+
+log() { printf '%s run-script-venv: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >&2; }
+
+SYNC_ONLY=0
+if [ "${1:-}" = "--sync-only" ]; then SYNC_ONLY=1; shift; fi
+SCRIPT="${1:-}"; PYVER="${2:-}"; VENV="${3:-}"
+if [ -z "$SCRIPT" ] || [ -z "$PYVER" ]; then
+    echo "usage: run-script-venv [--sync-only] SCRIPT PYVER [VENV_DIR]" >&2; exit 64
+fi
+[ -f "$SCRIPT" ] || { log "no such script: $SCRIPT"; exit 66; }
+SCRIPT_DIR="$(cd "$(dirname "$SCRIPT")" && pwd)"
+[ -n "$VENV" ] || VENV="$SCRIPT_DIR/.venv"
+
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+UV="$(command -v uv || true)"
+
+# Resolve "3.14" to the uv-managed minor-stable interpreter when present.
+PY="$PYVER"
+if [[ "$PYVER" =~ ^[0-9]+\.[0-9]+$ ]]; then
+    arch="$(uname -m)"; [ "$arch" = "arm64" ] && arch="aarch64"
+    managed="$HOME/.local/share/uv/python/cpython-$PYVER-macos-$arch-none/bin/python$PYVER"
+    [ -x "$managed" ] && PY="$managed"
+fi
+
+block="$(awk 'f && /^# \/\/\/$/ {print; exit} /^# \/\/\/ script/ {f=1} f' "$SCRIPT")"
+if [ -z "$block" ]; then log "no '# /// script' block in $SCRIPT"; exit 65; fi
+want="$(printf '%s\n%s\n' "$block" "$PY" | shasum -a 256 | cut -d' ' -f1)"
+have="$(cat "$VENV/.script-sha" 2>/dev/null || true)"
+
+if [ ! -x "$VENV/bin/python" ] || [ "$want" != "$have" ]; then
+    if [ -z "$UV" ]; then
+        log "uv not found and venv needs a sync"
+        [ -x "$VENV/bin/python" ] || exit 69
+    else
+        log "syncing $VENV for $(basename "$SCRIPT") (python $PY)"
+        if VIRTUAL_ENV="$VENV" UV_LOCK_TIMEOUT="${UV_LOCK_TIMEOUT:-60}" UV_HTTP_TIMEOUT="${UV_HTTP_TIMEOUT:-30}" \
+            "$UV" sync --script "$SCRIPT" --active --python "$PY" >&2; then
+            printf '%s\n' "$want" > "$VENV/.script-sha.tmp" && mv -f "$VENV/.script-sha.tmp" "$VENV/.script-sha"
+            log "synced"
+        elif [ -x "$VENV/bin/python" ]; then
+            log "sync deferred (offline or cache lock); starting on the existing venv"
+        else
+            log "sync failed and no venv exists; retry in 60s"
+            sleep 60; exit 75
+        fi
+    fi
+fi
+
+[ "$SYNC_ONLY" = 1 ] && exit 0
+exec "$VENV/bin/python" "$SCRIPT"

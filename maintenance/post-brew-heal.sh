@@ -89,6 +89,9 @@ $HOME/Documents/claude-home/.venv/bin/python
 $HOME/Documents/claude-home/integrations/nest/.venv/bin/python
 $HOME/Documents/envelope-budget/.venv/bin/python
 $HOME/Documents/petkit-loki/.venv/bin/python
+$HOME/Documents/mist-console/.venv/bin/python
+$HOME/Documents/inbox-by-gmail-clone/.venv-server/bin/python
+$HOME/Documents/video-downloader/.venv/bin/python
 VENVS
 
 # -- 4. headline interpreters + playwright browser cache -------------------
