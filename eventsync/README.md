@@ -39,6 +39,7 @@ replaced by its expected result.
 | A venue that is not in `venues.json` holds the event | An incorrect address sends members to an incorrect venue |
 | A mirror that left its platform is not made again | A person removed it |
 | A platform error stops that lane for the run. Two runs with an error stop it until `probe` | A platform that refuses is left alone |
+| A network failure (timeout, DNS) never stops a lane. It sends a notification only after 12 hours | A short outage clears at the next run, so it is not worth a banner |
 
 The docstring of each module has an `INVARIANTS` block with the rules for that module.
 

@@ -471,13 +471,22 @@ def test_block_stops_the_lane_at_once_and_recovery_is_reported(ledger):
 
 def test_network_failure_never_stops_a_lane(ledger):
     fake = Fake(list_error=LaneError("no DNS", offline=True))
-    assert "lane down" in go([event()], fake, ledger).notes[0]
-    for _ in range(3):
-        assert go([event()], fake, ledger).notes == []
+    go([event()], fake, ledger)
+    hours = [4, 8, 12, 16]
+    notes = [go([event()], fake, ledger, now=NOW + h * 3600).notes for h in hours]
+    assert notes[0] == notes[1] == [] and "lane down for 12 h" in notes[2][0] and notes[3] == []
     assert ledger.lane("fake") == {**ledger.lane("fake"), "state": "down", "fails": 0}
     fake.list_error = None
-    run = go([event()], fake, ledger)
+    run = go([event()], fake, ledger, now=NOW + 20 * 3600)
     assert "fake: lane works again" in run.notes and [c[0] for c in fake.calls] == ["create", "publish"]
+
+
+def test_short_network_outage_sends_no_notification(ledger):
+    fake = Fake(list_error=LaneError("The read operation timed out", offline=True))
+    assert go([event()], fake, ledger).notes == []
+    fake.list_error = None
+    run = go([event()], fake, ledger, now=NOW + 4 * 3600)
+    assert run.notes == [] and ledger.lane("fake")["state"] == "ok"
 
 
 def test_write_error_stops_that_target_for_the_run(ledger):

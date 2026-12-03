@@ -36,6 +36,7 @@ from evsync.ledger import LIVE_STATES, Ledger
 
 SKIP = "(skip)"
 AMBIGUOUS = "(ambiguous)"
+OFFLINE_GRACE = 12 * 3600  # seconds a lane can stay unreachable before a run reports it (approximately 3 runs)
 PLANNED, DONE, FAILED, BY_HAND = "planned", "done", "failed", "by hand"
 
 
@@ -654,17 +655,29 @@ class Run:
         lane["error"] = str(err)[:300]
         lane["at"] = iso_z(self.now)
         state = "stopped" if may_stop and not err.offline and (err.stop or lane["fails"] >= 2) else "down"
-        if lane.get("state") != state:
+        if lane.get("state") not in ("down", "stopped"):
+            lane["since"] = iso_z(self.now)
+        if err.offline and state == "down":
+            # A request that did not reach the platform is a deferral: a later run tries again.
+            # Report it only when the lane stays unreachable for longer than the grace period.
+            since = epoch(str(lane.get("since") or iso_z(self.now)))
+            if not lane.get("announced") and self.now - since >= OFFLINE_GRACE:
+                hours = (self.now - since) // 3600
+                self.notes.append(f"{name}: lane down for {hours} h: {err}.")
+                lane["announced"] = True
+        elif lane.get("state") != state or not lane.get("announced"):
             tail = f" It stays stopped until `eventsync probe {name}`." if state == "stopped" else ""
             self.notes.append(f"{name}: lane {state}: {err}.{tail}")
+            lane["announced"] = True
         lane["state"] = state
         self._save()
 
     def _lane_ok(self, name: str) -> None:
         lane = self.ledger.lane(name)
-        if lane.get("state") == "down":
+        if lane.get("state") == "down" and lane.get("announced"):
             self.notes.append(f"{name}: lane works again")
-        lane.update(state="ok", fails=0, error="")
+        lane.update(state="ok", fails=0, error="", announced=False)
+        lane.pop("since", None)
 
     def _save(self) -> None:
         self.ledger.save(self.now)
