@@ -221,6 +221,16 @@ That also **archives the client's replay** next to the log. Do it before the
 next game starts: EDOPro overwrites `_LastReplay.yrpX` every duel, and that
 file is the only full-information record of the one just played.
 
+**The bot stays seated after a duel, and the next duel can start at once.**
+After you record the result, start `$B/mist-duel-cli next --wait 580` again
+before you write the end-of-game message. Keep that poll running until Alex
+says he is done. On 2026-12-03 MIST stopped polling after a win. Alex started
+a rematch, the 240 s fallback made MIST's first play, and the replay of that
+game was overwritten before it could be archived. Also, `next` shows only the
+board. A drop in the deck count, a hand reset to 5, or LP back at 8000 means
+a new duel started: record the result of the previous duel with `--log` before
+you continue.
+
 Then offer a review. Don't force it; he may just want another game. If he does
 want one, or you noticed something in your own play, that's the next section.
 
