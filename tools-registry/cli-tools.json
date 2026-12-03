@@ -1018,6 +1018,14 @@
     "notes": "Narrate a note or piped text in Alex's cloned MIST voice. Slower than real time, so pre-render only. Needs serve.py running."
   },
   {
+    "name": "nearby-fit",
+    "command": "python3 job-search/nearby_fit.py {calibrate,text,live,score,report} --run <date>",
+    "repo_dir": "job-search",
+    "source": "built",
+    "added": "2026-12-03",
+    "notes": "Order: text, live, score, score --redo-thin, score --careful, report. Each model call is claude -p with no tools, no MCP server and MIST_UNATTENDED=1. Fast pass: Haiku 5.5, effort low, ten postings in one call. Careful pass: Opus 5.5, one posting in one call, for each fast score at or above 0.35 and each posting in or next to the field. Caches in the gitignored run folder: fit.jsonl, fit-careful.jsonl, text.jsonl, live.jsonl. A second run sends only what has no card. Workday answers HTTP 403 after a burst of description requests, and the text stage then leaves that host for a later run. Profile note path: NEARBY_FIT_PROFILE. Tune the rubric on the dev split only, and change RUBRIC_VERSION with it. Run with the harness .venv Python. Tests: tests/test_nearby_fit.py."
+  },
+  {
     "name": "nearby-jobs",
     "command": "python3 job-search/nearby.py all --miles 3",
     "repo_dir": "job-search",

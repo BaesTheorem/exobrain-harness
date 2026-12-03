@@ -188,6 +188,37 @@ Daily unattended discovery scan for the `/job-search` skill.
   and `state/nearby/boards.json` (shapes: `nearby-sites.example.json`,
   `nearby-boards.example.json`). The folder is not in the repo because the distances show
   where the home point is.
+- **`nearby_fit.py`** (added 2026-12-03) -- sorts the nearby list by fit. For each posting a
+  model fills the same scorecard that `fit-gate.py` checks on a listing note. A card has
+  one row for each line that decides who can do the work. Each row has a kind (knockout,
+  required, core) and a verdict (Met, Partial, Unmet) against the capability table in the
+  reference note. The script takes the weights, the row minimum and the threshold from
+  `fit-gate.py` and does the arithmetic itself. Pay and distance do not change the score.
+  - **Passes.** The fast pass sends ten postings in one call to a small model and covers
+    the full list. A card with less rows than the gate's minimum and a high score goes out
+    again (`--redo-thin`). The careful pass (`--careful`) sends one posting in one call to a
+    large model. It takes each posting with a fast score of 0.35 or more and each posting
+    in or next to the field. It also takes each hard-bar card that fits in its other rows.
+    A sort by a score with noise puts the lucky errors at the top, so the report uses the
+    careful card there.
+  - **Other stages.** `text` gets the description of each posting that came with a title
+    only. `live` asks Indeed which postings are open, and a closed posting goes to the end
+    of the list. `calibrate` measures the scorer against the postings that have a
+    hand-checked gate score. Tune the rubric on the `dev` split only.
+  - **Measured 2026-12-03 on the test split.** The fast pass agrees with the hand scores at
+    a rank correlation of 0.75 (282 cases, AUC 0.89 for a hand-card pass) and the careful
+    pass at 0.84 (80 cases). All 13 test cases in the careful fit band pass the gate by
+    hand, and 13 of 23 in the near band do. The two scorers are stricter than the hand cards
+    by approximately 0.08. The labeled postings all came from the IT and security lanes, so
+    the measures say less about a posting from a different trade.
+  - **Outputs.** `nearby-by-fit.csv` and `nearby-by-fit.md` in the run folder. The order is
+    the band (fit, near, thin card, low, hard bar, no score, closed), then the score, then
+    the distance.
+  - **Safety.** Each posting goes to the model in an UNTRUSTED block, and the model has no
+    tools. The reference note is read at run time, and the script holds no profile text.
+  - **Order of the commands.** `text`, `live`, `score`, `score --redo-thin`,
+    `score --careful`, `report`, each with `--run <date>`. A second run of a stage sends
+    only what has no card.
 - **`com.exobrain.job-scan.plist`** -- source copy of the launchd job. Runs daily at 09:00
   (deliberately staggered after the other morning jobs).
   The live copy is a **real file** at `~/Library/LaunchAgents/com.exobrain.job-scan.plist`

@@ -557,6 +557,7 @@ UNATTENDED_RUNNERS = [
     "transcript-processing/run-process-transcript.sh",
     "transcript-processing/run-process-supernote.sh",
     "job-search/run-job-scan.sh",
+    "job-search/nearby_fit.py",
     "salon-ramon/run-haircut-check.sh",
     "scripts/session_memory.py",
     "pokemon-go/pogocli.py",
