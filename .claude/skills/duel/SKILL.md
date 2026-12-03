@@ -1,8 +1,8 @@
 ---
 name: duel
-description: "Play Yu-Gi-Oh! against Alex in EDOPro, live, with MIST picking a deck from her roster and making every decision from this session; afterwards, review the game log to tune her decks and coach Alex. Use when Alex says 'duel me', 'let's duel', 'play yugioh', 'play against you', 'sit down at EDOPro', 'rematch', 'new duel', 'reconnect the bot', names a deck or format he wants to face, asks why the bot played something, or says 'review the game', 'coach me', 'how did I play', 'what should I have done', 'what was in my hand', 'tune your deck', 'how's your record'."
+description: "Play Yu-Gi-Oh! against Alex in EDOPro, live, with MIST picking a deck from her roster and making every decision from this session; afterwards, review the game log to tune her decks and coach Alex. Use when Alex says 'duel me', 'let's duel', 'play yugioh', 'play against you', 'sit down at EDOPro', 'rematch', 'new duel', 'reconnect the bot', names a deck or format he wants to face, asks why the bot played something, asks which cards in a format do something ('any spells that stop searching in Edison'), or says 'review the game', 'coach me', 'how did I play', 'what should I have done', 'what was in my hand', 'tune your deck', 'how's your record'."
 metadata:
-  repo: "/Users/alexhedtke/Documents/duelbot (local-only, no remote; read its README first)"
+  repo: "/Users/alexhedtke/Documents/duelbot (private GitHub remote; read its README first)"
   client: "/Applications/ProjectIgnis (EDOPro)"
   brain: "launchd com.exobrain.mist-duel-brain, http://127.0.0.1:8777, backend=live"
   coaching_note: "/Users/alexhedtke/Exobrain/Areas/Adventure & Creativity/Yu-Gi-Oh/Coaching.md"
@@ -242,6 +242,26 @@ you continue.
 
 Then offer a review. Don't force it; he may just want another game. If he does
 want one, or you noticed something in your own play, that's the next section.
+
+## Card questions
+
+Trigger: "is there a card that...", "any spells that stop X", "what does Y do
+in Edison", or a ruling that decides a play. Answer from the format's own pool,
+never from memory. A card you remember can be off the list (Glow-Up Bulb and
+Spore are not in the Edison pool) or Forbidden there (Monster Reborn).
+
+```
+$B/mist-cards -f "2010.03 TCG Edison" -t spell "cannot Special Summon"   # every pattern must match
+$B/mist-cards -f "2010.03 TCG Edison" -n "^Necrovalley"                   # by name
+$B/mist-cards -f "2005.4 GOAT" -t trap -x "the turn you activate" "negate"
+```
+
+A whitelist format prints the text of the print that the list points at, so a
+`(Pre-Errata)` card reads the way that era played it. Modern wording varies
+(Rai-Oh says "Cards cannot be added from either player's Main Deck"), so search
+with two or three phrasings before you say that no card does something. When
+one interaction decides the answer, read the card's script under
+`/Applications/ProjectIgnis/script/` (pre-errata prints are in `script/pre-errata/`).
 
 ## Review mode
 
