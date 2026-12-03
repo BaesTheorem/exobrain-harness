@@ -210,16 +210,25 @@ Things the board render makes easy to get wrong anyway:
 
 ## 5. When the game ends
 
-Surrenders, disconnects and timeouts never reach the log, so **record the
-result before anything else**, from your point of view:
+**The brain records the result itself.** Its replay watcher reads EDOPro's
+`_LastReplay.yrpX` every 2 s. When the engine's WIN message appears (LP to 0,
+surrender, deck-out), the brain writes a `result` entry with `by: engine`,
+copies the replay next to the duel log, and closes that log so the next duel
+gets its own. If a new replay replaces the old one with no WIN message (a
+disconnect), it records `unknown` and still archives the replay. Then add the
+story from your point of view:
 
 ```
 $B/mist-duel-cli result win|loss|draw --note "surrendered at 2800 facing lethal"
 ```
 
-That also **archives the client's replay** next to the log. Do it before the
-next game starts: EDOPro overwrites `_LastReplay.yrpX` every duel, and that
-file is the only full-information record of the one just played.
+Use the manual command also when the log has no engine result. EDOPro
+overwrites `_LastReplay.yrpX` every duel, and that file is the only
+full-information record of the one just played.
+
+Cards that the engine shows you from his hand (Trap Dustshoot, a reveal) render
+as `Name (revealed)` in his hand. The executor sends each card's location, and
+the CLI reads the confirm message from the live replay.
 
 **The bot stays seated after a duel, and the next duel can start at once.**
 After you record the result, start `$B/mist-duel-cli next --wait 580` again
