@@ -1,0 +1,2561 @@
+{
+ "_about": "Candidate generations for car-tco. Each candidate merges over defaults[powertrain]; default failures scale with reliability_mult, extra_failures are the model's own. hldi_liab = mean of HLDI property damage and bodily injury indexes, hldi_phys = mean of collision and comprehensive (100 = average vehicle; IIHS-HLDI composite, model-year group named in each source). lifetime_miles = iSeeCars predicted lifespan unless marked 'assumed'. configs = [model year, odometer] at about 11,500 mi per year of age (median of the Kansas City listings). reliability_mult scales the generic failure hazards: the geometric mean of RepairPal's annual repair cost relative to the Corolla's and (NHTSA complaints per 100k sold relative to the Corolla of the same model years)^0.3. Complaints count every annoyance, so their spread is compressed. Where a model's complaints come mostly from a fault already in extra_failures, or from a recall that replaced the part, the NHTSA term is left out (Soul 2014-19 engine, Leaf battery, Bolt pack). For the Volt 2016-19, the power-loss complaints of the battery control module (BECM) fault, an estimated 46% of the total, are an extra failure, so they are taken out of the complaint count.",
+ "defaults": {
+  "gas": {
+   "real_world_factor": 0.93,
+   "cold_short_penalty": 0.18,
+   "cold_penalty": 0.11,
+   "road_trip_factor": 1.12,
+   "maint_base": 280,
+   "maint_per_mile": 0.025,
+   "maint_age_growth": 0.04,
+   "lifetime_miles_sigma": 0.25,
+   "failures": [
+    {
+     "name": "major repair",
+     "by": "age",
+     "cost": 1500,
+     "once": false,
+     "hazard": [
+      [
+       0,
+       0.01
+      ],
+      [
+       5,
+       0.025
+      ],
+      [
+       10,
+       0.04
+      ],
+      [
+       15,
+       0.055
+      ],
+      [
+       20,
+       0.07
+      ]
+     ]
+    },
+    {
+     "name": "engine or transmission",
+     "by": "miles",
+     "cost": 4500,
+     "once": false,
+     "hazard": [
+      [
+       0,
+       0.002
+      ],
+      [
+       100000,
+       0.01
+      ],
+      [
+       150000,
+       0.02
+      ],
+      [
+       200000,
+       0.035
+      ]
+     ]
+    }
+   ]
+  },
+  "hybrid": {
+   "real_world_factor": 0.9,
+   "cold_short_penalty": 0.27,
+   "cold_penalty": 0.24,
+   "road_trip_factor": 0.97,
+   "maint_base": 270,
+   "maint_per_mile": 0.021,
+   "maint_age_growth": 0.04,
+   "lifetime_miles_sigma": 0.25,
+   "failures": [
+    {
+     "name": "major repair",
+     "by": "age",
+     "cost": 1500,
+     "once": false,
+     "hazard": [
+      [
+       0,
+       0.01
+      ],
+      [
+       5,
+       0.025
+      ],
+      [
+       10,
+       0.04
+      ],
+      [
+       15,
+       0.055
+      ],
+      [
+       20,
+       0.07
+      ]
+     ]
+    },
+    {
+     "name": "engine or transaxle",
+     "by": "miles",
+     "cost": 4000,
+     "once": false,
+     "hazard": [
+      [
+       0,
+       0.0015
+      ],
+      [
+       100000,
+       0.008
+      ],
+      [
+       150000,
+       0.016
+      ],
+      [
+       200000,
+       0.028
+      ]
+     ]
+    }
+   ]
+  },
+  "phev": {
+   "cold_short_penalty": 0.27,
+   "cold_penalty": 0.3,
+   "road_trip_factor": 0.97,
+   "maint_base": 230,
+   "maint_per_mile": 0.02,
+   "maint_age_growth": 0.04,
+   "lifetime_miles_sigma": 0.25,
+   "failures": [
+    {
+     "name": "major repair",
+     "by": "age",
+     "cost": 1600,
+     "once": false,
+     "hazard": [
+      [
+       0,
+       0.011
+      ],
+      [
+       5,
+       0.027
+      ],
+      [
+       10,
+       0.044
+      ],
+      [
+       15,
+       0.06
+      ],
+      [
+       20,
+       0.075
+      ]
+     ]
+    },
+    {
+     "name": "engine or transaxle",
+     "by": "miles",
+     "cost": 4500,
+     "once": false,
+     "hazard": [
+      [
+       0,
+       0.0015
+      ],
+      [
+       100000,
+       0.008
+      ],
+      [
+       150000,
+       0.016
+      ],
+      [
+       200000,
+       0.028
+      ]
+     ]
+    }
+   ]
+  },
+  "ev": {
+   "cold_penalty": 0.28,
+   "road_trip_factor": 1.2,
+   "maint_base": 150,
+   "maint_per_mile": 0.018,
+   "maint_age_growth": 0.04,
+   "lifetime_miles_sigma": 0.3,
+   "failures": [
+    {
+     "name": "major repair",
+     "by": "age",
+     "cost": 1800,
+     "once": false,
+     "hazard": [
+      [
+       0,
+       0.008
+      ],
+      [
+       5,
+       0.02
+      ],
+      [
+       10,
+       0.035
+      ],
+      [
+       15,
+       0.05
+      ],
+      [
+       20,
+       0.06
+      ]
+     ]
+    },
+    {
+     "name": "drive unit",
+     "by": "miles",
+     "cost": 4000,
+     "once": false,
+     "hazard": [
+      [
+       0,
+       0.001
+      ],
+      [
+       100000,
+       0.006
+      ],
+      [
+       150000,
+       0.012
+      ],
+      [
+       200000,
+       0.02
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ "candidates": [
+  {
+   "key": "corolla_e170",
+   "label": "Toyota Corolla (2014-19)",
+   "model": "corolla",
+   "powertrain": "gas",
+   "years": [
+    2014,
+    2019
+   ],
+   "mpg": 32,
+   "lifetime_miles": 163888,
+   "reliability_mult": 1.0,
+   "hldi_liab": 123.5,
+   "hldi_phys": 99.5,
+   "configs": [
+    [
+     2015,
+     132000
+    ],
+    [
+     2017,
+     109000
+    ],
+    [
+     2019,
+     86000
+    ]
+   ],
+   "notes": [
+    "AEB standard from 2017; 2014-16 small overlap Marginal (IIHS)",
+    "CR recommends 2014-16 used; 2019 a top pick"
+   ],
+   "sources": [
+    "EPA 31-32 mpg (fueleconomy.gov API)",
+    "RepairPal 4.5/5, $362/yr, 7% severe",
+    "HLDI Corolla 2016-18",
+    "iSeeCars"
+   ]
+  },
+  {
+   "key": "corolla_e210",
+   "label": "Toyota Corolla (2020-24)",
+   "model": "corolla",
+   "powertrain": "gas",
+   "years": [
+    2020,
+    2024
+   ],
+   "mpg": 34,
+   "lifetime_miles": 163888,
+   "reliability_mult": 1.0,
+   "hldi_liab": 120.5,
+   "hldi_phys": 107.5,
+   "configs": [
+    [
+     2020,
+     74000
+    ],
+    [
+     2021,
+     63000
+    ],
+    [
+     2023,
+     40000
+    ]
+   ],
+   "notes": [
+    "AEB standard; all IIHS crash tests Good, updated side Acceptable"
+   ],
+   "sources": [
+    "EPA 33-35 mpg",
+    "HLDI Corolla 2019-21",
+    "J.D. Power 2026 VDS model award"
+   ]
+  },
+  {
+   "key": "civic_10",
+   "label": "Honda Civic 2.0 (2016-21)",
+   "model": "civic",
+   "powertrain": "gas",
+   "years": [
+    2016,
+    2021
+   ],
+   "mpg": 33,
+   "lifetime_miles": 185325,
+   "reliability_mult": 1.15,
+   "hldi_liab": 120,
+   "hldi_phys": 99.5,
+   "configs": [
+    [
+     2016,
+     120000
+    ],
+    [
+     2018,
+     97000
+    ],
+    [
+     2020,
+     74000
+    ]
+   ],
+   "notes": [
+    "Buy the 2.0 (LX, Sport); the 2016-18 1.5T oil-dilution extension has expired",
+    "AEB standard on 2020+ sedans"
+   ],
+   "sources": [
+    "EPA 2.0 CVT 33-34 mpg",
+    "RepairPal 4.5/5, $368/yr, 10% severe, 0.2 visits",
+    "HLDI Civic 2016-18",
+    "Honda bulletin 2019-04-05 (NHTSA MC-10158743)"
+   ]
+  },
+  {
+   "key": "fit_gk",
+   "label": "Honda Fit (2015-20)",
+   "model": "fit",
+   "powertrain": "gas",
+   "years": [
+    2015,
+    2020
+   ],
+   "mpg": 35,
+   "lifetime_miles": 189121,
+   "reliability_mult": 1.3,
+   "hldi_liab": 98.5,
+   "hldi_phys": 73.5,
+   "configs": [
+    [
+     2016,
+     120000
+    ],
+    [
+     2018,
+     97000
+    ],
+    [
+     2020,
+     74000
+    ]
+   ],
+   "notes": [
+    "Hatchback with Magic Seat, the closest gas car to the Soul's cargo room",
+    "AEB never standard; headlights Poor/Marginal (IIHS)"
+   ],
+   "sources": [
+    "EPA CVT 36, AV-S7 33-34 mpg",
+    "RepairPal 4.5/5, $390/yr",
+    "HLDI Fit 2016-18",
+    "CR recommends 2016"
+   ]
+  },
+  {
+   "key": "mazda3_bm",
+   "label": "Mazda3 (2014-18)",
+   "model": "mazda3",
+   "powertrain": "gas",
+   "years": [
+    2014,
+    2018
+   ],
+   "mpg": 32,
+   "lifetime_miles": 172533,
+   "reliability_mult": 1.25,
+   "hldi_liab": 100,
+   "hldi_phys": 82,
+   "configs": [
+    [
+     2015,
+     132000
+    ],
+    [
+     2017,
+     109000
+    ],
+    [
+     2018,
+     97000
+    ]
+   ],
+   "notes": [
+    "Conventional 6-speed automatic (no CVT)",
+    "CR recommends 2015 and 2017"
+   ],
+   "sources": [
+    "EPA 2.0 33, 2.5 31 mpg",
+    "RepairPal 4.0/5, $433/yr, 10% severe, 0.3 visits",
+    "HLDI Mazda 3 sedan and hatchback 2016-18"
+   ]
+  },
+  {
+   "key": "mazda3_bp",
+   "label": "Mazda3 (2019-23)",
+   "model": "mazda3",
+   "powertrain": "gas",
+   "years": [
+    2019,
+    2023
+   ],
+   "mpg": 30,
+   "lifetime_miles": 172533,
+   "reliability_mult": 1.2,
+   "hldi_liab": 109.5,
+   "hldi_phys": 109,
+   "configs": [
+    [
+     2019,
+     86000
+    ],
+    [
+     2021,
+     63000
+    ],
+    [
+     2023,
+     40000
+    ]
+   ],
+   "notes": [
+    "AEB standard; all IIHS tests Good"
+   ],
+   "sources": [
+    "EPA 30-31 mpg",
+    "HLDI Mazda 3 2019-21",
+    "RepairPal"
+   ]
+  },
+  {
+   "key": "soul_ps",
+   "label": "Kia Soul (2014-19)",
+   "model": "soul",
+   "powertrain": "gas",
+   "years": [
+    2014,
+    2019
+   ],
+   "mpg": 27,
+   "lifetime_miles": 147467,
+   "reliability_mult": 1.3,
+   "hldi_liab": 119.5,
+   "hldi_phys": 78,
+   "theft_extra": 0.005,
+   "configs": [
+    [
+     2015,
+     132000
+    ],
+    [
+     2017,
+     109000
+    ],
+    [
+     2019,
+     86000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "engine (rod bearing)",
+     "by": "miles",
+     "cost": 6000,
+     "once": true,
+     "hazard": [
+      [
+       60000,
+       0.006
+      ],
+      [
+       100000,
+       0.02
+      ],
+      [
+       150000,
+       0.03
+      ]
+     ],
+     "warranty_age": 15,
+     "warranty_miles": 150000,
+     "warranty_share": 0.7
+    }
+   ],
+   "notes": [
+    "The owner's old car (a 2015)",
+    "Engine cover 15 yr/150k for later owners, rod bearings only, needs the KSDS update",
+    "Key-start trims are theft targets",
+    "AEB optional"
+   ],
+   "sources": [
+    "EPA 26-27 mpg",
+    "RepairPal 4.5/5, $437/yr",
+    "CarComplaints: engine failures $4,600-8,300 at 89-101k mi",
+    "Kia press release 2022-09-26; Hyundai/Kia bulletin (NHTSA MC-10240082)",
+    "HLDI Soul 2016-18"
+   ]
+  },
+  {
+   "key": "soul_sk3",
+   "label": "Kia Soul (2020-25)",
+   "model": "soul",
+   "powertrain": "gas",
+   "years": [
+    2020,
+    2025
+   ],
+   "mpg": 30,
+   "lifetime_miles": 147467,
+   "reliability_mult": 1.3,
+   "hldi_liab": 117.5,
+   "hldi_phys": 79.5,
+   "theft_extra": 0.003,
+   "configs": [
+    [
+     2020,
+     74000
+    ],
+    [
+     2022,
+     52000
+    ],
+    [
+     2023,
+     40000
+    ]
+   ],
+   "notes": [
+    "Same shape as the owner's old Soul; AEB still optional through 2022"
+   ],
+   "sources": [
+    "EPA 2.0 IVT 30 mpg",
+    "HLDI Soul 2019-21",
+    "RepairPal"
+   ]
+  },
+  {
+   "key": "elantra_ad",
+   "label": "Hyundai Elantra (2017-20)",
+   "model": "elantra",
+   "powertrain": "gas",
+   "years": [
+    2017,
+    2020
+   ],
+   "mpg": 33,
+   "lifetime_miles": 135276,
+   "reliability_mult": 1.45,
+   "hldi_liab": 131.5,
+   "hldi_phys": 115,
+   "theft_extra": 0.005,
+   "configs": [
+    [
+     2017,
+     109000
+    ],
+    [
+     2019,
+     86000
+    ],
+    [
+     2020,
+     74000
+    ]
+   ],
+   "notes": [
+    "CR recommends only the 2019",
+    "Not covered by the engine settlement",
+    "Key-start trims are theft targets"
+   ],
+   "sources": [
+    "EPA 2.0 32-33 mpg",
+    "RepairPal 4.5/5, $452/yr",
+    "HLDI Elantra 2016-18"
+   ]
+  },
+  {
+   "key": "elantra_cn7",
+   "label": "Hyundai Elantra (2021-23)",
+   "model": "elantra",
+   "powertrain": "gas",
+   "years": [
+    2021,
+    2023
+   ],
+   "mpg": 35,
+   "lifetime_miles": 135276,
+   "reliability_mult": 1.25,
+   "hldi_liab": 135.5,
+   "hldi_phys": 121.5,
+   "configs": [
+    [
+     2021,
+     63000
+    ],
+    [
+     2022,
+     52000
+    ],
+    [
+     2023,
+     40000
+    ]
+   ],
+   "notes": [
+    "AEB standard"
+   ],
+   "sources": [
+    "EPA 2.0 IVT 35-37 mpg",
+    "HLDI Elantra 2022-24"
+   ]
+  },
+  {
+   "key": "forte_bd",
+   "label": "Kia Forte (2019-23)",
+   "model": "forte",
+   "powertrain": "gas",
+   "years": [
+    2019,
+    2023
+   ],
+   "mpg": 33,
+   "lifetime_miles": 141321,
+   "reliability_mult": 1.15,
+   "hldi_liab": 146.5,
+   "hldi_phys": 118,
+   "theft_extra": 0.003,
+   "configs": [
+    [
+     2019,
+     86000
+    ],
+    [
+     2021,
+     63000
+    ],
+    [
+     2023,
+     40000
+    ]
+   ],
+   "notes": [
+    "IIHS updated side test Poor",
+    "Highest HLDI losses of the small cars"
+   ],
+   "sources": [
+    "EPA 2.0 IVT 33-34 mpg",
+    "RepairPal 4.5/5, $451/yr",
+    "HLDI Forte 2019-21"
+   ]
+  },
+  {
+   "key": "camry_xv70",
+   "label": "Toyota Camry 2.5 (2018-22)",
+   "model": "camry",
+   "powertrain": "gas",
+   "years": [
+    2018,
+    2022
+   ],
+   "mpg": 32,
+   "lifetime_miles": 171942,
+   "reliability_mult": 1.1,
+   "hldi_liab": 96,
+   "hldi_phys": 115,
+   "configs": [
+    [
+     2018,
+     97000
+    ],
+    [
+     2020,
+     74000
+    ],
+    [
+     2022,
+     52000
+    ]
+   ],
+   "notes": [
+    "Midsize; IIHS updated side test Poor",
+    "AEB standard"
+   ],
+   "sources": [
+    "EPA 32-34 mpg",
+    "RepairPal 4.0/5, $388/yr",
+    "HLDI Camry 2019-21",
+    "J.D. Power 2026 VDS model award"
+   ]
+  },
+  {
+   "key": "accord_10",
+   "label": "Honda Accord 1.5T (2018-22)",
+   "model": "accord",
+   "powertrain": "gas",
+   "years": [
+    2018,
+    2022
+   ],
+   "mpg": 33,
+   "lifetime_miles": 168114,
+   "reliability_mult": 1.35,
+   "hldi_liab": 100,
+   "hldi_phys": 110,
+   "configs": [
+    [
+     2018,
+     97000
+    ],
+    [
+     2020,
+     74000
+    ],
+    [
+     2022,
+     52000
+    ]
+   ],
+   "notes": [
+    "Midsize; HLDI figures assumed (no row found)",
+    "CarComplaints shows 320 complaints for 2018"
+   ],
+   "sources": [
+    "EPA 1.5T 33 mpg",
+    "iSeeCars",
+    "CarComplaints"
+   ]
+  },
+  {
+   "key": "es350",
+   "label": "Lexus ES 350 (2013-18)",
+   "model": "es350",
+   "powertrain": "gas",
+   "years": [
+    2013,
+    2018
+   ],
+   "mpg": 24,
+   "lifetime_miles": 141171,
+   "reliability_mult": 0.95,
+   "hldi_liab": 100,
+   "hldi_phys": 115,
+   "configs": [
+    [
+     2013,
+     155000
+    ],
+    [
+     2015,
+     132000
+    ],
+    [
+     2018,
+     97000
+    ]
+   ],
+   "notes": [
+    "Luxury V6 sedan, for comparison; HLDI figures assumed"
+   ],
+   "sources": [
+    "EPA 24 mpg (V6)",
+    "iSeeCars"
+   ]
+  },
+  {
+   "key": "prius_gen3",
+   "label": "Toyota Prius (2010-15)",
+   "model": "prius",
+   "powertrain": "hybrid",
+   "years": [
+    2010,
+    2015
+   ],
+   "mpg": 48,
+   "lifetime_miles": 192228,
+   "reliability_mult": 1.35,
+   "hldi_liab": 106,
+   "hldi_phys": 103,
+   "configs": [
+    [
+     2012,
+     167000
+    ],
+    [
+     2014,
+     144000
+    ],
+    [
+     2015,
+     132000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "hybrid battery",
+     "by": "age",
+     "cost": 2000,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.002
+      ],
+      [
+       8,
+       0.01
+      ],
+      [
+       12,
+       0.025
+      ],
+      [
+       16,
+       0.045
+      ],
+      [
+       20,
+       0.065
+      ]
+     ]
+    },
+    {
+     "name": "head gasket / EGR",
+     "by": "miles",
+     "cost": 3000,
+     "once": true,
+     "hazard": [
+      [
+       100000,
+       0.004
+      ],
+      [
+       150000,
+       0.015
+      ],
+      [
+       200000,
+       0.03
+      ]
+     ]
+    }
+   ],
+   "notes": [
+    "Inverter covered 20 years from first use, no mileage limit (Toyota 23TE02/23TE03)",
+    "Avoid 2010-11 (oil consumption)",
+    "CR recommends 2012-15"
+   ],
+   "sources": [
+    "EPA 48 mpg; owners 48.9 (n=50)",
+    "RepairPal 4.0/5, $408/yr, 11% severe, 0.5 visits",
+    "Toyota dealer letter NHTSA MC-10240056",
+    "Battery: reman $1,399-2,099 (Greentec), independent $1,500-2,500",
+    "Head gasket $2,000-4,300 at independents (forum reports)",
+    "HLDI Prius 2014-16",
+    "Battery hazard: assumption, no fleet failure rate found"
+   ]
+  },
+  {
+   "key": "prius_gen4",
+   "label": "Toyota Prius (2016-22)",
+   "model": "prius",
+   "powertrain": "hybrid",
+   "years": [
+    2016,
+    2022
+   ],
+   "mpg": 52,
+   "lifetime_miles": 192228,
+   "reliability_mult": 1.2,
+   "hldi_liab": 88,
+   "hldi_phys": 107.5,
+   "configs": [
+    [
+     2016,
+     120000
+    ],
+    [
+     2018,
+     97000
+    ],
+    [
+     2020,
+     74000
+    ],
+    [
+     2022,
+     52000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "hybrid battery",
+     "by": "age",
+     "cost": 2500,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.002
+      ],
+      [
+       8,
+       0.01
+      ],
+      [
+       12,
+       0.025
+      ],
+      [
+       16,
+       0.045
+      ],
+      [
+       20,
+       0.065
+      ]
+     ],
+     "warranty_age": {
+      "2016": 8,
+      "2020": 10
+     },
+     "warranty_miles": {
+      "2016": 100000,
+      "2020": 150000
+     }
+    }
+   ],
+   "notes": [
+    "2020+ battery warranty 10 yr/150k transfers to later owners",
+    "AEB standard from 2017"
+   ],
+   "sources": [
+    "EPA 52 mpg (Eco 56)",
+    "Toyota press release: MY2020 10 yr/150k, covers all subsequent owners",
+    "CarComplaints: 12, 5, 6 complaints for 2017-19",
+    "HLDI Prius 2019-21",
+    "Battery $1,350-2,350 independent, about $3,000 dealer"
+   ]
+  },
+  {
+   "key": "prius_c",
+   "label": "Toyota Prius c (2012-19)",
+   "model": "prius_c",
+   "powertrain": "hybrid",
+   "years": [
+    2012,
+    2019
+   ],
+   "mpg": 48,
+   "lifetime_miles": 180342,
+   "reliability_mult": 1.2,
+   "hldi_liab": 107,
+   "hldi_phys": 98,
+   "configs": [
+    [
+     2014,
+     144000
+    ],
+    [
+     2016,
+     120000
+    ],
+    [
+     2018,
+     97000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "hybrid battery",
+     "by": "age",
+     "cost": 2500,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.002
+      ],
+      [
+       8,
+       0.01
+      ],
+      [
+       12,
+       0.025
+      ],
+      [
+       16,
+       0.045
+      ],
+      [
+       20,
+       0.065
+      ]
+     ]
+    }
+   ],
+   "notes": [
+    "Subcompact hatch; slow and loud at highway speed",
+    "CR recommends 2013-16"
+   ],
+   "sources": [
+    "EPA 46-50 mpg; owners 53.2 (n=10)",
+    "RepairPal 4.5/5, $383/yr",
+    "HLDI Prius c 2016-18"
+   ]
+  },
+  {
+   "key": "corolla_hybrid",
+   "label": "Toyota Corolla Hybrid (2020-24)",
+   "model": "corolla_hybrid",
+   "powertrain": "hybrid",
+   "years": [
+    2020,
+    2024
+   ],
+   "mpg": 51,
+   "lifetime_miles": 185000,
+   "reliability_mult": 1.05,
+   "hldi_liab": 121,
+   "hldi_phys": 120.5,
+   "configs": [
+    [
+     2020,
+     74000
+    ],
+    [
+     2022,
+     52000
+    ],
+    [
+     2023,
+     40000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "hybrid battery",
+     "by": "age",
+     "cost": 2800,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.002
+      ],
+      [
+       8,
+       0.01
+      ],
+      [
+       12,
+       0.025
+      ],
+      [
+       16,
+       0.045
+      ],
+      [
+       20,
+       0.065
+      ]
+     ],
+     "warranty_age": 10,
+     "warranty_miles": 150000
+    }
+   ],
+   "notes": [
+    "Battery warranty 10 yr/150k transfers",
+    "CR hybrid pick under $20k; 48 mpg in CR testing",
+    "lifetime miles assumed (Prius-like)"
+   ],
+   "sources": [
+    "EPA 50-52 mpg",
+    "Toyota press release MY2020+",
+    "CR best used cars",
+    "HLDI Corolla hybrid 2019-21"
+   ]
+  },
+  {
+   "key": "camry_hybrid",
+   "label": "Toyota Camry Hybrid (2018-22)",
+   "model": "camry_hybrid",
+   "powertrain": "hybrid",
+   "years": [
+    2018,
+    2022
+   ],
+   "mpg": 50,
+   "lifetime_miles": 181536,
+   "reliability_mult": 1.1,
+   "hldi_liab": 100,
+   "hldi_phys": 123,
+   "configs": [
+    [
+     2018,
+     97000
+    ],
+    [
+     2020,
+     74000
+    ],
+    [
+     2022,
+     52000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "hybrid battery",
+     "by": "age",
+     "cost": 3000,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.002
+      ],
+      [
+       8,
+       0.01
+      ],
+      [
+       12,
+       0.025
+      ],
+      [
+       16,
+       0.045
+      ],
+      [
+       20,
+       0.065
+      ]
+     ],
+     "warranty_age": {
+      "2018": 8,
+      "2020": 10
+     },
+     "warranty_miles": {
+      "2018": 100000,
+      "2020": 150000
+     }
+    }
+   ],
+   "notes": [
+    "Midsize; IIHS updated side test Poor",
+    "LE trim 52 mpg, others 46"
+   ],
+   "sources": [
+    "EPA 46-52 mpg",
+    "CR: much better than average reliability 2010-2025",
+    "HLDI Camry hybrid 2019-21"
+   ]
+  },
+  {
+   "key": "insight_3",
+   "label": "Honda Insight (2019-22)",
+   "model": "insight",
+   "powertrain": "hybrid",
+   "years": [
+    2019,
+    2022
+   ],
+   "mpg": 51,
+   "lifetime_miles": 185000,
+   "reliability_mult": 1.3,
+   "hldi_liab": 89.5,
+   "hldi_phys": 93,
+   "configs": [
+    [
+     2019,
+     86000
+    ],
+    [
+     2020,
+     74000
+    ],
+    [
+     2022,
+     52000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "hybrid battery",
+     "by": "age",
+     "cost": 3500,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.0024
+      ],
+      [
+       8,
+       0.012
+      ],
+      [
+       12,
+       0.03
+      ],
+      [
+       16,
+       0.054
+      ],
+      [
+       20,
+       0.078
+      ]
+     ],
+     "warranty_age": 8,
+     "warranty_miles": 100000
+    }
+   ],
+   "notes": [
+    "Civic-based hybrid sedan; AEB standard",
+    "lifetime miles and battery cost assumed"
+   ],
+   "sources": [
+    "EPA 48-52 mpg; owners 53.5 (n=8)",
+    "RepairPal 4.0/5, $392/yr",
+    "HLDI Insight 2019-21"
+   ]
+  },
+  {
+   "key": "accord_hybrid",
+   "label": "Honda Accord Hybrid (2018-22)",
+   "model": "accord_hybrid",
+   "powertrain": "hybrid",
+   "years": [
+    2018,
+    2022
+   ],
+   "mpg": 47,
+   "lifetime_miles": 194657,
+   "reliability_mult": 1.3,
+   "hldi_liab": 100,
+   "hldi_phys": 110,
+   "configs": [
+    [
+     2018,
+     97000
+    ],
+    [
+     2020,
+     74000
+    ],
+    [
+     2022,
+     52000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "hybrid battery",
+     "by": "age",
+     "cost": 3500,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.0024
+      ],
+      [
+       8,
+       0.012
+      ],
+      [
+       12,
+       0.03
+      ],
+      [
+       16,
+       0.054
+      ],
+      [
+       20,
+       0.078
+      ]
+     ],
+     "warranty_age": 8,
+     "warranty_miles": 100000
+    }
+   ],
+   "notes": [
+    "Midsize; HLDI figures and battery cost assumed"
+   ],
+   "sources": [
+    "EPA 44-48 mpg",
+    "iSeeCars 194,657 mi (highest of the candidates)"
+   ]
+  },
+  {
+   "key": "ioniq_hybrid",
+   "label": "Hyundai Ioniq Hybrid (2017-22)",
+   "model": "ioniq_hybrid",
+   "powertrain": "hybrid",
+   "years": [
+    2017,
+    2022
+   ],
+   "mpg": 56,
+   "lifetime_miles": 150000,
+   "reliability_mult": 1.4,
+   "hldi_liab": 113.5,
+   "hldi_phys": 129,
+   "configs": [
+    [
+     2017,
+     109000
+    ],
+    [
+     2019,
+     86000
+    ],
+    [
+     2021,
+     63000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "hybrid battery",
+     "by": "age",
+     "cost": 3500,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.0024
+      ],
+      [
+       8,
+       0.012
+      ],
+      [
+       12,
+       0.03
+      ],
+      [
+       16,
+       0.054
+      ],
+      [
+       20,
+       0.078
+      ]
+     ],
+     "warranty_age": 10,
+     "warranty_miles": 100000
+    }
+   ],
+   "notes": [
+    "Best mpg of any non-plug car",
+    "2017-18 repeat recalls (power relay, clutch actuator): check VIN",
+    "Hyundai battery terms for later owners not verified; lifetime miles assumed"
+   ],
+   "sources": [
+    "EPA 55-59 mpg; owners 56.8 (n=4)",
+    "NHTSA recalls 18V-260, 18V-704, 22V-459",
+    "HLDI Ioniq hybrid 2019-21"
+   ]
+  },
+  {
+   "key": "elantra_hybrid",
+   "label": "Hyundai Elantra Hybrid (2021-23)",
+   "model": "elantra_hybrid",
+   "powertrain": "hybrid",
+   "years": [
+    2021,
+    2023
+   ],
+   "mpg": 52,
+   "lifetime_miles": 150000,
+   "reliability_mult": 1.2,
+   "hldi_liab": 131,
+   "hldi_phys": 129,
+   "configs": [
+    [
+     2021,
+     63000
+    ],
+    [
+     2023,
+     40000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "hybrid battery",
+     "by": "age",
+     "cost": 3500,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.0024
+      ],
+      [
+       8,
+       0.012
+      ],
+      [
+       12,
+       0.03
+      ],
+      [
+       16,
+       0.054
+      ],
+      [
+       20,
+       0.078
+      ]
+     ],
+     "warranty_age": 10,
+     "warranty_miles": 100000
+    }
+   ],
+   "notes": [
+    "Battery terms for later owners not verified; lifetime miles assumed"
+   ],
+   "sources": [
+    "EPA 50-54 mpg",
+    "HLDI Elantra hybrid 2022-24"
+   ]
+  },
+  {
+   "key": "niro_hybrid",
+   "label": "Kia Niro Hybrid (2017-22)",
+   "model": "niro_hybrid",
+   "powertrain": "hybrid",
+   "years": [
+    2017,
+    2022
+   ],
+   "mpg": 48,
+   "lifetime_miles": 150000,
+   "reliability_mult": 1.1,
+   "hldi_liab": 118.5,
+   "hldi_phys": 83,
+   "configs": [
+    [
+     2018,
+     97000
+    ],
+    [
+     2020,
+     74000
+    ],
+    [
+     2022,
+     52000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "hybrid battery",
+     "by": "age",
+     "cost": 3500,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.0024
+      ],
+      [
+       8,
+       0.012
+      ],
+      [
+       12,
+       0.03
+      ],
+      [
+       16,
+       0.054
+      ],
+      [
+       20,
+       0.078
+      ]
+     ],
+     "warranty_age": 10,
+     "warranty_miles": 100000
+    }
+   ],
+   "notes": [
+    "Tall hatch like the Soul (IIHS files it as a small SUV)",
+    "Battery terms for later owners not verified; lifetime miles assumed"
+   ],
+   "sources": [
+    "EPA 43-50 mpg; owners 50.7 (n=7)",
+    "HLDI Niro hybrid 2019-21"
+   ]
+  },
+  {
+   "key": "fusion_hybrid",
+   "label": "Ford Fusion Hybrid (2013-20)",
+   "model": "fusion_hybrid",
+   "powertrain": "hybrid",
+   "years": [
+    2013,
+    2020
+   ],
+   "mpg": 42,
+   "lifetime_miles": 139773,
+   "reliability_mult": 1.85,
+   "hldi_liab": 122,
+   "hldi_phys": 106.5,
+   "configs": [
+    [
+     2015,
+     132000
+    ],
+    [
+     2017,
+     109000
+    ],
+    [
+     2019,
+     86000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "hybrid battery",
+     "by": "age",
+     "cost": 4000,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.0026
+      ],
+      [
+       8,
+       0.013
+      ],
+      [
+       12,
+       0.0325
+      ],
+      [
+       16,
+       0.0585
+      ],
+      [
+       20,
+       0.0845
+      ]
+     ]
+    }
+   ],
+   "notes": [
+    "Midsize; discontinued after 2020"
+   ],
+   "sources": [
+    "EPA 42 mpg; owners 43.6 (n=4)",
+    "RepairPal Fusion 4.0/5, $581/yr",
+    "HLDI Fusion hybrid 2016-18"
+   ]
+  },
+  {
+   "key": "ct200h",
+   "label": "Lexus CT 200h (2011-17)",
+   "model": "ct200h",
+   "powertrain": "hybrid",
+   "years": [
+    2011,
+    2017
+   ],
+   "mpg": 42,
+   "lifetime_miles": 169762,
+   "reliability_mult": 1.1,
+   "hldi_liab": 100,
+   "hldi_phys": 105,
+   "configs": [
+    [
+     2012,
+     167000
+    ],
+    [
+     2014,
+     144000
+    ],
+    [
+     2016,
+     120000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "hybrid battery",
+     "by": "age",
+     "cost": 2200,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.002
+      ],
+      [
+       8,
+       0.01
+      ],
+      [
+       12,
+       0.025
+      ],
+      [
+       16,
+       0.045
+      ],
+      [
+       20,
+       0.065
+      ]
+     ]
+    },
+    {
+     "name": "head gasket / EGR",
+     "by": "miles",
+     "cost": 3000,
+     "once": true,
+     "hazard": [
+      [
+       100000,
+       0.004
+      ],
+      [
+       150000,
+       0.015
+      ],
+      [
+       200000,
+       0.03
+      ]
+     ]
+    }
+   ],
+   "notes": [
+    "Lexus hatch on the Prius gen 3 drivetrain; HLDI figures assumed"
+   ],
+   "sources": [
+    "EPA 42 mpg",
+    "iSeeCars"
+   ]
+  },
+  {
+   "key": "volt_gen2",
+   "label": "Chevrolet Volt (2016-19)",
+   "model": "volt",
+   "powertrain": "phev",
+   "years": [
+    2016,
+    2019
+   ],
+   "mpg": 42,
+   "kwh_per_100mi": 31,
+   "ev_range": 53,
+   "cold_engine_share": 0.25,
+   "lifetime_miles": 139650,
+   "reliability_mult": 1.85,
+   "hldi_liab": 91,
+   "hldi_phys": 81,
+   "configs": [
+    [
+     2016,
+     120000
+    ],
+    [
+     2017,
+     109000
+    ],
+    [
+     2019,
+     86000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "traction battery",
+     "by": "age",
+     "cost": 5000,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.001
+      ],
+      [
+       8,
+       0.005
+      ],
+      [
+       12,
+       0.01
+      ],
+      [
+       16,
+       0.018
+      ],
+      [
+       20,
+       0.025
+      ]
+     ],
+     "warranty_age": 8,
+     "warranty_miles": 100000
+    },
+    {
+     "name": "battery control module (BECM)",
+     "by": "age",
+     "cost": 2500,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.03
+      ],
+      [
+       8,
+       0.023
+      ],
+      [
+       12,
+       0.021
+      ],
+      [
+       16,
+       0.018
+      ]
+     ],
+     "warranty_age": {
+      "2016": 15,
+      "2019": 8
+     },
+     "warranty_miles": {
+      "2016": 150000,
+      "2019": 100000
+     },
+     "warranty_share": {
+      "2016": 0.3,
+      "2019": 1.0
+     }
+    }
+   ],
+   "notes": [
+    "53 mi electric range covers all local driving",
+    "Engine runs for heat below 35°F (15°F with the 'very cold' setting)",
+    "2016-17 cars pay no Missouri PHEV fee",
+    "Discontinued 2019",
+    "Ask a Chevrolet dealer to check the VIN for Special Coverage N232432680 (BECM) and for a BECM that was already replaced (the new part is from a different supplier)"
+   ],
+   "sources": [
+    "EPA 53 mi, 31 kWh/100 mi, 42 mpg",
+    "GM bulletin NHTSA MC-10154296",
+    "INL test of a 2012 Volt",
+    "RepairPal 4.0/5, $550/yr, 9% severe, 0.4 visits",
+    "Pack $3,000 used to $8,499 reman",
+    "HLDI Volt 2016-18",
+    "BECM: NHTSA PE23022 closing resume, 15,436 manufacturer reports for 72,926 cars (2016-19), about 3%/yr; the hazard falls with age because some cars already have the new part",
+    "GM Special Coverage N232432680 (NHTSA MC-10251431, March 2024): 15 yr/150,000 mi on approximately 19,000 of the 2016-18 cars (warranty_share 0.3 = 19,000 / 63,394 sold in 2016-18)",
+    "BECM dealer quotes $2,400-2,500 out of warranty (gm-volt.com owner posts, 2024)",
+    "reliability_mult: NHTSA complaints less the BECM share (keyword match 51% of 1,141 against 9% for Corolla and Civic 2017-18, so about 46% BECM): ratio 27.1 x 0.54 = 14.6; sqrt(550/362 x 14.6^0.3) = 1.84"
+   ]
+  },
+  {
+   "key": "prius_prime",
+   "label": "Toyota Prius Prime (2017-22)",
+   "model": "prius_prime",
+   "powertrain": "phev",
+   "years": [
+    2017,
+    2022
+   ],
+   "mpg": 54,
+   "kwh_per_100mi": 25,
+   "ev_range": 25,
+   "cold_penalty": 0.25,
+   "cold_engine_share": 0.1,
+   "lifetime_miles": 192228,
+   "reliability_mult": 1.2,
+   "hldi_liab": 81,
+   "hldi_phys": 121,
+   "configs": [
+    [
+     2017,
+     109000
+    ],
+    [
+     2019,
+     86000
+    ],
+    [
+     2021,
+     63000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "traction battery",
+     "by": "age",
+     "cost": 3800,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.002
+      ],
+      [
+       8,
+       0.01
+      ],
+      [
+       12,
+       0.025
+      ],
+      [
+       16,
+       0.045
+      ],
+      [
+       20,
+       0.065
+      ]
+     ],
+     "warranty_age": {
+      "2017": 8,
+      "2020": 10
+     },
+     "warranty_miles": {
+      "2017": 100000,
+      "2020": 150000
+     }
+    }
+   ],
+   "notes": [
+    "25 mi electric range still covers the commute in winter",
+    "Engine starts for heat only below about 14°F (owner's manual)",
+    "54 mpg on road trips"
+   ],
+   "sources": [
+    "EPA 25 mi, 25 kWh/100 mi, 54 mpg; owners 100-109 MPGe",
+    "Toyota OM47D16U",
+    "Pack $2,595-5,095",
+    "HLDI Prius Prime 2019-21"
+   ]
+  },
+  {
+   "key": "clarity_phev",
+   "label": "Honda Clarity Plug-in (2018-21)",
+   "model": "clarity_phev",
+   "powertrain": "phev",
+   "years": [
+    2018,
+    2021
+   ],
+   "mpg": 42,
+   "kwh_per_100mi": 31,
+   "ev_range": 47,
+   "cold_engine_share": 0.2,
+   "lifetime_miles": 150000,
+   "reliability_mult": 1.5,
+   "hldi_liab": 88,
+   "hldi_phys": 100.5,
+   "configs": [
+    [
+     2018,
+     97000
+    ],
+    [
+     2019,
+     86000
+    ],
+    [
+     2021,
+     63000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "traction battery",
+     "by": "age",
+     "cost": 7000,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.001
+      ],
+      [
+       8,
+       0.005
+      ],
+      [
+       12,
+       0.01
+      ],
+      [
+       16,
+       0.018
+      ],
+      [
+       20,
+       0.025
+      ]
+     ],
+     "warranty_age": 8,
+     "warranty_miles": 100000
+    }
+   ],
+   "notes": [
+    "2018-19 fuel pump recall 23V858 must be done",
+    "Discontinued 2021; battery cost and lifetime miles assumed"
+   ],
+   "sources": [
+    "EPA 47-48 mi, 31 kWh/100 mi, 42 mpg; owners 89.9 MPGe (n=16)",
+    "Honda bulletin 24-031",
+    "J.D. Power 2026: PHEVs worst powertrain at 281 PP100",
+    "HLDI Clarity 2019-21"
+   ]
+  },
+  {
+   "key": "ioniq_phev",
+   "label": "Hyundai Ioniq Plug-in (2018-22)",
+   "model": "ioniq_phev",
+   "powertrain": "phev",
+   "years": [
+    2018,
+    2022
+   ],
+   "mpg": 52,
+   "kwh_per_100mi": 28,
+   "ev_range": 29,
+   "cold_engine_share": 0.2,
+   "lifetime_miles": 150000,
+   "reliability_mult": 1.4,
+   "hldi_liab": 90,
+   "hldi_phys": 100,
+   "configs": [
+    [
+     2018,
+     97000
+    ],
+    [
+     2020,
+     74000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "traction battery",
+     "by": "age",
+     "cost": 4500,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.002
+      ],
+      [
+       8,
+       0.01
+      ],
+      [
+       12,
+       0.025
+      ],
+      [
+       16,
+       0.045
+      ],
+      [
+       20,
+       0.065
+      ]
+     ],
+     "warranty_age": 10,
+     "warranty_miles": 100000
+    }
+   ],
+   "notes": [
+    "Battery terms, battery cost and lifetime miles assumed"
+   ],
+   "sources": [
+    "EPA 29 mi, 28 kWh/100 mi, 52 mpg",
+    "HLDI Ioniq plug-in 2019-21 (collision, comprehensive, PD only)"
+   ]
+  },
+  {
+   "key": "bolt_ev",
+   "label": "Chevrolet Bolt EV (2017-21)",
+   "model": "bolt_ev",
+   "powertrain": "ev",
+   "years": [
+    2017,
+    2021
+   ],
+   "kwh_per_100mi": 28.5,
+   "range": 238,
+   "cold_penalty": 0.31,
+   "lifetime_miles": 150000,
+   "reliability_mult": 1.2,
+   "hldi_liab": 70.5,
+   "hldi_phys": 56.5,
+   "configs": [
+    [
+     2017,
+     109000
+    ],
+    [
+     2019,
+     86000
+    ],
+    [
+     2020,
+     74000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "battery pack",
+     "by": "age",
+     "cost": 9000,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.001
+      ],
+      [
+       8,
+       0.004
+      ],
+      [
+       12,
+       0.01
+      ],
+      [
+       16,
+       0.02
+      ],
+      [
+       20,
+       0.03
+      ]
+     ],
+     "warranty_until": 2030.5,
+     "warranty_years": [
+      2017,
+      2022
+     ]
+    }
+   ],
+   "notes": [
+    "Recall pack: 8 yr/100k from the replacement date (about 2022-23), recorded against the VIN",
+    "DC fast charging was optional on 2017-21: confirm it before counting on road trips",
+    "55 kW DC: about 2.5 h of charging per 480 mi",
+    "lifetime miles assumed"
+   ],
+   "sources": [
+    "EPA 238-259 mi, 28.1-28.7 kWh/100 mi",
+    "GM bulletin 22-NA-119 (NHTSA RMISC-21V650)",
+    "Recurrent: Bolt 69% of range at 32°F",
+    "Torque News 1,000-mile Bolt trip",
+    "HLDI Bolt 2019-21",
+    "Pack $16,250 dealer (2018) or $5,000-9,000 used"
+   ]
+  },
+  {
+   "key": "bolt_euv",
+   "label": "Chevrolet Bolt EUV (2022-23)",
+   "model": "bolt_euv",
+   "powertrain": "ev",
+   "years": [
+    2022,
+    2023
+   ],
+   "kwh_per_100mi": 29.4,
+   "range": 247,
+   "cold_penalty": 0.31,
+   "lifetime_miles": 150000,
+   "reliability_mult": 1.2,
+   "hldi_liab": 70.5,
+   "hldi_phys": 56.5,
+   "configs": [
+    [
+     2022,
+     52000
+    ],
+    [
+     2023,
+     40000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "battery pack",
+     "by": "age",
+     "cost": 9000,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.001
+      ],
+      [
+       8,
+       0.004
+      ],
+      [
+       12,
+       0.01
+      ],
+      [
+       16,
+       0.02
+      ],
+      [
+       20,
+       0.03
+      ]
+     ],
+     "warranty_age": 8,
+     "warranty_miles": 100000
+    }
+   ],
+   "notes": [
+    "Tall hatch; HLDI figures from the Bolt EV",
+    "lifetime miles assumed"
+   ],
+   "sources": [
+    "EPA 247 mi, 29.4 kWh/100 mi"
+   ]
+  },
+  {
+   "key": "leaf_40",
+   "label": "Nissan Leaf 40 kWh (2018-22)",
+   "model": "leaf",
+   "powertrain": "ev",
+   "years": [
+    2018,
+    2022
+   ],
+   "kwh_per_100mi": 30,
+   "range": 151,
+   "cold_penalty": 0.25,
+   "road_trips": "rental",
+   "lifetime_miles": 150000,
+   "age_limit_offset": -2,
+   "reliability_mult": 1.6,
+   "maint_base": 220,
+   "hldi_liab": 81,
+   "hldi_phys": 76.5,
+   "configs": [
+    [
+     2018,
+     97000
+    ],
+    [
+     2019,
+     86000
+    ],
+    [
+     2021,
+     63000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "battery pack",
+     "by": "age",
+     "cost": 9000,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.002
+      ],
+      [
+       8,
+       0.012
+      ],
+      [
+       12,
+       0.025
+      ],
+      [
+       16,
+       0.04
+      ],
+      [
+       20,
+       0.055
+      ]
+     ],
+     "warranty_age": 8,
+     "warranty_miles": 100000
+    }
+   ],
+   "notes": [
+    "Passive air-cooled pack loses capacity fastest (Leaf ZE1 worst of 20 in SoH data)",
+    "CHAdeMO only; road trips by rental",
+    "age limit 2 yr shorter: assumption"
+   ],
+   "sources": [
+    "EPA 151 mi, 30 kWh/100 mi",
+    "RepairPal 4.0/5, $748/yr",
+    "Recurrent Leaf guide; 40 kWh pack $8,000-16,000",
+    "HLDI Leaf 2019-21"
+   ]
+  },
+  {
+   "key": "ioniq_ev",
+   "label": "Hyundai Ioniq Electric (2017-21)",
+   "model": "ioniq_ev",
+   "powertrain": "ev",
+   "years": [
+    2017,
+    2021
+   ],
+   "kwh_per_100mi": 25,
+   "range": 124,
+   "cold_penalty": 0.25,
+   "road_trips": "rental",
+   "lifetime_miles": 150000,
+   "reliability_mult": 1.2,
+   "hldi_liab": 90,
+   "hldi_phys": 78.5,
+   "configs": [
+    [
+     2019,
+     86000
+    ],
+    [
+     2020,
+     74000
+    ],
+    [
+     2021,
+     63000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "battery pack",
+     "by": "age",
+     "cost": 10000,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.001
+      ],
+      [
+       8,
+       0.006
+      ],
+      [
+       12,
+       0.014
+      ],
+      [
+       16,
+       0.025
+      ],
+      [
+       20,
+       0.035
+      ]
+     ],
+     "warranty_age": 10,
+     "warranty_miles": 100000
+    }
+   ],
+   "notes": [
+    "Most efficient EV here (25 kWh/100 mi)",
+    "124 mi (2017-19) or 170 mi (2020-21): road trips by rental",
+    "Battery terms for later owners not verified"
+   ],
+   "sources": [
+    "EPA 124-170 mi, 25-25.4 kWh/100 mi",
+    "HLDI Ioniq electric 2019-21"
+   ]
+  },
+  {
+   "key": "soul_ev",
+   "label": "Kia Soul EV (2015-19)",
+   "model": "soul_ev",
+   "powertrain": "ev",
+   "years": [
+    2015,
+    2019
+   ],
+   "kwh_per_100mi": 32,
+   "range": 93,
+   "cold_penalty": 0.28,
+   "road_trips": "rental",
+   "lifetime_miles": 120000,
+   "age_limit_offset": -2,
+   "reliability_mult": 1.2,
+   "hldi_liab": 95,
+   "hldi_phys": 68.5,
+   "configs": [
+    [
+     2017,
+     109000
+    ],
+    [
+     2018,
+     97000
+    ],
+    [
+     2019,
+     86000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "battery pack",
+     "by": "age",
+     "cost": 9000,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.002
+      ],
+      [
+       8,
+       0.012
+      ],
+      [
+       12,
+       0.025
+      ],
+      [
+       16,
+       0.04
+      ],
+      [
+       20,
+       0.055
+      ]
+     ],
+     "warranty_age": 10,
+     "warranty_miles": 100000
+    }
+   ],
+   "notes": [
+    "The Soul shape as an EV; 93-111 mi, CHAdeMO, road trips by rental",
+    "Battery terms, lifetime miles and age offset assumed"
+   ],
+   "sources": [
+    "EPA 93-111 mi, 31.2-32 kWh/100 mi",
+    "HLDI Soul electric 2016-18"
+   ]
+  },
+  {
+   "key": "niro_ev",
+   "label": "Kia Niro EV (2019-22)",
+   "model": "niro_ev",
+   "powertrain": "ev",
+   "years": [
+    2019,
+    2022
+   ],
+   "kwh_per_100mi": 30,
+   "range": 239,
+   "cold_penalty": 0.25,
+   "lifetime_miles": 150000,
+   "reliability_mult": 1.0,
+   "hldi_liab": 75,
+   "hldi_phys": 54.5,
+   "configs": [
+    [
+     2019,
+     86000
+    ],
+    [
+     2021,
+     63000
+    ],
+    [
+     2022,
+     52000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "battery pack",
+     "by": "age",
+     "cost": 12000,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.001
+      ],
+      [
+       8,
+       0.004
+      ],
+      [
+       12,
+       0.01
+      ],
+      [
+       16,
+       0.02
+      ],
+      [
+       20,
+       0.03
+      ]
+     ],
+     "warranty_age": 10,
+     "warranty_miles": 100000
+    }
+   ],
+   "notes": [
+    "Tall hatch (IIHS: small SUV); 77 kW CCS",
+    "Battery terms for later owners not verified"
+   ],
+   "sources": [
+    "EPA 239 mi, 30 kWh/100 mi",
+    "HLDI Niro electric 2019-21"
+   ]
+  },
+  {
+   "key": "ioniq6",
+   "label": "Hyundai Ioniq 6 (2023-24)",
+   "model": "ioniq6",
+   "powertrain": "ev",
+   "years": [
+    2023,
+    2024
+   ],
+   "kwh_per_100mi": 23.6,
+   "range": 361,
+   "cold_penalty": 0.22,
+   "road_trip_factor": 1.15,
+   "lifetime_miles": 180000,
+   "reliability_mult": 1.1,
+   "hldi_liab": 95,
+   "hldi_phys": 106,
+   "configs": [
+    [
+     2023,
+     40000
+    ],
+    [
+     2024,
+     28000
+    ]
+   ],
+   "extra_failures": [
+    {
+     "name": "battery pack",
+     "by": "age",
+     "cost": 15000,
+     "once": true,
+     "hazard": [
+      [
+       0,
+       0.0005
+      ],
+      [
+       8,
+       0.003
+      ],
+      [
+       12,
+       0.008
+      ],
+      [
+       16,
+       0.016
+      ],
+      [
+       20,
+       0.025
+      ]
+     ],
+     "warranty_age": 8,
+     "warranty_miles": 100000
+    }
+   ],
+   "notes": [
+    "Charging unit (ICCU) covered 15 yr/180k for later owners",
+    "350 kW-class DC charging: 10-80% in about 18 min",
+    "Battery terms for later owners assumed 8 yr/100k"
+   ],
+   "sources": [
+    "EPA 361 mi, 23.6 kWh/100 mi",
+    "Hyundai TSBs (NHTSA MC-11033693)",
+    "HLDI Ioniq 6 2022-24"
+   ]
+  }
+ ]
+}

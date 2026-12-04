@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""car-tco -- used-car cost of ownership for a low-mileage owner.
+
+  car-tco pull [--radius KM] [-n N] [--queries "a,b"] [--tag NAME]
+      Pull candidate-car listings near home from Facebook Marketplace into
+      cartco/data/listings-<date>[-NAME].jsonl (seller fields dropped). All files of
+      the newest date are merged on load, so a --tag pull widens the same day's data.
+
+  car-tco fit [--listings FILE] [--json]
+      Fit a local price curve for each model (log price against age and miles), with
+      5-fold held-out error, and print the predicted price grid.
+
+  car-tco rank [--miles N] [--age-limit Y] [--sims N] [--keys a,b] [--json]
+      Cost per year and per mile for every configuration in candidates.json: purchase
+      price amortized over the expected remaining life, plus running costs and the
+      expected cost of major repairs (Monte Carlo).
+
+  car-tco score <model> <year> <miles> <price>
+      The same calculation for one real listing.
+
+  car-tco sensitivity [--models a,b,c] [--sims N] [--json]
+      How the ranking moves with annual miles, the age limit, energy prices, the cost of
+      money, and EV road trips.
+
+  car-tco calibrate [--ref KEY]
+      Fit the owner file's age limit so a reference car bought new survives like the
+      passenger-car survival curve adjusted for the owner's low mileage.
+
+  car-tco validate
+      Outside checks: NHTSA complaints per 100k sold against each reliability_mult, and
+      the local price curves against CarEdge national values.
+
+  car-tco report RANK_JSON [--sensitivity FILE] --out DIR [--date TEXT]
+      From saved `rank --json` and `sensitivity --json` output: DIR/cost-chart.html (the
+      chart page, data inlined) and DIR/tables.md (tables for a research note).
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="car-tco", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("pull")
+    p.add_argument("--radius", type=int, default=100, help="km from home (default 100)")
+    p.add_argument("-n", type=int, default=120)
+    p.add_argument("--queries", default="")
+    p.add_argument("--tag", default="", help="extra file for the same day (merged on load)")
+    f = sub.add_parser("fit")
+    f.add_argument("--listings", default="")
+    f.add_argument("--json", action="store_true")
+    r = sub.add_parser("rank")
+    r.add_argument("--miles", type=float)
+    r.add_argument("--age-limit", type=float)
+    r.add_argument("--sims", type=int, default=4000)
+    r.add_argument("--json", action="store_true")
+    r.add_argument("--keys", default="", help="only these candidate keys (comma list)")
+    s = sub.add_parser("score")
+    s.add_argument("model")
+    s.add_argument("year", type=int)
+    s.add_argument("miles", type=float)
+    s.add_argument("price", type=float)
+    s.add_argument("--sims", type=int, default=4000)
+    v = sub.add_parser("sensitivity")
+    v.add_argument("--models", default="")
+    v.add_argument("--sims", type=int, default=1500)
+    v.add_argument("--json", action="store_true")
+    c = sub.add_parser("calibrate")
+    c.add_argument("--ref", default="corolla_e170", help="reference candidate bought new")
+    sub.add_parser("validate")
+    rp = sub.add_parser("report")
+    rp.add_argument("rank_json")
+    rp.add_argument("--sensitivity", default="")
+    rp.add_argument("--out", required=True)
+    rp.add_argument("--date", default="", help="text for the chart header, for example \"December 2026\"")
+    a = ap.parse_args()
+
+    if a.cmd == "pull":
+        from cartco import listings
+        qs = [q.strip() for q in a.queries.split(",") if q.strip()] or None
+        out = None
+        if a.tag:
+            import datetime as dt
+            out = listings.DATA / f"listings-{dt.date.today().isoformat()}-{a.tag}.jsonl"
+        listings.pull(qs, radius_km=a.radius, n=a.n, out=out)
+        return 0
+    if a.cmd == "report":
+        from cartco import report
+        return report.cli_report(a.rank_json, a.out, a.sensitivity, a.date)
+    if a.cmd == "fit":
+        from cartco import prices
+        return prices.cli_fit(Path(a.listings) if a.listings else None, as_json=a.json)
+    from cartco import model
+    if a.cmd == "rank":
+        keys = [k for k in a.keys.split(",") if k] or None
+        return model.cli_rank(miles=a.miles, age_limit=a.age_limit, sims=a.sims, as_json=a.json, keys=keys)
+    if a.cmd == "score":
+        return model.cli_score(a.model, a.year, a.miles, a.price, sims=a.sims)
+    if a.cmd == "sensitivity":
+        return model.cli_sensitivity([m for m in a.models.split(",") if m], sims=a.sims, as_json=a.json)
+    if a.cmd == "calibrate":
+        return model.cli_calibrate(a.ref)
+    if a.cmd == "validate":
+        from cartco import validate
+        return validate.cli_validate()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

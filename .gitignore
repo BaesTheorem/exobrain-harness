@@ -387,3 +387,6 @@ eventsync/secrets/*
 !eventsync/secrets/README.md
 eventsync/data/*
 !eventsync/data/README.md
+# shopping/cartco: Marketplace listing pulls (other people's posts) and the owner's own cost inputs. See shopping/cartco/README.md.
+shopping/cartco/data/
+shopping/cartco/owner.local.json

@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Used-car cost to own per year</title>
+<!-- car-tco report template (cartco/report.py fills in the data). The charts are plain SVG
+     drawn below, not a chart library: the marks follow the dataviz mark spec (2px surface
+     ring on dots, 2px surface gap between stacked parts, 4px rounded data end, square at
+     the baseline) and each row is a keyboard-focusable hover target. -->
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-1: #ffffff; --page: #f9f9f9;
+  --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,0.10); --wash: rgba(11,11,11,0.045);
+  --gas: #257de0; --hybrid: #f47230; --plugin: #00b894;
+  --purchase: #f2a600; --insurance: #ee7fac; --energy: #008a17; --upkeep: #6a4ce2; --taxes: #ec4647;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-1: #191919; --page: #0b0b0b;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.06);
+    --gas: #338ced; --hybrid: #e76624; --plugin: #00a888;
+    --purchase: #d28e05; --insurance: #e24d8b; --energy: #0aac23; --upkeep: #9887ef; --taxes: #eb6263;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --surface-1: #191919; --page: #0b0b0b;
+  --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.06);
+  --gas: #338ced; --hybrid: #e76624; --plugin: #00a888;
+  --purchase: #d28e05; --insurance: #e24d8b; --energy: #0aac23; --upkeep: #9887ef; --taxes: #eb6263;
+}
+html, body { margin: 0; }
+.viz-root { background: var(--page); color: var(--text-primary);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 842px; margin: 0 auto; padding: 24px 16px 32px; }
+header h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+header p, footer { margin: 0; color: var(--text-secondary); font-size: 13px; }
+footer { margin-top: 16px; }
+section { background: var(--surface-1); border: 1px solid var(--ring); border-radius: 8px;
+  padding: 20px 20px 12px; margin-top: 16px; }
+section h2 { font-size: 16px; font-weight: 600; margin: 0 0 2px; }
+section .sub { margin: 0 0 12px; color: var(--text-secondary); font-size: 13px; max-width: 760px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 6px; color: var(--text-secondary);
+  font-size: 12px; align-items: center; }
+.legend .item { display: inline-flex; align-items: center; gap: 6px; }
+.legend svg { display: block; overflow: visible; }
+.chart { overflow-x: auto; }
+.chart svg { display: block; }
+svg text { font-family: inherit; font-size: 12px; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+svg text.lab { fill: var(--text-primary); }
+svg text.val { fill: var(--text-primary); font-weight: 600; }
+svg text.halo { paint-order: stroke; stroke: var(--surface-1); stroke-width: 4px; stroke-linejoin: round; }
+svg .hit { fill: transparent; }
+svg g.row { cursor: default; }
+svg g.row:hover .hit, svg g.row:focus .hit { fill: var(--wash); }
+svg g.row:focus, svg g.pt:focus { outline: none; }
+svg g.row:focus-visible .hit { stroke: var(--text-secondary); stroke-width: 1; }
+svg g.pt:focus-visible circle:last-child { stroke: var(--text-primary); }
+.tip { position: fixed; z-index: 10; pointer-events: none; background: var(--surface-1);
+  color: var(--text-primary); border: 1px solid var(--ring); border-radius: 6px; padding: 8px 10px;
+  font-size: 12px; line-height: 1.4; width: 264px; }
+.tip[hidden] { display: none; }
+.tip .t { color: var(--text-secondary); }
+.tip .v { font-size: 16px; font-weight: 600; margin: 2px 0; }
+.tip .r { display: flex; align-items: center; gap: 6px; }
+.tip .r .k { width: 12px; height: 2px; border-radius: 1px; flex: none; }
+.tip .r .n { color: var(--text-secondary); flex: 1; }
+.tip .r .n.on { color: var(--text-primary); }
+.tip .r b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tip .sep { border-top: 1px solid var(--grid); margin: 6px 0; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+th, td { padding: 4px 6px; border-bottom: 1px solid var(--grid); text-align: right; white-space: nowrap; }
+th { color: var(--text-secondary); font-weight: 600; vertical-align: bottom; }
+td.l, th.l { text-align: left; }
+</style>
+</head>
+<body class="viz-root">
+<main>
+  <header>
+    <h1>What a used car costs per year to own</h1>
+    <p id="meta"></p>
+  </header>
+
+  <section data-id="ranking">
+    <h2>Best listing of each model</h2>
+    <p class="sub">The dot is the expected cost per year: the purchase, spread over the years the car has left, plus the running costs. The line is the middle 80% of the simulated lives. A short life (an early failure or a crash) gives a high cost per year.</p>
+    <div class="legend" id="legend-ranking"></div>
+    <div class="chart" id="ranking"></div>
+  </section>
+
+  <section data-id="price">
+    <h2>Price against cost to own</h2>
+    <p class="sub">Each dot is one model year and mileage, priced from the local listings. A ring marks the lowest cost to own in each price band.</p>
+    <div class="legend" id="legend-price"></div>
+    <div class="chart" id="price"></div>
+  </section>
+
+  <section data-id="parts">
+    <h2>Where the money goes</h2>
+    <p class="sub">Expected cost per year of the best listing of each model, in five parts. Purchase is the price with sales tax and title, less the value at the end, spread over the expected years. Energy includes road-trip rentals for the short-range EVs.</p>
+    <div class="legend" id="legend-parts"></div>
+    <div class="chart" id="parts"></div>
+  </section>
+
+  <section data-id="table">
+    <h2>Table</h2>
+    <p class="sub">The values in the charts above, best listing of each model.</p>
+    <div class="table-wrap" id="table"></div>
+  </section>
+
+  <footer id="foot"></footer>
+</main>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+const DATA = /*DATA*/null;
+const NS = "http://www.w3.org/2000/svg";
+const REF = "corolla_e170";  // the model's reference car (survival calibration)
+const GROUPS = [["gas", "Gas", "gas"], ["hybrid", "Hybrid", "hybrid"], ["plugin", "EV", "ev"], ["plugin", "Plug-in hybrid", "phev"]];
+const TYPE_NAME = {gas: "gas", hybrid: "hybrid", phev: "plug-in hybrid", ev: "EV"};
+const PARTS = [["purchase", "Purchase"], ["insurance", "Insurance"], ["energy", "Energy"],
+               ["upkeep", "Maintenance and repairs"], ["taxes", "Taxes and fees"]];
+const END_NAME = {age: "age", miles: "miles", failure: "a repair that costs more than the car",
+                  "crash or theft": "a crash or theft"};
+
+const money = v => "$" + Math.round(v).toLocaleString("en-US");
+const kmi = v => Math.round(v / 1000) + "k";
+const scale = (d0, d1, r0, r1) => v => r0 + (v - d0) * (r1 - r0) / (d1 - d0);
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const a in attrs) e.setAttribute(a, attrs[a]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function txt(parent, x, y, s, cls, anchor) {
+  const t = el("text", {x, y}, parent);
+  if (cls) t.setAttribute("class", cls);
+  if (anchor) t.setAttribute("text-anchor", anchor);
+  t.textContent = s;
+  return t;
+}
+function hair(parent, x1, y1, x2, y2, token) {
+  const l = el("line", {x1, y1, x2, y2, "shape-rendering": "crispEdges"}, parent);
+  l.style.stroke = `var(--${token})`;
+  l.style.strokeWidth = 1;
+  return l;
+}
+const color = r => `var(--${r.group})`;
+
+function dot(parent, cx, cy, r, radius) {
+  const ring = el("circle", {cx, cy, r: radius + 1}, parent);
+  ring.style.fill = "var(--surface-1)";
+  const c = el("circle", {cx, cy, r: r.type === "phev" ? radius - 1.25 : radius - 1}, parent);
+  if (r.type === "phev") {
+    c.style.fill = "var(--surface-1)";
+    c.style.stroke = color(r);
+    c.style.strokeWidth = 2.5;
+  } else {
+    c.style.fill = color(r);
+  }
+}
+
+// ---- tooltip ---------------------------------------------------------------
+const tip = document.getElementById("tip");
+function div(cls, s, parent) {
+  const d = document.createElement("div");
+  d.className = cls;
+  if (s !== undefined) d.textContent = s;
+  (parent || tip).appendChild(d);
+  return d;
+}
+function partRow(color, name, value, on) {
+  const row = div("r");
+  const key = document.createElement("span");
+  key.className = "k";
+  key.style.background = color;
+  const n = document.createElement("span");
+  n.className = "n" + (on ? " on" : "");
+  n.textContent = name;
+  const b = document.createElement("b");
+  b.textContent = value;
+  row.append(key, n, b);
+}
+function showTip(r, part) {
+  tip.replaceChildren();
+  div("t", `${r.name} ${r.year} · ${kmi(r.miles)} mi · ${TYPE_NAME[r.type]}`);
+  div("v", `${money(r.total)} per year`);
+  div("t", `${Math.round(r.per_mile * 100)}¢ per mile · middle 80% ${money(r.p10)} to ${money(r.p90)}`);
+  div("t", `Price ${money(r.price)} · ${r.years} years left (${r.years_p10} to ${r.years_p90})`);
+  div("sep");
+  for (const [key, name] of PARTS) partRow(`var(--${key})`, name, money(r.parts[key]), key === part);
+  if (r.rental) div("t", `Energy includes ${money(r.rental)} of road-trip rentals.`);
+  div("sep");
+  const ends = Object.entries(r.ends).sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `${END_NAME[k] || k} ${Math.round(v * 100)}%`).join(", ");
+  div("t", `Life ends by ${ends}.`);
+  for (const n of r.notes) div("t", n.charAt(0).toUpperCase() + n.slice(1) + ".");
+}
+function place(x, y) {
+  tip.hidden = false;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let left = x + 16, top = y + 12;
+  if (left + w > innerWidth - 8) left = Math.max(8, x - w - 16);
+  if (top + h > innerHeight - 8) top = Math.max(8, innerHeight - h - 8);
+  tip.style.left = left + "px";
+  tip.style.top = top + "px";
+}
+function hide() { tip.hidden = true; }
+function placeAt(svg, W, H, x, y) {
+  const b = svg.getBoundingClientRect();
+  place(b.left + x * b.width / W, b.top + y * b.height / H);
+}
+
+// ---- legends ---------------------------------------------------------------
+function legendDots(host, withLine) {
+  for (const [group, name, type] of GROUPS) {
+    const item = document.createElement("span");
+    item.className = "item";
+    const s = el("svg", {width: 14, height: 14, viewBox: "0 0 14 14", "aria-hidden": "true"});
+    dot(s, 7, 7, {group, type}, 5.5);
+    const t = document.createElement("span");
+    t.textContent = name;
+    item.append(s, t);
+    host.appendChild(item);
+  }
+  if (withLine) {
+    const item = document.createElement("span");
+    item.className = "item";
+    const s = el("svg", {width: 22, height: 14, viewBox: "0 0 22 14", "aria-hidden": "true"});
+    const l = el("line", {x1: 2, x2: 20, y1: 7, y2: 7}, s);
+    l.style.stroke = "var(--text-secondary)";
+    l.style.strokeWidth = 2;
+    l.style.strokeLinecap = "round";
+    l.style.opacity = 0.6;
+    const t = document.createElement("span");
+    t.textContent = "middle 80% of simulated lives";
+    item.append(s, t);
+    host.appendChild(item);
+  }
+}
+function legendParts(host) {
+  for (const [key, name] of PARTS) {
+    const item = document.createElement("span");
+    item.className = "item";
+    const s = el("svg", {width: 12, height: 12, viewBox: "0 0 12 12", "aria-hidden": "true"});
+    const r = el("rect", {x: 0, y: 0, width: 12, height: 12, rx: 2}, s);
+    r.style.fill = `var(--${key})`;
+    const t = document.createElement("span");
+    t.textContent = name;
+    item.append(s, t);
+    host.appendChild(item);
+  }
+}
+
+// ---- chart 1: ranking dot plot --------------------------------------------
+function ranking(host, rows) {
+  const W = 800, L = 236, R = 76, rowH = 22, T = 26, B = 28;
+  const H = T + rows.length * rowH + B;
+  const lo = Math.floor(Math.min(...rows.map(r => r.p10)) / 500) * 500;
+  const p90s = rows.map(r => r.p90).sort((a, b) => a - b);
+  const hi = Math.max(lo + 2000, Math.ceil(p90s[Math.floor(p90s.length * 0.85)] / 500) * 500 + 500);
+  const x = scale(lo, hi, L, W - R);
+  const svg = el("svg", {viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "group",
+    "aria-label": "Expected cost per year of the best listing of each model, with the middle 80% of simulated lives"}, host);
+  for (let v = lo; v <= hi; v += 500) {
+    hair(svg, Math.round(x(v)) + 0.5, T - 4, Math.round(x(v)) + 0.5, H - B + 4, "grid");
+    txt(svg, x(v), T - 10, money(v), "", "middle");
+    txt(svg, x(v), H - B + 18, money(v), "", "middle");
+  }
+  rows.forEach((r, i) => {
+    const y = T + i * rowH, cy = y + rowH / 2;
+    const g = el("g", {class: "row", tabindex: 0, role: "img", "aria-label":
+      `${i + 1}. ${r.name} ${r.year}, ${kmi(r.miles)} miles, ${TYPE_NAME[r.type]}: ${money(r.total)} per year, middle 80% ${money(r.p10)} to ${money(r.p90)}`}, svg);
+    el("rect", {class: "hit", x: 0, y, width: W, height: rowH}, g);
+    txt(g, 4, cy + 4, String(i + 1));
+    txt(g, L - 12, cy + 4, `${r.name} ${r.year}`, "lab", "end");
+    const xa = x(Math.max(r.p10, lo)), xb = x(Math.min(r.p90, hi));
+    const wl = el("line", {x1: xa, x2: xb, y1: cy, y2: cy}, g);
+    wl.style.stroke = color(r);
+    wl.style.strokeWidth = 2;
+    wl.style.strokeLinecap = "round";
+    wl.style.opacity = 0.45;
+    let end = xb;
+    if (r.p90 > hi) {
+      const ch = el("path", {d: `M${xb + 4},${cy - 4} l4,4 l-4,4`}, g);
+      ch.style.fill = "none";
+      ch.style.stroke = color(r);
+      ch.style.strokeWidth = 1.5;
+      ch.style.opacity = 0.7;
+      txt(g, xb + 12, cy + 4, money(r.p90));
+      end = Infinity;
+    }
+    dot(g, x(r.total), cy, r, 5.5);
+    if ((i === 0 || r.key === REF) && end !== Infinity) txt(g, end + 10, cy + 4, `${money(r.total)} per year`, "val");
+    g.addEventListener("pointermove", e => { showTip(r); place(e.clientX, e.clientY); });
+    g.addEventListener("pointerleave", hide);
+    g.addEventListener("focus", () => { showTip(r); placeAt(svg, W, H, x(r.total), cy); });
+    g.addEventListener("blur", hide);
+  });
+}
+
+// ---- chart 2: price against cost scatter ----------------------------------
+function priceChart(host, rows, bands) {
+  const W = 800, L = 64, R = 28, T = 30, B = 44, H = 440;
+  const xMax = Math.ceil(Math.max(...rows.map(r => r.price)) / 5000) * 5000;
+  const yLo = Math.floor((Math.min(...rows.map(r => r.total)) - 100) / 250) * 250;
+  const yHi = Math.ceil((Math.max(...rows.map(r => r.total)) + 100) / 250) * 250;
+  const x = scale(0, xMax, L, W - R), y = scale(yLo, yHi, H - B, T);
+  const svg = el("svg", {viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "group",
+    "aria-label": "Asking price against expected cost per year for every listing modeled"}, host);
+  const yStep = yHi - yLo > 2000 ? 500 : 250;
+  for (let v = Math.ceil(yLo / yStep) * yStep; v <= yHi; v += yStep) {
+    hair(svg, L, Math.round(y(v)) + 0.5, W - R, Math.round(y(v)) + 0.5, "grid");
+    txt(svg, L - 8, y(v) + 4, money(v), "", "end");
+  }
+  const edges = bands.map(b => b[1]).filter(v => v && v < xMax);
+  for (const v of edges) hair(svg, Math.round(x(v)) + 0.5, T, Math.round(x(v)) + 0.5, H - B, "grid");
+  hair(svg, L, H - B + 0.5, W - R, H - B + 0.5, "axis");
+  const ticks = [...new Set([0, 5000, ...edges, 25000, xMax])].filter(v => v <= xMax).sort((a, b) => a - b);
+  for (const v of ticks) txt(svg, x(v), H - B + 18, money(v), "", "middle");
+  txt(svg, (L + W - R) / 2, H - 6, "Asking price", "", "middle");
+  txt(svg, 8, T - 14, "Cost to own per year", "");
+
+  const pts = rows.slice().sort((a, b) => a.price - b.price);
+  const pos = pts.map(r => [x(r.price), y(r.total)]);
+  pts.forEach((r, i) => {
+    const g = el("g", {class: "pt", tabindex: 0, role: "img", "aria-label":
+      `${r.name} ${r.year}, ${kmi(r.miles)} miles: ${money(r.price)}, ${money(r.total)} per year`}, svg);
+    dot(g, pos[i][0], pos[i][1], r, 5);
+    g.addEventListener("focus", () => { showTip(r); placeAt(svg, W, H, pos[i][0], pos[i][1]); });
+    g.addEventListener("blur", hide);
+  });
+
+  // best in each band: a ring and a direct label, placed where it covers no other label and no dot
+  const placed = [];
+  const clear = (b, own) => b.x >= L && b.x + b.width <= W - R && b.y >= T - 2 && b.y + b.height <= H - B &&
+    !placed.some(p => b.x < p.x + p.width + 4 && b.x + b.width + 4 > p.x && b.y < p.y + p.height + 2 && b.y + b.height + 2 > p.y) &&
+    !pos.some(([qx, qy], i) => i !== own && qx > b.x - 6 && qx < b.x + b.width + 6 && qy > b.y - 6 && qy < b.y + b.height + 6);
+  const spots = [[0, 28, "middle"], [0, -18, "middle"], [16, 4, "start"], [-16, 4, "end"], [14, 24, "start"],
+    [-14, 24, "end"], [14, -14, "start"], [-14, -14, "end"], [0, 44, "middle"], [0, -34, "middle"],
+    [0, 60, "middle"], [0, -50, "middle"]];
+  for (const [blo, bhi] of bands) {
+    const inBand = pts.filter(r => r.price >= blo && (bhi === null || r.price < bhi));
+    if (!inBand.length) continue;
+    const best = inBand.reduce((a, b) => (b.total < a.total ? b : a));
+    const own = pts.indexOf(best);
+    const [cx, cy] = pos[own];
+    const ring = el("circle", {cx, cy, r: 9.5}, svg);
+    ring.style.fill = "none";
+    ring.style.stroke = "var(--text-primary)";
+    ring.style.strokeWidth = 1.5;
+    const t = txt(svg, 0, 0, `${best.name} ${best.year}`, "lab halo");
+    let spot = null;
+    for (const s of spots) {
+      t.setAttribute("x", cx + s[0]);
+      t.setAttribute("y", cy + s[1]);
+      t.setAttribute("text-anchor", s[2]);
+      if (clear(t.getBBox(), own)) { spot = s; break; }
+    }
+    if (!spot) {  // nothing is clear: take the first spot, which covers dots but no label
+      spot = spots[0];
+      t.setAttribute("x", cx + spot[0]);
+      t.setAttribute("y", cy + spot[1]);
+      t.setAttribute("text-anchor", spot[2]);
+    }
+    const b = t.getBBox();
+    placed.push(b);
+    if (Math.abs(spot[1]) > 30) {  // a far label gets a hairline leader to its ring
+      const yEdge = spot[1] > 0 ? b.y : b.y + b.height;
+      const lead = el("line", {x1: cx, y1: cy + Math.sign(spot[1]) * 10, x2: cx, y2: yEdge}, svg);
+      lead.style.stroke = "var(--text-secondary)";
+      lead.style.strokeWidth = 1;
+      svg.insertBefore(lead, t);
+    }
+  }
+
+  // nearest-point hover: the pointer only has to be closest, within 24px
+  const overlay = el("rect", {x: L, y: T, width: W - R - L, height: H - B - T, class: "hit"}, svg);
+  const hl = el("circle", {r: 8, cx: -99, cy: -99}, svg);
+  hl.style.fill = "none";
+  hl.style.stroke = "var(--text-secondary)";
+  hl.style.strokeWidth = 1.5;
+  hl.style.pointerEvents = "none";
+  overlay.addEventListener("pointermove", e => {
+    const b = svg.getBoundingClientRect();
+    const px = (e.clientX - b.left) * W / b.width, py = (e.clientY - b.top) * H / b.height;
+    let best = -1, bd = 24 * 24;
+    pos.forEach(([qx, qy], i) => { const d = (qx - px) ** 2 + (qy - py) ** 2; if (d < bd) { bd = d; best = i; } });
+    if (best < 0) { hide(); hl.setAttribute("cx", -99); return; }
+    hl.setAttribute("cx", pos[best][0]);
+    hl.setAttribute("cy", pos[best][1]);
+    showTip(pts[best]);
+    place(e.clientX, e.clientY);
+  });
+  overlay.addEventListener("pointerleave", () => { hide(); hl.setAttribute("cx", -99); });
+}
+
+// ---- chart 3: stacked parts ------------------------------------------------
+function roundEnd(x, y, w, h, r) {
+  r = Math.max(0, Math.min(r, w, h / 2));
+  return `M${x},${y}H${x + w - r}A${r},${r} 0 0 1 ${x + w},${y + r}V${y + h - r}A${r},${r} 0 0 1 ${x + w - r},${y + h}H${x}Z`;
+}
+function partsChart(host, rows) {
+  const W = 800, L = 236, R = 76, rowH = 24, barH = 16, T = 26, B = 28;
+  const H = T + rows.length * rowH + B;
+  const xMax = Math.ceil(Math.max(...rows.map(r => r.total)) / 1000) * 1000;
+  const x = scale(0, xMax, L, W - R);
+  const svg = el("svg", {viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "group",
+    "aria-label": "Expected cost per year of the best listing of each model, in five parts"}, host);
+  for (let v = 0; v <= xMax; v += 1000) {
+    hair(svg, Math.round(x(v)) + 0.5, T - 4, Math.round(x(v)) + 0.5, H - B + 4, v === 0 ? "axis" : "grid");
+    txt(svg, x(v), T - 10, money(v), "", "middle");
+    txt(svg, x(v), H - B + 18, money(v), "", "middle");
+  }
+  rows.forEach((r, i) => {
+    const y = T + i * rowH, cy = y + rowH / 2, yb = cy - barH / 2;
+    const parts = PARTS.map(p => p[0]).filter(k => r.parts[k] > 0);
+    const label = parts.map(k => `${PARTS.find(p => p[0] === k)[1]} ${money(r.parts[k])}`).join(", ");
+    const g = el("g", {class: "row", tabindex: 0, role: "img",
+      "aria-label": `${i + 1}. ${r.name} ${r.year}: ${money(r.total)} per year. ${label}`}, svg);
+    el("rect", {class: "hit", x: 0, y, width: W, height: rowH}, g);
+    txt(g, 4, cy + 4, String(i + 1));
+    txt(g, L - 12, cy + 4, `${r.name} ${r.year}`, "lab", "end");
+    let cur = 0;
+    parts.forEach((key, j) => {
+      const xs = x(cur), xe = x(cur + r.parts[key]);
+      cur += r.parts[key];
+      const last = j === parts.length - 1;
+      const w = Math.max(0.5, xe - xs - (last ? 0 : 2));
+      const shape = last ? el("path", {d: roundEnd(xs, yb, w, barH, 4)}, g)
+                         : el("rect", {x: xs, y: yb, width: w, height: barH}, g);
+      shape.style.fill = `var(--${key})`;
+      shape.addEventListener("pointermove", e => { showTip(r, key); place(e.clientX, e.clientY); });
+    });
+    txt(g, x(cur) + 8, cy + 4, money(r.total), "lab");
+    g.addEventListener("pointerleave", hide);
+    g.addEventListener("focus", () => { showTip(r); placeAt(svg, W, H, x(cur), cy); });
+    g.addEventListener("blur", hide);
+  });
+}
+
+// ---- table -----------------------------------------------------------------
+function table(host, rows) {
+  const cols = [["#", (r, i) => i + 1], ["Model", r => r.label, "l"], ["Type", r => TYPE_NAME[r.type], "l"],
+    ["Listing", r => `${r.year}, ${kmi(r.miles)} mi`, "l"], ["Price", r => money(r.price)],
+    ["Years left", r => r.years.toFixed(1)], ["Per year", r => money(r.total)],
+    ["Middle 80%", r => `${money(r.p10)}-${money(r.p90)}`], ["Per mile", r => `${Math.round(r.per_mile * 100)}¢`],
+    ...PARTS.map(([k, n]) => [n, r => money(r.parts[k])])];
+  const t = document.createElement("table");
+  const hr = t.createTHead().insertRow();
+  for (const [name, , cls] of cols) {
+    const th = document.createElement("th");
+    th.textContent = name;
+    if (cls) th.className = cls;
+    hr.appendChild(th);
+  }
+  const body = t.createTBody();
+  rows.forEach((r, i) => {
+    const tr = body.insertRow();
+    for (const [, f, cls] of cols) {
+      const td = tr.insertCell();
+      td.textContent = f(r, i);
+      if (cls) td.className = cls;
+    }
+  });
+  host.appendChild(t);
+}
+
+// ---- page ------------------------------------------------------------------
+const M = DATA.meta;
+document.getElementById("meta").textContent =
+  `Kansas City${M.date ? ", " + M.date : ""} · ${M.annual_miles.toLocaleString("en-US")} miles a year with two road trips · ` +
+  `purchase price spread over the expected remaining life`;
+document.getElementById("foot").textContent =
+  `${M.models} models, ${M.configs} model-year and mileage listings modeled. Prices come from a curve fitted to local ` +
+  `Facebook Marketplace asking prices. Each listing is simulated over many lives: failures, crashes, thefts, ` +
+  `insurance, Missouri taxes and fees, energy with cold and short-trip penalties, and road trips. Made by car-tco.`;
+legendDots(document.getElementById("legend-ranking"), true);
+legendDots(document.getElementById("legend-price"), false);
+legendParts(document.getElementById("legend-parts"));
+ranking(document.getElementById("ranking"), DATA.best);
+priceChart(document.getElementById("price"), DATA.all, DATA.bands);
+partsChart(document.getElementById("parts"), DATA.best);
+table(document.getElementById("table"), DATA.best);
+
+const only = location.hash.slice(1);
+if (only) {
+  document.querySelector("header").hidden = true;
+  document.getElementById("foot").hidden = true;
+  for (const s of document.querySelectorAll("section[data-id]")) s.hidden = s.dataset.id !== only;
+}
+</script>
+</body>
+</html>
