@@ -33,14 +33,22 @@ Usage:
     python3 jd-snapshot.py --note "<listing note path>" [--url URL] [--dry-run]
 
 Exit: 0 saved and comp seen (or unlisted), 1 saved but comp not found,
-2 nothing saved (load failed, or the page says the posting is closed or gone;
-then the note is not moved and the capture stays in tmp/jd-snapshot).
+2 nothing saved (load failed, the site served a block or sign-in page, or the
+page says the posting is closed or gone; then the note is not moved and the
+capture stays in tmp/jd-snapshot).
 Exception: a closed page on an applied note that still shows the band is
 saved as usual (the backfill case: the pay record outlives the posting).
+
+Block pages (added 2026-12-03): ADP answered a headless load with Akamai's
+"Access Denied" page and Indeed with its sign-in wall. The first version
+saved both as snapshots and stamped the notes, so a record of the posting
+was really a record of the block. `blocked()` now refuses a short page that
+reads like a block or sign-in wall.
 
 INVARIANTS:
 - Headless only. Never open a visible browser window.
 - Never overwrite an older snapshot; each run writes a new dated file.
+- A block or sign-in page is never saved as a snapshot.
 """
 
 from __future__ import annotations
@@ -60,7 +68,13 @@ CLOSED = re.compile(r"no longer (accepting|open|available)|position (has been )?
                     r"|job (is )?(closed|expired)|posting (has )?expired|(job|page) not found"
                     r"|job you requested was not found|page you are looking for (does not|doesn.t) exist"
                     r"|(hiring|position) .{0,40}(put )?on hold", re.I)
-DOLLAR = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?([kK])?")
+# Bot walls and sign-in walls. Only a short page counts: a real posting can
+# name "access denied" in its duties, but it is never this short.
+BLOCKED = re.compile(r"you don.t have permission to access|access denied|create an account or sign in"
+                     r"|verify you are human|just a moment\.\.\.|checking your browser|attention required"
+                     r"|enable js and disable any ad blocker|request unsuccessful", re.I)
+BLOCK_MAX_CHARS = 2000
+DOLLAR =re.compile(r"\$\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?([kK])?")
 KRANGE = re.compile(r"\$\s?(\d{2,3})\s?(?:-|–|to)\s?\$?\s?(\d{2,3})\s?[kK]")  # "$110-130K"
 
 
@@ -99,6 +113,14 @@ def amount(s: str) -> float | None:
         return float(re.sub(r"[^\d.]", "", s))
     except ValueError:
         return None
+
+
+def blocked(text: str) -> str | None:
+    """The block-page phrase when the page is a bot wall or sign-in wall, else None."""
+    if len(text.strip()) > BLOCK_MAX_CHARS:
+        return None
+    m = BLOCKED.search(text)
+    return m.group(0) if m else None
 
 
 def comp_check(text: str, fm: str) -> tuple[str, str]:
@@ -192,6 +214,12 @@ def main() -> int:
         text = capture(url, shot)
     except Exception as e:  # noqa: BLE001  (report any load failure as nothing saved)
         print(f"NOT SAVED: {url}: {type(e).__name__}: {str(e)[:200]}")
+        return 2
+
+    wall = blocked(text)
+    if wall:
+        print(f"BLOCKED: the site served a block or sign-in page (\"{wall}\"), not the posting. "
+              f"Note not moved; capture kept at {shot}")
         return 2
 
     comp, evidence = comp_check(text, fm)

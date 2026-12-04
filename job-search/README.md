@@ -33,8 +33,10 @@ Daily unattended discovery scan for the `/job-search` skill.
   moving a flat note into `Job Listings/<Company> - <Role>/` first. It records the pay range as
   the employer showed it, for salary talks after the posting changes or goes. The positive
   control is a comp check: the page text must show the note's `comp_min` or `comp_max` (exit 1
-  if not). A closed or not-found page exits 2 and leaves the note where it is. `--dry-run`
-  saves to `tmp/jd-snapshot/` only.
+  if not). A closed or not-found page exits 2 and leaves the note where it is. A short page
+  that reads like a bot wall or a sign-in wall (Akamai "Access Denied", Indeed's sign-in page)
+  also exits 2 and saves nothing (added 2026-12-03, after the script saved two of these walls as
+  postings). `--dry-run` saves to `tmp/jd-snapshot/` only.
 - **`freehire.py`, `liveness.py`, `runlog.py`, `jobprofile.py`** (added 2026-10-23, shared with the
   public [job-pipeline](https://github.com/BaesTheorem/job-pipeline) package, where they are tested).
   `freehire.py` is a lane over the freehire.me API (iCIMS, UKG, ADP, Paycom and others, with parsed
