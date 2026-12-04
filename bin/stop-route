@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""Put a set of stops in the order that gives the fastest round trip from home.
+
+    bin/stop-route "BlueScope=1540 Genessee St, Kansas City, MO 64102" \
+                   "GFI=1212 W Cambridge Circle Dr, Kansas City, KS 66103" ...
+    bin/stop-route --mode pedestrian --start 09:45 --dwell 10 STOP ...
+
+Each STOP is "Label=street address" or "Label=lat,lon". The stop addresses go to
+the Census geocoder (Nominatim when Census finds no match), and the stop-to-stop
+times come from one matrix call to the FOSSGIS Valhalla server.
+
+The home point (HOME_LAT/HOME_LON, or MYKCMO_HOME_LAT/LON, in the harness .env)
+does not go out in any request. The legs from home and back to home are
+estimated on this machine: straight-line miles times the median detour ratio of
+the routed stop-to-stop legs, at their median speed.
+
+INVARIANTS
+- No request carries the home point, and the printed links do not contain it.
+- The order is exact (Held-Karp dynamic program), so MAX_STOPS stays small.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import math
+import statistics
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+ENV_PATH = REPO / ".env"
+UA = "exobrain-harness/1.0 (+https://github.com/BaesTheorem/exobrain-harness)"
+CENSUS = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress"
+NOMINATIM = "https://nominatim.openstreetmap.org/search"
+VALHALLA = "https://valhalla1.openstreetmap.de/sources_to_targets"
+EARTH_MI = 3958.7613
+MAX_STOPS = 13
+GMAPS_MODE = {"bicycle": "bicycling", "pedestrian": "walking", "auto": "driving"}
+BROWSER_WAYPOINTS = 3  # Google Maps keeps only 3 waypoints when a link opens in a mobile browser
+
+Leg = tuple[float, float]  # (miles, seconds)
+
+
+def env(key: str) -> str | None:
+    if not ENV_PATH.exists():
+        return None
+    for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if k.strip().removeprefix("export ").strip() == key:
+            return v.strip().strip('"').strip("'")
+    return None
+
+
+def home() -> tuple[float, float]:
+    lat = env("HOME_LAT") or env("MYKCMO_HOME_LAT")
+    lon = env("HOME_LON") or env("MYKCMO_HOME_LON")
+    if not lat or not lon:
+        sys.exit("No home point. Put HOME_LAT and HOME_LON in the harness .env.")
+    return float(lat), float(lon)
+
+
+def miles(a: tuple[float, float], b: tuple[float, float]) -> float:
+    p1, p2 = math.radians(a[0]), math.radians(b[0])
+    h = (math.sin((p2 - p1) / 2) ** 2
+         + math.cos(p1) * math.cos(p2) * math.sin(math.radians(b[1] - a[1]) / 2) ** 2)
+    return 2 * EARTH_MI * math.asin(math.sqrt(h))
+
+
+def http_json(url: str, payload: dict | None = None, timeout: int = 30) -> dict | list:
+    headers = {"User-Agent": UA}
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def parse_stop(arg: str) -> tuple[str, str, tuple[float, float] | None]:
+    """'Label=where' -> (label, where, coordinates if where is 'lat,lon')."""
+    label, sep, where = arg.partition("=")
+    if not sep:
+        label, where = arg, arg
+    parts = [p.strip() for p in where.split(",")]
+    if len(parts) == 2:
+        try:
+            return label.strip(), where.strip(), (float(parts[0]), float(parts[1]))
+        except ValueError:
+            pass
+    return label.strip(), where.strip(), None
+
+
+def geocode(address: str) -> tuple[float, float]:
+    q = urllib.parse.urlencode({"address": address, "benchmark": "Public_AR_Current", "format": "json"})
+    got = http_json(f"{CENSUS}?{q}")
+    matches = got.get("result", {}).get("addressMatches", []) if isinstance(got, dict) else []
+    if matches:
+        c = matches[0]["coordinates"]
+        return float(c["y"]), float(c["x"])
+    q = urllib.parse.urlencode({"q": address, "format": "json", "limit": 1, "countrycodes": "us"})
+    hits = http_json(f"{NOMINATIM}?{q}")
+    if isinstance(hits, list) and hits:
+        return float(hits[0]["lat"]), float(hits[0]["lon"])
+    sys.exit(f"No geocoder match for {address!r}. Pass it as Label=lat,lon.")
+
+
+def matrix(points: list[tuple[float, float]], mode: str, speed_kmh: float | None) -> list[list[Leg]]:
+    """Routed (miles, seconds) for every ordered pair of points."""
+    locs = [{"lat": lat, "lon": lon} for lat, lon in points]
+    body: dict = {"sources": locs, "targets": locs, "costing": mode, "units": "miles"}
+    if mode == "bicycle" and speed_kmh:
+        body["costing_options"] = {"bicycle": {"cycling_speed": speed_kmh}}
+    got = http_json(VALHALLA, body, timeout=60)
+    if not isinstance(got, dict) or "sources_to_targets" not in got:
+        sys.exit(f"Router answer has no matrix: {str(got)[:300]}")
+    n = len(points)
+    out: list[list[Leg]] = [[(0.0, 0.0)] * n for _ in range(n)]
+    for row in got["sources_to_targets"]:
+        for cell in row:
+            i, j = cell["from_index"], cell["to_index"]
+            if i != j and (cell.get("distance") is None or cell.get("time") is None):
+                sys.exit(f"The router found no {mode} path from stop {i + 1} to stop {j + 1}.")
+            out[i][j] = (float(cell.get("distance") or 0.0), float(cell.get("time") or 0.0))
+    return out
+
+
+def home_legs(points: list[tuple[float, float]], base: tuple[float, float],
+              mat: list[list[Leg]]) -> tuple[list[Leg], float, float]:
+    """Estimated (miles, seconds) between home and each stop, plus the detour ratio and mph used."""
+    ratios, speeds = [], []
+    for i, a in enumerate(points):
+        for j, b in enumerate(points):
+            straight = miles(a, b)
+            dist, secs = mat[i][j]
+            if i != j and straight > 0.2 and secs > 0:
+                ratios.append(dist / straight)
+                speeds.append(dist / secs)
+    detour = statistics.median(ratios) if ratios else 1.35
+    speed = statistics.median(speeds) if speeds else 10 / 3600
+    legs = []
+    for p in points:
+        d = miles(base, p) * detour
+        legs.append((d, d / speed))
+    return legs, detour, speed * 3600
+
+
+def solve(start: list[float], between: list[list[float]], end: list[float]) -> list[int]:
+    """Cheapest order to visit every stop once, from a fixed start to a fixed end (Held-Karp)."""
+    n = len(start)
+    if n == 0:
+        return []
+    full = (1 << n) - 1
+    inf = float("inf")
+    best = [[inf] * n for _ in range(1 << n)]
+    parent = [[-1] * n for _ in range(1 << n)]
+    for j in range(n):
+        best[1 << j][j] = start[j]
+    for mask in range(1, 1 << n):
+        for j in range(n):
+            c = best[mask][j]
+            if c == inf or not mask & (1 << j):
+                continue
+            for k in range(n):
+                if mask & (1 << k):
+                    continue
+                nxt = mask | (1 << k)
+                v = c + between[j][k]
+                if v < best[nxt][k]:
+                    best[nxt][k] = v
+                    parent[nxt][k] = j
+    last = min(range(n), key=lambda j: best[full][j] + end[j])
+    order, mask, j = [], full, last
+    while j != -1:
+        order.append(j)
+        j, mask = parent[mask][j], mask ^ (1 << j)
+    return order[::-1]
+
+
+def gmaps_link(stops: list[str], mode: str, origin: str | None = None) -> str:
+    """A Google Maps directions link. No origin means the phone's current location."""
+    params = {"api": "1", "destination": stops[-1], "travelmode": GMAPS_MODE.get(mode, mode)}
+    if origin:
+        params["origin"] = origin
+    if len(stops) > 1:
+        params["waypoints"] = "|".join(stops[:-1])
+    return "https://www.google.com/maps/dir/?" + urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
+
+
+def browser_links(stops: list[str], mode: str) -> list[str]:
+    """The same trip split so no link has more than BROWSER_WAYPOINTS waypoints."""
+    links, origin, i = [], None, 0
+    while i < len(stops):
+        chunk = stops[i:i + BROWSER_WAYPOINTS + 1]
+        links.append(gmaps_link(chunk, mode, origin))
+        origin = chunk[-1]
+        i += len(chunk)
+    return links
+
+
+def clock(t: dt.datetime | None) -> str:
+    return t.strftime("%H:%M") if t else ""
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("stops", nargs="+", help='"Label=street address" or "Label=lat,lon"')
+    ap.add_argument("--mode", choices=sorted(GMAPS_MODE), default="bicycle")
+    ap.add_argument("--speed-kmh", type=float, help="bicycle cruising speed for the router (its default is 18)")
+    ap.add_argument("--start", help="departure time HH:MM, for a timetable")
+    ap.add_argument("--dwell", type=float, default=10, help="minutes at each stop (default 10)")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+    if len(args.stops) > MAX_STOPS:
+        sys.exit(f"At most {MAX_STOPS} stops (the exact solver grows as 2^n).")
+
+    stops = [parse_stop(s) for s in args.stops]
+    points = [c if c else geocode(where) for _, where, c in stops]
+    mat = matrix(points, args.mode, args.speed_kmh)
+    legs_home, detour, mph = home_legs(points, home(), mat)
+    order = solve([t for _, t in legs_home], [[t for _, t in row] for row in mat], [t for _, t in legs_home])
+
+    seq: list[dict] = []
+    t = dt.datetime.combine(dt.date.today(), dt.time.fromisoformat(args.start)) if args.start else None
+    prev = None
+    for k in order:
+        dist, secs = legs_home[k] if prev is None else mat[prev][k]
+        arrive = t + dt.timedelta(seconds=secs) if t else None
+        leave = arrive + dt.timedelta(minutes=args.dwell) if arrive else None
+        seq.append({"label": stops[k][0], "where": stops[k][1], "miles": round(dist, 2),
+                    "minutes": round(secs / 60, 1), "estimated": prev is None,
+                    "arrive": clock(arrive), "leave": clock(leave)})
+        t, prev = leave, k
+    dist, secs = legs_home[prev]
+    back = t + dt.timedelta(seconds=secs) if t else None
+    seq.append({"label": "home", "where": "", "miles": round(dist, 2), "minutes": round(secs / 60, 1),
+                "estimated": True, "arrive": clock(back), "leave": ""})
+    moving = sum(s["minutes"] for s in seq)
+    total = {"miles": round(sum(s["miles"] for s in seq), 2), "moving_min": round(moving),
+             "stops_min": round(args.dwell * len(order)), "trip_min": round(moving + args.dwell * len(order))}
+    addresses = [stops[k][1] for k in order]
+    out = {"mode": args.mode, "order": seq, "total": total,
+           "home_leg_model": {"detour_ratio": round(detour, 2), "mph": round(mph, 1)},
+           "link_app": gmaps_link(addresses, args.mode), "links_browser": browser_links(addresses, args.mode)}
+    if args.json:
+        print(json.dumps(out, indent=2))
+        return
+    print(f"{len(order)} stops by {args.mode}, home to home")
+    for i, s in enumerate(seq, 1):
+        tag = " (estimate)" if s["estimated"] else ""
+        when = f"  arrive {s['arrive']}" + (f"  leave {s['leave']}" if s["leave"] else "") if s["arrive"] else ""
+        name = s["label"] if s["label"] == "home" else f"{i}. {s['label']}"
+        print(f"  {name:<28} {s['miles']:>5.2f} mi {s['minutes']:>5.1f} min{tag}{when}")
+    print(f"Total {total['miles']} mi, {total['moving_min']} min moving + {total['stops_min']} min at stops"
+          f" = {total['trip_min']} min")
+    print(f"Home legs: straight line x {detour:.2f} at {mph:.1f} mph (the routed legs' medians)")
+    print(f"Google Maps app: {out['link_app']}")
+    for i, link in enumerate(out["links_browser"], 1):
+        print(f"Browser part {i}: {link}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (urllib.error.URLError, TimeoutError) as e:
+        sys.exit(f"Network error: {e}")

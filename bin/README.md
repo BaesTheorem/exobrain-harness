@@ -18,6 +18,7 @@ Loose command-line tools that belong to no single module. Each line below comes 
 | `pubmed` | Searches PubMed and prints abstracts through the NCBI E-utilities API (no key), so a health or science claim is read from the paper's own abstract. |
 | `source-digest` | Fetches every outbound link on a web page (Jina Reader and Wayback Machine for blocked ones), pulls Europe PMC abstracts and Crossref correction records for papers, and writes one digest per source for a fact-check. |
 | `spotify-dl` | Downloads a Spotify track by URL or id, taking metadata from the embed page instead of the rate-limited Spotify Web API. Needs Premium. |
+| `stop-route` | Puts a set of stops (street addresses or lat,lon) in the order that gives the fastest round trip from home by bicycle, on foot or by car, then prints a timetable and Google Maps links for a phone. Only the stop addresses go to the geocoder and the router. The legs to and from home are estimated on this machine. |
 | `yt-transcript` | Pulls a YouTube video's captions as clean, readable text (wraps `yt-dlp`, then strips the auto-caption duplication). |
 
 Anything executable in a `bin/` directory is picked up automatically by the tools registry (`tools-registry/tools-registry-scan.py` scans every `~/Documents/*/bin`), so a new tool here needs no manual `log-tool.py add`. Add a line to this table when you add one.
