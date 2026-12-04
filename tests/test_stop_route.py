@@ -68,6 +68,51 @@ def test_browser_links_keep_three_waypoints_and_chain():
     assert seen == stops
 
 
+def test_browser_links_start_at_a_given_origin():
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(sr.browser_links(["a", "b"], "auto", origin="o")[0]).query)
+    assert q["origin"] == ["o"] and q["travelmode"] == ["driving"]
+
+
+def _line_matrix(url, payload=None, timeout=30):
+    """Points on a line: 1 mile and 6 minutes per index step, both ways."""
+    assert payload is not None
+    n = len(payload["sources"])
+    return {"sources_to_targets": [[{"from_index": i, "to_index": j, "distance": float(abs(i - j)),
+                                     "time": 360.0 * abs(i - j)} for j in range(n)] for i in range(n)]}
+
+
+def test_base_mode_routes_from_the_base_and_never_reads_home(monkeypatch, capsys):
+    calls = []
+
+    def fake_http(url, payload=None, timeout=30):
+        calls.append(payload)
+        return _line_matrix(url, payload, timeout)
+
+    def no_home():
+        raise AssertionError("--base must not read the home point")
+
+    monkeypatch.setattr(sr, "http_json", fake_http)
+    monkeypatch.setattr(sr, "home", no_home)
+    monkeypatch.setattr(sys, "argv", ["stop-route", "--json", "--base", "Car=39.10,-94.58",
+                                      "A=39.11,-94.58", "B=39.12,-94.58"])
+    sr.main()
+    out = json.loads(capsys.readouterr().out)
+    assert len(calls) == 1 and len(calls[0]["sources"]) == 3  # the base is routed with the stops
+    assert out["order"][-1]["label"] == "Car" and not any(s["estimated"] for s in out["order"])
+    assert out["total"]["miles"] == 4.0  # Car -> A -> B -> Car on the line
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(out["link_app"]).query)
+    assert q["origin"] == ["39.10,-94.58"] and q["destination"] == ["39.10,-94.58"]
+
+
+def test_link_stops_drop_repeated_addresses():
+    # a stop at the base's own address, visited last, then the walk back to the base
+    assert sr.link_stops(["x", "y", "base", "base"], "base") == ["x", "y", "base"]
+    # a first stop at the origin's address adds nothing to the link
+    assert sr.link_stops(["base", "x", "base"], "base") == ["x", "base"]
+    assert sr.link_stops(["x", "x", "y"], None) == ["x", "y"]
+    assert sr.link_stops(["base"], "base") == ["base"]
+
+
 def test_app_link_starts_at_the_phone():
     q = urllib.parse.parse_qs(urllib.parse.urlparse(sr.gmaps_link(["a", "b"], "pedestrian")).query)
     assert "origin" not in q

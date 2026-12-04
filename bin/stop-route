@@ -4,6 +4,7 @@
     bin/stop-route "BlueScope=1540 Genessee St, Kansas City, MO 64102" \
                    "GFI=1212 W Cambridge Circle Dr, Kansas City, KS 66103" ...
     bin/stop-route --mode pedestrian --start 09:45 --dwell 10 STOP ...
+    bin/stop-route --mode pedestrian --base "Car=1100 Walnut St, Kansas City, MO" STOP ...
 
 Each STOP is "Label=street address" or "Label=lat,lon". The stop addresses go to
 the Census geocoder (Nominatim when Census finds no match), and the stop-to-stop
@@ -12,7 +13,9 @@ times come from one matrix call to the FOSSGIS Valhalla server.
 The home point (HOME_LAT/HOME_LON, or MYKCMO_HOME_LAT/LON, in the harness .env)
 does not go out in any request. The legs from home and back to home are
 estimated on this machine: straight-line miles times the median detour ratio of
-the routed stop-to-stop legs, at their median speed.
+the routed stop-to-stop legs, at their median speed. With --base the trip starts
+and ends at that point (a parking spot, a hotel) instead, which is routed like a
+stop, and home is not read.
 
 INVARIANTS
 - No request carries the home point, and the printed links do not contain it.
@@ -127,7 +130,7 @@ def matrix(points: list[tuple[float, float]], mode: str, speed_kmh: float | None
         for cell in row:
             i, j = cell["from_index"], cell["to_index"]
             if i != j and (cell.get("distance") is None or cell.get("time") is None):
-                sys.exit(f"The router found no {mode} path from stop {i + 1} to stop {j + 1}.")
+                sys.exit(f"The router found no {mode} path from point {i + 1} to point {j + 1}.")
             out[i][j] = (float(cell.get("distance") or 0.0), float(cell.get("time") or 0.0))
     return out
 
@@ -194,15 +197,25 @@ def gmaps_link(stops: list[str], mode: str, origin: str | None = None) -> str:
     return "https://www.google.com/maps/dir/?" + urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
 
 
-def browser_links(stops: list[str], mode: str) -> list[str]:
+def browser_links(stops: list[str], mode: str, origin: str | None = None) -> list[str]:
     """The same trip split so no link has more than BROWSER_WAYPOINTS waypoints."""
-    links, origin, i = [], None, 0
+    links, i = [], 0
     while i < len(stops):
         chunk = stops[i:i + BROWSER_WAYPOINTS + 1]
         links.append(gmaps_link(chunk, mode, origin))
         origin = chunk[-1]
         i += len(chunk)
     return links
+
+
+def link_stops(route: list[str], origin: str | None) -> list[str]:
+    """Drop a stop at the same address as the one before it (or as the origin), so links carry no repeats."""
+    out: list[str] = []
+    for where in route:
+        prev = out[-1] if out else origin
+        if where != prev or (not out and where == origin and len(route) == 1):
+            out.append(where)
+    return out or route[-1:]
 
 
 def clock(t: dt.datetime | None) -> str:
@@ -212,6 +225,7 @@ def clock(t: dt.datetime | None) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("stops", nargs="+", help='"Label=street address" or "Label=lat,lon"')
+    ap.add_argument("--base", help='start and end at this "Label=address" instead of home; it is routed like a stop')
     ap.add_argument("--mode", choices=sorted(GMAPS_MODE), default="bicycle")
     ap.add_argument("--speed-kmh", type=float, help="bicycle cruising speed for the router (its default is 18)")
     ap.add_argument("--start", help="departure time HH:MM, for a timetable")
@@ -223,44 +237,64 @@ def main() -> None:
 
     stops = [parse_stop(s) for s in args.stops]
     points = [c if c else geocode(where) for _, where, c in stops]
-    mat = matrix(points, args.mode, args.speed_kmh)
-    legs_home, detour, mph = home_legs(points, home(), mat)
-    order = solve([t for _, t in legs_home], [[t for _, t in row] for row in mat], [t for _, t in legs_home])
+    n = len(points)
+    base_where: str | None = None
+    model: dict | None = None
+    if args.base:
+        end_label, base_where, base_pt = parse_stop(args.base)
+        full = matrix([base_pt or geocode(base_where), *points], args.mode, args.speed_kmh)
+        mat = [row[1:] for row in full[1:]]
+        first = [full[0][k + 1] for k in range(n)]
+        last = [full[k + 1][0] for k in range(n)]
+        estimated = False
+    else:
+        mat = matrix(points, args.mode, args.speed_kmh)
+        legs, detour, mph = home_legs(points, home(), mat)
+        first = last = legs
+        end_label, estimated = "home", True
+        model = {"detour_ratio": round(detour, 2), "mph": round(mph, 1)}
+    order = solve([t for _, t in first], [[t for _, t in row] for row in mat], [t for _, t in last])
 
     seq: list[dict] = []
     t = dt.datetime.combine(dt.date.today(), dt.time.fromisoformat(args.start)) if args.start else None
     prev = None
     for k in order:
-        dist, secs = legs_home[k] if prev is None else mat[prev][k]
+        dist, secs = first[k] if prev is None else mat[prev][k]
         arrive = t + dt.timedelta(seconds=secs) if t else None
         leave = arrive + dt.timedelta(minutes=args.dwell) if arrive else None
         seq.append({"label": stops[k][0], "where": stops[k][1], "miles": round(dist, 2),
-                    "minutes": round(secs / 60, 1), "estimated": prev is None,
+                    "minutes": round(secs / 60, 1), "estimated": estimated and prev is None,
                     "arrive": clock(arrive), "leave": clock(leave)})
         t, prev = leave, k
-    dist, secs = legs_home[prev]
+    dist, secs = last[order[-1]]
     back = t + dt.timedelta(seconds=secs) if t else None
-    seq.append({"label": "home", "where": "", "miles": round(dist, 2), "minutes": round(secs / 60, 1),
-                "estimated": True, "arrive": clock(back), "leave": ""})
+    seq.append({"label": end_label, "where": base_where or "", "miles": round(dist, 2),
+                "minutes": round(secs / 60, 1), "estimated": estimated, "arrive": clock(back), "leave": ""})
     moving = sum(s["minutes"] for s in seq)
     total = {"miles": round(sum(s["miles"] for s in seq), 2), "moving_min": round(moving),
              "stops_min": round(args.dwell * len(order)), "trip_min": round(moving + args.dwell * len(order))}
     addresses = [stops[k][1] for k in order]
-    out = {"mode": args.mode, "order": seq, "total": total,
-           "home_leg_model": {"detour_ratio": round(detour, 2), "mph": round(mph, 1)},
-           "link_app": gmaps_link(addresses, args.mode), "links_browser": browser_links(addresses, args.mode)}
+    if base_where:
+        route, origin = [*addresses, base_where], base_where
+    else:
+        route, origin = addresses, None
+    route = link_stops(route, origin)
+    out = {"mode": args.mode, "order": seq, "total": total, "home_leg_model": model,
+           "link_app": gmaps_link(route, args.mode, origin), "links_browser": browser_links(route, args.mode, origin)}
     if args.json:
         print(json.dumps(out, indent=2))
         return
-    print(f"{len(order)} stops by {args.mode}, home to home")
+    print(f"{len(order)} stops by {args.mode}, {end_label} to {end_label}")
     for i, s in enumerate(seq, 1):
         tag = " (estimate)" if s["estimated"] else ""
         when = f"  arrive {s['arrive']}" + (f"  leave {s['leave']}" if s["leave"] else "") if s["arrive"] else ""
-        name = s["label"] if s["label"] == "home" else f"{i}. {s['label']}"
+        name = s["label"] if i == len(seq) else f"{i}. {s['label']}"
         print(f"  {name:<28} {s['miles']:>5.2f} mi {s['minutes']:>5.1f} min{tag}{when}")
     print(f"Total {total['miles']} mi, {total['moving_min']} min moving + {total['stops_min']} min at stops"
           f" = {total['trip_min']} min")
-    print(f"Home legs: straight line x {detour:.2f} at {mph:.1f} mph (the routed legs' medians)")
+    if model:
+        print(f"Home legs: straight line x {model['detour_ratio']:.2f} at {model['mph']:.1f} mph"
+              " (the routed legs' medians)")
     print(f"Google Maps app: {out['link_app']}")
     for i, link in enumerate(out["links_browser"], 1):
         print(f"Browser part {i}: {link}")
