@@ -37,6 +37,9 @@ Daily unattended discovery scan for the `/job-search` skill.
   that reads like a bot wall or a sign-in wall (Akamai "Access Denied", Indeed's sign-in page)
   also exits 2 and saves nothing (added 2026-12-03, after the script saved two of these walls as
   postings). `--dry-run` saves to `tmp/jd-snapshot/` only.
+- **`dedup-lookup.py`** reads `Job Listings/`, `Nearby Listings/` and the archive. `Nearby
+  Listings/` (added 2026-12-03) holds on-site postings near home. Alex asked for these with the
+  gates set aside, so `fit-gate.py` and the tracker do not read that folder.
 - **`freehire.py`, `liveness.py`, `runlog.py`, `jobprofile.py`** (added 2026-10-23, shared with the
   public [job-pipeline](https://github.com/BaesTheorem/job-pipeline) package, where they are tested).
   `freehire.py` is a lane over the freehire.me API (iCIMS, UKG, ADP, Paycom and others, with parsed

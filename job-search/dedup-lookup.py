@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Status-aware dedup lookup across Job Listings/ and archived listing notes.
+"""Status-aware dedup lookup across Job Listings/, Nearby Listings/ and archived listing notes.
+
+Nearby Listings/ (added 2026-12-03) holds on-site postings near home that Alex
+asked to have filed with the gates set aside. fit-gate.py and the tracker do
+not read that folder, but a scan must still see its notes, or it files the
+same posting a second time in Job Listings.
 
 Usage: dedup-lookup.py "<company or title fragment>" [...]
        dedup-lookup.py --url "<apply URL>" [...]
@@ -19,6 +24,7 @@ import os, re, sys, urllib.parse
 import listings
 
 ROOTS = ["/Users/alexhedtke/Exobrain/Projects/Get new job/Job Listings",
+         "/Users/alexhedtke/Exobrain/Projects/Get new job/Nearby Listings",
          "/Users/alexhedtke/Exobrain/Archive"]
 
 
