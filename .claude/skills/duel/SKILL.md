@@ -35,6 +35,12 @@ $B/mist-duel-room                        # format, mode, time limit of the room 
 $B/mist-duel-roster pick --format "$($B/mist-duel-room --format-only)"
 ```
 
+A room that runs an older build of a list (EDOPro reads lists only at startup,
+so a rebuild mid-session leaves the old hash) still resolves by name from
+`lflist-hashes.json`, with a WARN. Do not debug that hash by hand. Tell Alex to
+restart EDOPro between sessions; preflight's `EDOPro lists current` line says
+when it is due.
+
 Preflight prints the same as its `room format` line, with the legal decks. If
 Alex asked for a deck or format that the room does not match, tell him to
 rehost; do not swap formats on him. If no room is up yet, pick normally and
