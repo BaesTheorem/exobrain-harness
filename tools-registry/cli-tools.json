@@ -216,6 +216,14 @@
     "notes": "Playwright Python, headless Chromium + WebKit + Firefox (playwright install chromium webkit firefox). Exit code 1 on any FAIL. Screenshots go to tmp/test-out (gitignored). The native save dialog is stubbed; a real iPhone or Android phone is still needed for Add to Home Screen."
   },
   {
+    "name": "D&D sheet choice tests",
+    "command": "python3 tests/test_choices.py [registry genie groups optfeats languages migrate | emit]",
+    "repo_dir": "~/Documents/dnd-character-sheet",
+    "source": "built",
+    "added": "2026-12-05",
+    "notes": "Needs the 5etools data folder (FIVETOOLS_DATA, default ~/My Drive/5etools/data) and Playwright Python with headless Chromium. BASE names the control commit, read with git show, and that build must FAIL the checks. Output goes to tmp/test-out (gitignored). emit prints the three table lines to paste between the /*@GEN*/ and /*@END*/ markers in index.html."
+  },
+  {
     "name": "D&D sheet data tests",
     "command": "python3 tests/test_tags.py ; python3 tests/test_textfix.py [shipped parity character update restore stored | live | copy]",
     "repo_dir": "/Users/alexhedtke/Documents/dnd-character-sheet",
