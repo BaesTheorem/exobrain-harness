@@ -4,19 +4,42 @@
 # stop and wait; do not start work until Alex picks.
 #   mist-ask-mode ["message override"]
 #
-# Each button first sets the chat's permission mode (which puts the backend
-# dormant on purpose), then POSTs a notify-reply that revives it under the new
-# mode with --resume. Order matters: mode first, then the send.
-# MIST_ASK_DRYRUN=1 prints the mist-notify argv instead of posting.
+# The script first tells the Console that this chat waits on a mode pick
+# (POST /sessions/<sid>/mode-ask). From then on the Console answers the ask
+# itself when Alex picks a mode, from a banner button or from the mode card in
+# the Console: it sets the mode and sends "Permission mode set to <mode>. Go
+# ahead." to the chat. A message from Alex in the chat withdraws the ask.
+#
+# A Console that predates that route answers 404. For it, each button does the
+# two requests itself: set the mode (which stops the backend), then a
+# notify-reply that starts it again under the new mode. Mode first, then send.
+#
+# MIST_ASK_DRYRUN=1 prints the mist-notify argv and posts nothing.
+# MIST_ASK_LEGACY=1 forces the two-request buttons.
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MSG="${1:-Plan approved. Which permission mode should I execute in?}"
 : "${MIST_CONSOLE_SESSION:?mist-ask-mode needs a Console chat (MIST_CONSOLE_SESSION unset)}"
 : "${MIST_CONSOLE_URL:?MIST_CONSOLE_URL unset}"
+JSON="-H 'Content-Type: application/json'"
+
+server_resumes=0
+if [ "${MIST_ASK_LEGACY:-0}" != "1" ]; then
+  if [ "${MIST_ASK_DRYRUN:-0}" = "1" ] || /usr/bin/curl -fsS -m 5 -o /dev/null -X POST \
+      "$MIST_CONSOLE_URL/sessions/$MIST_CONSOLE_SESSION/mode-ask" 2>/dev/null; then
+    server_resumes=1
+  fi
+fi
 
 mode_btn() {  # usage: mode_btn "Label" bypassPermissions|acceptEdits|default
-  printf '%s=cmd:/usr/bin/curl -sS -X POST %s/sessions/%s/permission -H '"'"'Content-Type: application/json'"'"' -d '"'"'{"mode":"%s"}'"'"'; /usr/bin/curl -sS -X POST %s/notify-reply -H '"'"'Content-Type: application/json'"'"' -d '"'"'{"sid":"%s","text":"Permission mode set to %s. Go ahead."}'"'"'' \
-    "$1" "$MIST_CONSOLE_URL" "$MIST_CONSOLE_SESSION" "$2" "$MIST_CONSOLE_URL" "$MIST_CONSOLE_SESSION" "$2"
+  local set_url="$MIST_CONSOLE_URL/sessions/$MIST_CONSOLE_SESSION/permission"
+  if [ "$server_resumes" = "1" ]; then
+    printf '%s=cmd:/usr/bin/curl -sS -X POST %s %s -d '"'"'{"mode":"%s","go":true}'"'"'' \
+      "$1" "$set_url" "$JSON" "$2"
+  else
+    printf '%s=cmd:/usr/bin/curl -sS -X POST %s %s -d '"'"'{"mode":"%s"}'"'"'; /usr/bin/curl -sS -X POST %s/notify-reply %s -d '"'"'{"sid":"%s","text":"Permission mode set to %s. Go ahead."}'"'"'' \
+      "$1" "$set_url" "$JSON" "$2" "$MIST_CONSOLE_URL" "$JSON" "$MIST_CONSOLE_SESSION" "$2"
+  fi
 }
 
 ARGS=("$MSG" "MIST" Purr "console:$MIST_CONSOLE_SESSION"
