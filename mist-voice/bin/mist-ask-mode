@@ -10,7 +10,7 @@
 # the Console: it sets the mode and sends "Permission mode set to <mode>. Go
 # ahead." to the chat. A message from Alex in the chat withdraws the ask.
 #
-# A Console that predates that route answers 404. For it, each button does the
+# A Console that predates that route refuses the request (405). For it, each button does the
 # two requests itself: set the mode (which stops the backend), then a
 # notify-reply that starts it again under the new mode. Mode first, then send.
 #
