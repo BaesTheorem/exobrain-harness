@@ -160,14 +160,20 @@ Cadence rules, learned the hard way:
 
 - **On your own turn use `--wait 110`** (Bash timeout `130000`). Each action
   produces the next prompt within a second.
-- **When you end your turn use `--wait 580`** (Bash timeout `600000`). Alex's
-  turn can take minutes and you only get prompts at chain windows.
+- **When you end your turn use `--wait 60 --auto-pass`** (Bash timeout
+  `90000`), and poll again when it expires. Alex's turn can take minutes, but
+  a message he types reaches you only when the running tool call returns.
+  With a 580 s poll his chat messages sat unanswered for up to 10 minutes
+  until he cancelled the call (2026-12-05). A 60 s cap keeps your answer to
+  him under about a minute. Never use a foreground wait longer than 90 s.
+- **A message from Alex comes before the poll.** When one arrives with a tool
+  result, answer it in the chat first, then continue to poll.
 - `next` exits 3 with "no decision pending" when the wait expires. That's not
   an error. On his turn it just means he's still thinking; poll again. On *your*
   turn it's suspicious: run `mist-duel-cli log 5` and check `by=` on the last
   lines. `fallback-timeout` means you were too slow and the heuristic answered.
 - **The 240 s clock only runs while a decision is pending for you.** Nothing
-  pending, no clock. So there's no cost to a long poll on his turn.
+  pending, no clock. So a short poll that expires on his turn costs nothing.
 - A single decision's reasoning belongs in your head, not in a paragraph to
   Alex. Say one line about the play if it's interesting, then send. He's
   waiting.
@@ -237,7 +243,7 @@ as `Name (revealed)` in his hand. The executor sends each card's location, and
 the CLI reads the confirm message from the live replay.
 
 **The bot stays seated after a duel, and the next duel can start at once.**
-After you record the result, start `$B/mist-duel-cli next --wait 580` again
+After you record the result, start `$B/mist-duel-cli next --wait 60` again
 before you write the end-of-game message. Keep that poll running until Alex
 says he is done. On 2026-12-03 MIST stopped polling after a win. Alex started
 a rematch, the 240 s fallback made MIST's first play, and the replay of that
