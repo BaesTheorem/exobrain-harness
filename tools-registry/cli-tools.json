@@ -225,7 +225,7 @@
   },
   {
     "name": "D&D sheet data tests",
-    "command": "python3 tests/test_tags.py ; python3 tests/test_textfix.py [shipped parity character update restore stored | live | copy]",
+    "command": "python3 tests/test_tags.py [items] ; python3 tests/test_textfix.py [shipped parity character update restore stored | live | copy]",
     "repo_dir": "/Users/alexhedtke/Documents/dnd-character-sheet",
     "source": "built",
     "added": "2026-11-22",
@@ -238,6 +238,14 @@
     "source": "built",
     "added": "2026-11-21",
     "notes": "Needs playwright + pillow; pngquant for small files (falls back to full-colour PNG). Writes landing-shot-light.png and landing-shot-dark.png in the repo root; raw captures in tmp/test-out. Prints what it built, so a renamed race or a new pending choice shows in the output."
+  },
+  {
+    "name": "D&D sheet race tests",
+    "command": "python3 tests/test_races.py [merge books shipped table character update stored]",
+    "repo_dir": "~/Documents/dnd-character-sheet",
+    "source": "built",
+    "added": "2026-12-05",
+    "notes": "Needs the repo's history, Playwright Python with headless Chromium and, for merge and books, a local 5etools mirror (FIVETOOLS_ROOT, default ~/My Drive/5etools). The mirror's scripts and data loader run in a blank headless page that gets the mirror's data files and no network. PREV names the control commit, read with git show, and that build must FAIL the named facts. It imports test_choices and test_textfix. Exit code 1 on any FAIL."
   },
   {
     "name": "dedup-lookup",
