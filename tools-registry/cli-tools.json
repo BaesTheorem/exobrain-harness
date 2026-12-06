@@ -232,6 +232,14 @@
     "notes": "test_tags.py needs a local 5etools mirror (FIVETOOLS_ROOT, default ~/My Drive/5etools) and skips the comparisons without one; the mirror's scripts run in a blank headless page with every network request aborted. test_textfix.py reads older builds from git history. By-name checks: live (needs the network, run after a deploy), copy (SHEET_COPY=/path/file.html; SHEET_LIVE=1 for the real site; the file is copied first and never written). Exit code 1 on any FAIL."
   },
   {
+    "name": "D&D sheet edit-copy check",
+    "command": "SHEET_COPY=\"/path/to/saved sheet.html\" python3 edit_copy.py [--build old.html]",
+    "repo_dir": "/Users/alexhedtke/Documents/dnd-character-sheet/tests",
+    "source": "built",
+    "added": "2026-12-06",
+    "notes": "Run from tests/ (it imports test_textfix). The source file is only read: the work is on a copy in a temporary folder that the script removes. The output holds character names, so keep it out of a repo."
+  },
+  {
     "name": "D&D sheet landing pictures",
     "command": "python3 design/landing-shot.py",
     "repo_dir": "~/Documents/dnd-character-sheet",
@@ -246,6 +254,14 @@
     "source": "built",
     "added": "2026-12-05",
     "notes": "probe.py: each JS file holds one arrow function, 75 s limit for each, exit code 1 on a JS or page error. edlib.py: reads and writes with newline='' (the default would rewrite each line ending). regen is for const NAME = /*@GEN*/.../*@END*/; and rewrite_json is for the /*@JSON*/ table."
+  },
+  {
+    "name": "D&D sheet race list splice",
+    "command": "python3 tests/splice_races.py [--dry]",
+    "repo_dir": "/Users/alexhedtke/Documents/dnd-character-sheet",
+    "source": "built",
+    "added": "2026-12-06",
+    "notes": "Needs Playwright with Chromium and a local 5etools mirror (FIVETOOLS_ROOT). Stops when the lists change and TEXT_REV in index.html is not higher. --dry prints the change and writes nothing."
   },
   {
     "name": "D&D sheet race tests",
