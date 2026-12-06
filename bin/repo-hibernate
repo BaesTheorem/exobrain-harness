@@ -2,7 +2,7 @@
 # repo-hibernate: remove the regenerable dirs of a project that is not in use,
 # after freezing what is needed to build them again.
 #
-# Usage: repo-hibernate [--dry-run] [--also build,dist,target] <repo-dir>...
+# Usage: repo-hibernate [--dry-run] [--also build,dist,target] [--used-ok] <repo-dir>...
 #
 # Removes .venv, venv, node_modules and the Python caches (__pycache__,
 # .ruff_cache, .pytest_cache, .mypy_cache) up to 4 levels deep. Build outputs
@@ -21,7 +21,12 @@
 # launchd job references the repo; an app in /Applications or
 # ~/.local/share/mist-appshell references it; a venv interpreter carries a Full
 # Disk Access grant (the mist-*-python3 stubs: the grant dies with the file);
-# or a running process executes from one of the dirs.
+# a running process executes from one of the dirs; or code in the harness names
+# the repo's path. That last check exists because a job can run from a repo
+# that its plist does not name: on 2026-12-01 this tool removed the
+# node_modules of the MyChart engine checkout and the venv of the zettel
+# embedder, and the plists of both jobs name only the harness. --used-ok skips
+# the check after you read each file it prints.
 #
 # A procname shim (bin/procname) whose target interpreter sits in a removed
 # venv is removed with it, and HIBERNATED.md records the `procname make` line
@@ -29,16 +34,18 @@
 # hibernation and post-brew-heal reports it as a Homebrew breakage.
 set -uo pipefail
 
-DRY=0; ALSO=""
+DRY=0; ALSO=""; USED_OK=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY=1; shift ;;
         --also) ALSO="$2"; shift 2 ;;
-        -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --used-ok) USED_OK=1; shift ;;
+        -h|--help) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) break ;;
     esac
 done
-[ $# -gt 0 ] || { echo "usage: repo-hibernate [--dry-run] [--also build,dist,target] <repo-dir>..." >&2; exit 64; }
+[ $# -gt 0 ] || { echo "usage: repo-hibernate [--dry-run] [--also build,dist,target] [--used-ok] <repo-dir>..." >&2; exit 64; }
+HARNESS="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/.." && pwd)"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 
 names=(.venv venv node_modules __pycache__ .ruff_cache .pytest_cache .mypy_cache)
@@ -67,6 +74,25 @@ for repo in "$@"; do
     # apps that execute from inside the repo
     apps="$(grep -rlF --include='*.plist' --include='*.sh' --include='*.py' --include='*.json' -- "$repo" /Applications/*.app/Contents/MacOS /Applications/*.app/Contents/Info.plist "$HOME/.local/share/mist-appshell" 2>/dev/null | head -3 || true)"
     if [ -n "$apps" ]; then echo "  refuse: an app references it:"; echo "$apps" | sed 's/^/    /'; status=1; continue; fi
+
+    # harness code that names the repo's path (tracked scripts and bin/ launchers; docs, data and tests do not count)
+    users="$(git -C "$HARNESS" ls-files -z 2>/dev/null | python3 -c '
+import os, re, sys
+repo, harness = sys.argv[1], sys.argv[2]
+if os.path.realpath(repo) == os.path.realpath(harness): sys.exit(0)
+rel = os.path.relpath(repo, os.path.expanduser("~"))
+rx = re.compile(r"(?<![\w.-])" + re.escape(rel) + r"(?![\w.-])")
+for f in sys.stdin.read().split("\0"):
+    if not f or f.startswith(("tests/", "tmp/")) or f.endswith((".md", ".json", ".jsonl", ".txt", ".lock", ".html", ".css")): continue
+    if not (f.endswith((".py", ".sh", ".mjs", ".js", ".plist")) or "/bin/" in "/" + f): continue
+    try: text = open(os.path.join(harness, f), encoding="utf-8", errors="ignore").read()
+    except OSError: continue
+    if rx.search(text): print(f)
+' "$repo" "$HARNESS" || true)"
+    if [ -n "$users" ] && [ "$USED_OK" != 1 ]; then
+        echo "  refuse: harness code names this repo. Read each file, then pass --used-ok if none of them runs from the dirs:"
+        echo "$users" | head -8 | sed 's/^/    /'; status=1; continue
+    fi
 
     # collect candidate dirs
     find_args=(); for n in "${names[@]}"; do find_args+=(-o -name "$n"); done
