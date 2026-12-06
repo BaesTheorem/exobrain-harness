@@ -37,6 +37,10 @@ ALLOWED_CROSS: dict[tuple[str, str], str] = {
         "tests/test_mykcmo_updates.py checks the 311 update-request rule it covers; "
         "mykcmo/ is loose modules, not a package, so it lands in the export map by stem."
     ),
+    **{("tests", name): (
+        "tests/test_mykcmo_offline.py covers the entry points of the two mykcmo launchd jobs: a run "
+        "with no network is a deferral. Loose modules, in the export map by stem."
+    ) for name in ("auto_updates", "refresh_key")},
     **{("tests", f"mychart_{name}"): (
         "tests/test_mychart.py covers the mychart island (store, change detection, write guards, the "
         "bridge, FHIR, EHI). mychart/ is loose modules with a mychart_ prefix, so each lands in the "

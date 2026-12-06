@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import urllib.error
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -34,7 +35,13 @@ def main() -> int:
     load_env()
     import server
 
-    result = server.request_311_updates(confirm=True, only_due=True)
+    try:
+        result = server.request_311_updates(confirm=True, only_due=True)
+    except urllib.error.HTTPError:  # the server answered with an error: a failure, keep the traceback
+        raise
+    except OSError as exc:  # no route to the server. A report that is due stays due, and the next run asks
+        print(f"offline, deferred: {exc}")
+        return 0
     rows = result.get("results", [])
     if not rows and result.get("ok"):
         print("nothing due")

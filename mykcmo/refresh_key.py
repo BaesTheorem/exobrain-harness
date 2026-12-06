@@ -161,6 +161,9 @@ def send_web_key(cfg: dict) -> str:
         return f"failed ({exc})"
 
 
+OFFLINE = 3  # check(): the probe did not reach the server
+
+
 def check() -> int:
     try:
         ok = civicapi.check()
@@ -170,6 +173,12 @@ def check() -> int:
     except civicapi.CivicError as exc:
         log(str(exc))
         return 2 if "missing" in str(exc) else 1
+    except urllib.error.HTTPError as exc:  # the server answered: a failure, not a deferral
+        log(f"probe failed: HTTP {exc.code}")
+        return 1
+    except OSError as exc:  # no route to the server (DNS, timeout, refused)
+        log(f"offline, probe deferred: {exc}")
+        return OFFLINE
     log("signed probe OK" if ok else "signed probe returned no success")
     return 0 if ok else 1
 
@@ -196,6 +205,8 @@ def main() -> int:
         return check()
     if args.auto:
         status = check()
+        if status == OFFLINE:  # the Mac is offline: the next scheduled run probes again
+            return 0
         if status != 2:
             if status == 1 and args.notify:
                 notify("myKCMO API probe failed (not a key rejection). Check the log.", "mykcmo-refresh-key --auto: probe failed")
