@@ -61,7 +61,8 @@ one-page letter. `tailoring/example_cover.md` shows the correct shape.
   "skills_append": { "Security": "Additional focus on <truthful ATS keywords>." },
   "experience_bullets": { "job1": ["reordered / polished bullet", "..."] },
   "title_suffix": { "job1": " (contract ended)" },
-  "leadership_include": ["ea_kc"]
+  "leadership_include": ["ea_kc"],
+  "projects_exclude": ["project1"]
 }
 ```
 Job ids for `experience_bullets` and `title_suffix` are the `id` fields in `data/resume_data.json` (e.g. `job1`, `job2`).
@@ -74,6 +75,10 @@ stay off unless the employer or the role makes them relevant. Currently: `ea_kc`
 Altruism Kansas City) for the EA / nonprofit / AI-policy lane. This adds nothing new, it only
 reveals what the canonical data already holds, so the surgical-tailoring rules still hold.
 It costs about four lines, so trim bullets elsewhere to keep the two-page layout.
+
+Canonical `projects` entries (personal apps, security research, agent tooling) print in a
+Projects section between Experience and Education. `projects_exclude` drops one by id when a
+JD gives it no weight and the two-page budget needs the lines; `projects` replaces the list.
 
 `title_suffix` is **off by default** and inserts a short note after the *employer*
 on a role line (`Title | Employer<suffix> | Dates`), not at the end. Its one

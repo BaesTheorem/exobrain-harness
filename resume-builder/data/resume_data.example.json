@@ -15,6 +15,9 @@
       "bullets": ["[accomplishment bullet]", "[accomplishment bullet]"]
     }
   ],
+  "projects": [
+    {"id": "project1", "title": "[Project | Context or URL | Dates]", "bullets": ["[what it is, what you built, the security or AI angle]"]}
+  ],
   "education_inprogress": "[optional in-progress line, or omit]",
   "education": [
     {"title": "[Credential | Issuer | Date]", "bullets": ["[detail]"]}
