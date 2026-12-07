@@ -114,6 +114,14 @@ Daily unattended discovery scan for the `/job-search` skill.
   `STALE_DAYS`), and a known req id that comes back with a fresh "Posted Today" label after the
   snapshot last saw it at 30+ days is printed as a **REPOST**, the re-apply signal this lane
   exists for. stdout is line-buffered so a killed run leaves evidence.
+- **`oraclehcm.py`** (added 2026-12-07) -- the Workday lane's twin for Oracle Recruiting Cloud
+  career sites (careers.oracle.com and any `*.fa.*.oraclecloud.com` Candidate Experience site). `--add
+  "<careers URL>"` reads the pod host and site number from the page (a vanity domain does not proxy the
+  REST API) and keeps the URL's geolocation filter, which the API applies server-side. Each run diffs the
+  board against `state/oraclehcm-snapshot.json`, reads each new posting's detail record for the JD and the
+  pay range, and gates it (KC metro at the onsite floor, remote at the comp floor). A `--warm` board also
+  lists new off-lane titles. Boards: gitignored `state/oraclehcm-boards.json`; shape in
+  `state/oraclehcm-boards.example.json`.
 - **`talify.py`** (added 2026-08-26) -- Missouri's state talent board at missouri.talify.com
   (the jobs.mo.gov front-end; apply flows route through app.jobs.mo.gov). Rails/Turbo but
   server-rendered: `/jobs.json` returns `{"html": <20 cards>, "next_page": N}` and takes

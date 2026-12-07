@@ -1138,6 +1138,14 @@
     "notes": "Skips if checked <7 days ago (stamp .opfp_last_check) unless --force. Stashes the local rename.py patch across a ff-only pull. Deletes upstream-deleted NFOs only when no video uses the name. Called from dubpace-update.sh before rename.py; notifies only on failure or a core-file change."
   },
   {
+    "name": "oraclehcm.py (job-search Oracle HCM lane)",
+    "command": "python3 job-search/oraclehcm.py [--full] | --add \"<careers URL>\" [--warm] --why \"...\" | --list",
+    "repo_dir": "job-search",
+    "source": "built",
+    "added": "2026-12-07",
+    "notes": "Boards in gitignored job-search/state/oraclehcm-boards.json; snapshot oraclehcm-snapshot.json. First poll of a board is a baseline unless --full. Vanity domains (careers.oracle.com) do not proxy the REST API; --add scrapes the pod host + CX site number from the page HTML. Imports gate helpers from workday.py."
+  },
+  {
     "name": "orrery-models",
     "command": "blender -b --factory-startup --python tools/assets/build_models.py -- [rocks skull spindle windlauer garden bral] [--preview DIR]",
     "repo_dir": "/Users/alexhedtke/Documents/the-great-wheel",
