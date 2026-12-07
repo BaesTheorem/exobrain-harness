@@ -72,6 +72,10 @@ API = "/hcmRestApi/resources/latest/"
 # On an Oracle-hosted board "Oracle" and "Cerner" name the employer and its
 # product line, so the shared DROP list must not drop them here.
 DROP_HERE = re.compile(DROP.pattern.replace("epic|cerner|workday|oracle|", "epic|workday|"), re.I)
+# Oracle titles its L1/L2 application and infrastructure support seats "Support
+# Engineer", which the shared KEEP list misses ("technical support" only). The
+# first run (2026-12-07) put 10 of them in the off-lane list.
+KEEP_HERE = re.compile(KEEP.pattern + r"|\bsupport engineer\b|\bsupport analyst\b", re.I)
 ANNUM = re.compile(r"\$\s?([\d,]+)\s*to\s*\$\s?([\d,]+)\s*per annum", re.I)
 # The geolocation and search params that a Candidate Experience URL can carry.
 URL_PARAMS = {"latitude", "longitude", "radius", "radiusUnit", "keyword", "location",
@@ -85,7 +89,7 @@ def _get(url: str, timeout: int = 30) -> str:
 
 
 def in_lane(title: str) -> bool:
-    return bool(KEEP.search(title)) and not DROP_HERE.search(title)
+    return bool(KEEP_HERE.search(title)) and not DROP_HERE.search(title)
 
 
 def resolve(url: str) -> dict:
