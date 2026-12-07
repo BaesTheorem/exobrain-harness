@@ -222,3 +222,24 @@ def test_rebuild_is_idempotent_and_places_forecast_blocks():
     assert "Judgment: Watson's miss was variance." in third
     assert third.count("- **2026-") == 4
     assert fc.rebuild_log(third, [rec], START) == third
+
+
+def _week(us_med, opp_med, us, them, half=6.745):
+    # a 50% band of 2 * half points reads as an SD of 10 per side
+    return {"forecast": {"team_total": {"median": us_med, "p50": [us_med - half, us_med + half]},
+                         "opp_total": {"median": opp_med, "p50": [opp_med - half, opp_med + half]}},
+            "settled": {"result": {"us": us, "them": them}}}
+
+
+def test_margin_check_reads_the_score_not_only_the_result():
+    sd = 2 ** 0.5 * 10
+    # exactly on the forecast: no bias, and an rms z of 1 when every miss is one SD
+    on = [_week(120, 110, 120 + sd, 110), _week(120, 110, 120 - sd, 110)]
+    mc = fc.margin_check(on)
+    assert mc["n"] == 2 and mc["mean_err"] == 0.0 and mc["rms_z"] == 1.0
+    # a timid forecast: real margins beat the filed margin, so mean z is positive
+    timid = fc.margin_check([_week(110, 110, 130, 110)] * 4)
+    assert timid["mean_z"] > 0
+    # a week with no bands is skipped, not scored as zero
+    assert fc.margin_check([{"forecast": {"team_total": {}, "opp_total": {}},
+                             "settled": {"result": {"us": 1, "them": 0}}}])["n"] == 0

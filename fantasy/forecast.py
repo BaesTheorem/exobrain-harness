@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 import re
 import statistics
@@ -1027,7 +1028,45 @@ def render_history(recs: list[dict]) -> None:
                              for src, xs in sorted(pooled.items(), key=lambda kv: statistics.fmean(kv[1])))
             print(f"  source MAE, best first: {line}")
         render_proper(score.season(settled))
+        render_margin(margin_check(settled))
         render_clv(settled)
+
+
+def margin_check(settled: list[dict]) -> dict:
+    """The win-probability calibration test that uses the score, not only the
+    result (2026-12-07). A run of wins at 0.55 to 0.80 looks like
+    underconfidence in Brier, but ten binary results cannot separate a timid
+    forecast from close-game luck. The margin can: a forecast that is too timid
+    predicts real margins above the filed median margin (mean z > 0) or
+    inside its spread (rms z < 1). The spread is each total's 50% band read as
+    a normal (width / 1.349), the two sides independent."""
+    zs: list[float] = []
+    errs: list[float] = []
+    for r in settled:
+        f, res = r["forecast"], r["settled"]["result"]
+        tt, ot = f.get("team_total") or {}, f.get("opp_total") or {}
+        if not (tt.get("p50") and ot.get("p50")):
+            continue
+        m = tt["median"] - ot["median"]
+        sd = math.hypot((tt["p50"][1] - tt["p50"][0]) / 1.349, (ot["p50"][1] - ot["p50"][0]) / 1.349)
+        if sd <= 0:
+            continue
+        e = (res["us"] - res["them"]) - m
+        errs.append(e)
+        zs.append(e / sd)
+    n = len(zs)
+    if not n:
+        return {"n": 0}
+    return {"n": n, "mean_err": round(statistics.fmean(errs), 1), "mean_z": round(statistics.fmean(zs), 2),
+            "se_z": round(1 / math.sqrt(n), 2), "rms_z": round(math.sqrt(statistics.fmean([z * z for z in zs])), 2)}
+
+
+def render_margin(mc: dict) -> None:
+    if not mc.get("n"):
+        return
+    print(f"  margin test on {mc['n']} weeks (the score behind the Brier): real margin less the filed median margin "
+          f"{mc['mean_err']:+.1f}, mean z {mc['mean_z']:+.2f} (se {mc['se_z']:.2f}), rms z {mc['rms_z']:.2f}")
+    print("    underconfident win odds show as mean z > 0 or rms z < 1; rms z > 1 means the spread is too narrow")
 
 
 def render_clv(settled: list[dict]) -> None:
