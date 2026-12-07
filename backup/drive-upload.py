@@ -186,7 +186,7 @@ def api_json(
                 continue
             detail = e.read().decode(errors="replace")[:500]
             raise RuntimeError(f"{method} {url} -> HTTP {e.code}: {detail}") from e
-        except (urllib.error.URLError, TimeoutError):
+        except OSError:  # URLError, timeouts, and bare socket errors mid-response
             if attempt < retries - 1:
                 time.sleep(delay)
                 delay *= 2
@@ -370,7 +370,7 @@ def cmd_upload(file_arg: str, deadline_min: int) -> None:
         try:
             offset, done = query_session_offset(session_uri, size)
             log(f"Resuming prior session at byte {offset:,} ({offset * 100 // size}%)")
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+        except OSError:
             log("Prior session unusable; starting a fresh one")
             session_uri = ""
 
@@ -423,15 +423,17 @@ def cmd_upload(file_arg: str, deadline_min: int) -> None:
                     delay *= 2
                     continue
                 raise
-            except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            except OSError as e:
                 # offline (asleep-adjacent, wifi down): re-query the session so a
-                # chunk that half-landed isn't re-sent from the wrong offset
+                # chunk that half-landed isn't re-sent from the wrong offset. A link that
+                # drops while the PUT waits for its response raises a bare OSError
+                # (EHOSTUNREACH), not URLError, so catch the base class.
                 log(f"Network error ({e.__class__.__name__}); retrying in {delay:.0f}s")
                 time.sleep(min(delay, 300))
                 delay *= 2
                 try:
                     offset, done = query_session_offset(session_uri, size)
-                except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+                except OSError:
                     pass
                 continue
 
