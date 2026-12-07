@@ -208,6 +208,22 @@
     "notes": "Scans People/ notes for CRM overdue status (category/frequency/last_contact). Read-only. --all shows non-overdue too; --today YYYY-MM-DD to backdate. Reports incomplete frontmatter separately instead of dropping it. Built for the daily briefing's CRM step."
   },
   {
+    "name": "D&D sheet brew splice",
+    "command": "python3 tests/splice_brew.py BREW.json --name \"Book name\" [--over \"Earlier book\"] [--dry] [--save-raw FILE]",
+    "repo_dir": "~/Documents/dnd-character-sheet",
+    "source": "built",
+    "added": "2026-12-07",
+    "notes": "Needs Playwright with Chromium and a local 5etools mirror (FIVETOOLS_ROOT). It only adds to the data. An entry whose name an official entry already uses gets the book's abbreviation, because the update merge of older copies matches entries by name. --over names an earlier brew book of the build whose entries this book can replace. --dry reports and writes nothing. Bump VERSION, add a changelog line and run tests/test_brew.py before the commit."
+  },
+  {
+    "name": "D&D sheet brew tests",
+    "command": "python3 tests/test_brew.py [shipped names update | live]",
+    "repo_dir": "~/Documents/dnd-character-sheet",
+    "source": "built",
+    "added": "2026-12-07",
+    "notes": "Needs the repo's history, Playwright Python with headless Chromium, the 5etools mirror (FIVETOOLS_ROOT) and the brew file of Book 1 (BREW_DIR, default ~/Documents/5etools-2014/homebrew). PREV names the control commit (2.191.1), read with git show. live runs by name only, after a deploy, against the real site. tests/brewlib.py no_brew() removes the brew entries for tests that compare the data with the official files. Exit code 1 on any FAIL."
+  },
+  {
     "name": "D&D sheet browser tests",
     "command": "python3 tests/test_landing.py [desktop early bypass returning ios android layout print sw firefox classic ...] ; python3 tests/test_saveas.py [unit chromium webkit firefox]",
     "repo_dir": "~/Documents/dnd-character-sheet",
