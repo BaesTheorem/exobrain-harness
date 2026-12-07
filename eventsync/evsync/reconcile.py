@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from evsync import luma as luma_mod
-from evsync.canon import Event, epoch, iso_z, pretty, squash
+from evsync.canon import Event, epoch, iso_z, pretty, series_key, squash
 from evsync.ledger import LIVE_STATES, Ledger
 
 SKIP = "(skip)"
@@ -594,8 +594,12 @@ class Run:
                 continue
             title, when = str(rec.get("title")), pretty_iso(rec)
             if api_id.startswith("series:"):
-                # Not a Luma id. A series with no date left on Luma is a call for a person.
-                if self.ledger.once(f"absent:{api_id}", self.now):
+                # Not a Luma id. The evidence is the dates: when Luma answers "event-deleted"
+                # for every date of the series still ahead, the series is over and its mirror
+                # goes. Anything less (a date only absent from the feed) is a call for a person.
+                if self._series_cancelled(api_id):
+                    self.cancel_links(api_id, rec, live)
+                elif self.ledger.once(f"absent:{api_id}", self.now):
                     self.notes.append(f"The series {title} has no date left on Luma. Its one mirror ("
                                       f"{', '.join(live)}) is left alone: cancel it by hand if the series is over.")
                 continue
@@ -608,6 +612,15 @@ class Run:
                                       f"To remove them: `eventsync cancel {rec.get('slug')} --apply`")
                 continue
             self.cancel_links(api_id, rec, live)
+
+    def _series_cancelled(self, series_id: str) -> bool:
+        """True when the ledger knows at least one date of this series ahead of now, and Luma
+        answers "event-deleted" for each of them."""
+        horizon = iso_z(self.now)
+        dates = [k for k, r in self.ledger.data["events"].items()
+                 if not k.startswith("series:") and r.get("start", "") > horizon
+                 and f"series:{series_key(str(r.get('title')))}" == series_id]
+        return bool(dates) and all(self.source.state(k)[0] == luma_mod.CANCELLED for k in dates)
 
     def cancel_links(self, api_id: str, rec: dict[str, Any], live: dict[str, dict[str, Any]]) -> None:
         title, when = str(rec.get("title")), pretty_iso(rec)

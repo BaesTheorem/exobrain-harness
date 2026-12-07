@@ -12,6 +12,8 @@
     eventsync auth TARGET           store the login token for a forum
     eventsync fb here|login|check|explore   the Facebook lane's setup steps (see README.md)
     eventsync fb create EVENT [--submit]    fill and check the Page's form for one event; --submit posts it
+    eventsync fb cancel EVENT [--submit]    open and check the cancel dialog of a mirror; --submit confirms it
+    eventsync fb edit EVENT                 open the edit form of a mirror and record it (changes go through runs)
 
 Exit status: 0 ok, 1 a lane or Luma failed, 2 usage error.
 """
@@ -260,6 +262,10 @@ def cmd_fb(args: argparse.Namespace) -> int:
         return facebook.cmd_check()
     if args.step == "drive":
         return facebook.cmd_drive(submit_ok=args.submit)
+    if args.step in ("cancel", "edit"):
+        if not args.event:
+            raise SystemExit(f"eventsync: fb {args.step} needs a mirror: a series title, a Luma slug, an api_id or the Facebook id")
+        return facebook.cmd_host(args.event, args.step, submit=args.submit)
     if args.step == "create":
         if not args.event:
             raise SystemExit("eventsync: fb create needs an event: a title, a Luma slug or an api_id")
@@ -328,10 +334,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("fb", help="Facebook lane setup: here (add this network to the known networks), login (one manual "
                                   "sign-in in a window), check (one page view), explore (record the create form)")
-    s.add_argument("step", choices=("here", "login", "check", "explore", "drive", "create"))
-    s.add_argument("event", nargs="?", help="create only: the event's title (a series by its title), Luma slug or api_id")
+    s.add_argument("step", choices=("here", "login", "check", "explore", "drive", "create", "cancel", "edit"))
+    s.add_argument("event", nargs="?", help="create, cancel, edit: the event's title (a series by its title), Luma slug or api_id")
     s.add_argument("--submit", action="store_true",
                    help="create: press 'Create event' after the checks (without it, a dry run). "
+                        "cancel: confirm the cancel (without it, the dialog is opened, checked and closed). "
                         "drive: let a step press a submit control when that step asks for it")
     s.set_defaults(func=cmd_fb)
     return p
@@ -341,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     data = config.data_dir()
     data.mkdir(parents=True, exist_ok=True)
-    if args.command == "fb":
+    if args.command == "fb" and not (args.step == "cancel" and args.submit):
         # Setup steps for a person. The sign-in window can stay open for minutes, and these
         # steps do not touch the ledger, so they do not hold the run lock.
         try:

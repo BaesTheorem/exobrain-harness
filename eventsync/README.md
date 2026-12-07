@@ -71,6 +71,8 @@ event, and a single event goes up 60 days before its date.
 | `auth lesswrong`, `auth eaforum` | Read the site's login token from Chrome (or `--paste`) and check it |
 | `fb here`, `fb login`, `fb check`, `fb explore` | Setup of the Facebook lane (see below) |
 | `fb create EVENT [--submit]` | Run the scripted Facebook steps for one event with a person present. Without `--submit` it fills the form, checks each field and saves a screenshot. With `--submit` it then presses "Create event" and records the new event in the ledger |
+| `fb cancel EVENT [--submit]` | Cancel one Facebook mirror from the ledger (a series by its title). Without `--submit` it opens the cancel dialog, checks it, records its controls and closes it. With `--submit` it confirms, then reads the event page again for the cancelled state |
+| `fb edit EVENT` | Open the edit form of one Facebook mirror, record its controls, and close it. It changes nothing: changes go through the scheduled runs |
 | `fb drive [--submit]` | A supervised session on the Facebook event form. It takes one step at a time from files in `data/fb-drive/`, and it refuses a submit control unless `--submit` is given |
 
 ## Setup
@@ -145,8 +147,15 @@ text of a mirror, the daylight-time change, and the calls that each adapter send
   that session and have tests for their checks, but they did not run against the real form
   yet, and no event was submitted. The lane is off in `config.json` until one attended create
   is correct on the Page.
-- On Facebook a change or a cancel is reported as a step for a person. This includes a new
-  date on a series: its repeating event must get the new end date by hand.
+- On Facebook, a change on Luma (time, venue, and the title or text when nobody edited the
+  mirror) goes through the host's edit form, and a cancel goes through the host's cancel
+  dialog, one of the two a day (Alex, 2026-12-07). A series mirror is cancelled when Luma
+  answers `event-deleted` for each of its dates ahead. Each control is found by an exact label
+  from a short list in `evsync/facebook.py`. A label that is not there ends the step before
+  any submit as a step for a person, with the page's controls recorded in `data/fb-trace/`.
+  The labels were written before a supervised session saw the two forms, so run
+  `eventsync fb cancel EVENT` and `eventsync fb edit EVENT` (no submit) first and correct the
+  lists from the record.
 - A series whose dates are not one unbroken weekly chain is held on Facebook (the form's
   Custom calendar is not scripted).
 - The EA Forum lane is switched off. Its group page shows one shared organizer account, and a

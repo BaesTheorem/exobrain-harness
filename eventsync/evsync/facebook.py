@@ -30,6 +30,13 @@ different tool read Marketplace in bulk through its cookies):
   challenge. The lane stays stopped until the owner looks and runs `eventsync probe facebook`.
 - A control that is not found by its role and label stops the run before submit. Nothing is
   clicked by position.
+- Edit and cancel (Alex, 2026-12-07) open the event's own page from the ledger's URL and use
+  the host's controls there: "Edit", and the options menu's "Cancel event". A label that is
+  not in the lists ends the step before any submit as ByHand, with the controls recorded, and
+  the lane keeps running. A cancel keeps the event page and marks it cancelled; it does not
+  take "Delete". A confirmed cancel or a saved edit is checked by a second read of the page,
+  and a check that fails is Unsure (the lane stops until a person looks).
+- The network check comes before the browser opens, for every write.
 
 THE EVENT FORM, as the Page (seen in a supervised session on 2026-11-29; it will drift):
 - https://www.facebook.com/events/create/ opens the dialog "Create event". The host button
@@ -490,7 +497,7 @@ def cmd_drive(submit_ok: bool = False, idle: int = 420) -> int:
 
 DATE_FIELD = re.compile(r"^[A-Z][a-z]{2} \d{1,2}, \d{4}$")
 
-READ_JS = """() => {
+READ_JS = """(submitName) => {
     const dialogs = [...document.querySelectorAll('[role=dialog]')].filter(d => d.getClientRects().length);
     const form = dialogs[dialogs.length - 1];
     if (!form) return null;
@@ -501,7 +508,7 @@ READ_JS = """() => {
         if (field && name) out[name] = field.value;
     }
     for (const field of form.querySelectorAll('input[aria-label], textarea[aria-label]')) out[field.getAttribute('aria-label')] = field.value;
-    const submit = [...form.querySelectorAll('[role=button]')].find(b => (b.getAttribute('aria-label') || b.innerText || '').trim() === 'Create event');
+    const submit = [...form.querySelectorAll('[role=button]')].find(b => (b.getAttribute('aria-label') || b.innerText || '').trim() === submitName);
     out.submit_ready = !!submit && submit.getAttribute('aria-disabled') !== 'true';
     return out;
 }"""
@@ -557,18 +564,22 @@ def _date_field(page: Any, text: str, label: str) -> None:
         raise ValueError(f"the form did not take {text!r} as the {label.lower()}")
 
 
-def fill_form(page: Any, f: dict[str, Any]) -> None:
-    """Fill the open "Create event" dialog. Each control is found by its role and label, in
-    the order that worked in the supervised session. Nothing here presses "Create event"."""
-    host = f"{f['page_name']}, Host - Your profile, select event host"
-    if page.get_by_role("button", name=host, exact=True).count() != 1:
-        raise ValueError(f"the form's host is not the Page {f['page_name']!r}")
-    _one(page, "textbox", "Event name").click()
+def _set_text(page: Any, label: str, text: str, *, clear: bool, paste: bool = False) -> None:
+    _one(page, "textbox", label).click()
     pause(page, 0.3, 0.9)
-    page.keyboard.type(f["title"], delay=random.randint(70, 130))
+    if clear:
+        page.keyboard.press("ControlOrMeta+a")
+    if paste:
+        page.keyboard.insert_text(text)
+    else:
+        page.keyboard.type(text, delay=random.randint(70, 130))
     pause(page)
-    # The date goes in first: on today's date the form offers no time that is already past
-    # (2026-12-01, a 6 PM run found no "11:00 AM"). The date field is reached from the time field.
+
+
+def _set_when(page: Any, f: dict[str, Any], *, repeat_on: bool) -> None:
+    """Start date and time, then the repeat and the end. The date goes in first: on today's
+    date the form offers no time that is already past (2026-12-01, a 6 PM run found no
+    "11:00 AM"). The date field is reached from the time field."""
     _one(page, "combobox", "Start time").click()
     pause(page, 0.8, 1.6)
     _date_field(page, f["start_date"], "Start date")
@@ -576,14 +587,14 @@ def fill_form(page: Any, f: dict[str, Any]) -> None:
     pause(page, 0.8, 1.6)
     _option(page, f["start_time"]).click()
     pause(page)
-    if f.get("until_date"):
+    if f.get("until_date") and not repeat_on:
         _one(page, "button", "Repeat event").click()
         pause(page)
         _one(page, "combobox", "Frequency").click()
         pause(page, 0.8, 1.6)
         _option(page, "Weekly").click()
         pause(page)
-    elif f.get("end_time"):
+    elif f.get("end_time") and not f.get("until_date") and page.get_by_role("combobox", name="End time", exact=True).count() == 0:
         _one(page, "button", "Add end date and time").click()
         pause(page)
     if f.get("end_time"):
@@ -592,58 +603,117 @@ def fill_form(page: Any, f: dict[str, Any]) -> None:
         _option(page, f["end_time"]).click()
         pause(page)
         _date_field(page, f.get("until_date") or f["end_date"], "End date")
-    _one(page, "combobox", "Is it in person or virtual?").click()
-    pause(page, 0.8, 1.6)
-    _option(page, "In person").click()
-    pause(page)
+
+
+def _set_place(page: Any, f: dict[str, Any], submit_name: str) -> None:
+    """Type the place and take Facebook's first offer, after a check that it is that place.
+    While the submit button is inactive the offer is taken with ArrowDown and Enter, as in the
+    supervised session. When it is active (an edit form is valid from the start), Enter could
+    submit, so the offer is clicked by its own name."""
+    if page.get_by_role("combobox", name="Is it in person or virtual?", exact=True).count():
+        _one(page, "combobox", "Is it in person or virtual?").click()
+        pause(page, 0.8, 1.6)
+        _option(page, "In person").click()
+        pause(page)
     _one(page, "combobox", "Add location").click()
     pause(page, 0.3, 0.9)
+    page.keyboard.press("ControlOrMeta+a")
     page.keyboard.type(f["place"], delay=random.randint(70, 130))
-    first = None
+    first, raw = None, None
     for _ in range(16):
         page.wait_for_timeout(500)
         shown = page.get_by_role("option")
         names = [shown.nth(i).get_attribute("aria-label") or shown.nth(i).inner_text() for i in range(min(shown.count(), 4))]
         if names:
-            first = " ".join(names[0].split())
+            raw, first = names[0], " ".join(names[0].split())
             break
     if not first or not first.startswith(f["place"]) or f["street"] not in first:
         raise ValueError(f"the first place that Facebook offers is {first!r}, not {f['place']!r} at {f['street']!r}")
-    if (page.evaluate(READ_JS) or {}).get("submit_ready"):
-        raise ValueError("the submit button is active before the place is chosen, so no Enter key is safe here")
-    page.keyboard.press("ArrowDown")
-    pause(page, 0.4, 0.9)
-    page.keyboard.press("Enter")
+    if (page.evaluate(READ_JS, submit_name) or {}).get("submit_ready"):
+        _option(page, str(raw)).click()
+    else:
+        page.keyboard.press("ArrowDown")
+        pause(page, 0.4, 0.9)
+        page.keyboard.press("Enter")
     pause(page)
-    _one(page, "textbox", "What are the details?").click()
-    pause(page, 0.3, 0.9)
-    page.keyboard.insert_text(f["details"])
-    pause(page)
+
+
+def fill_form(page: Any, f: dict[str, Any]) -> None:
+    """Fill the open "Create event" dialog. Each control is found by its role and label, in
+    the order that worked in the supervised session. Nothing here presses "Create event"."""
+    host = f"{f['page_name']}, Host - Your profile, select event host"
+    if page.get_by_role("button", name=host, exact=True).count() != 1:
+        raise ValueError(f"the form's host is not the Page {f['page_name']!r}")
+    _set_text(page, "Event name", f["title"], clear=False)
+    _set_when(page, f, repeat_on=False)
+    _set_place(page, f, "Create event")
+    _set_text(page, "What are the details?", f["details"], clear=False, paste=True)
     page.keyboard.press("Tab")
     pause(page)
 
 
-def form_problems(page: Any, f: dict[str, Any]) -> list[str]:
-    """What the filled form shows against what was asked. An empty list is the go-ahead."""
-    got = page.evaluate(READ_JS)
+def form_problems(page: Any, f: dict[str, Any], submit: str = "Create event", only: set[str] | None = None) -> list[str]:
+    """What the filled form shows against what was asked. An empty list is the go-ahead.
+    ``only`` limits the check to the parts an edit changed: "title", "when", "venue", "description"."""
+    got = page.evaluate(READ_JS, submit)
     if not got:
         return ["the event form is not open"]
     labels = set(got.get("labels") or [])
-    want = {"Event name": f["title"], "Start date": f["start_date"], "Start time": f["start_time"], "Add location": f["place"]}
-    if f.get("end_time"):
-        want["End time"] = f["end_time"]
-        want["End date"] = f.get("until_date") or f["end_date"]
+    parts = only if only is not None else {"title", "when", "venue", "description"}
+    want: dict[str, str] = {}
+    checks = [f"{f['page_name']}, Host - Your profile, select event host"]
+    if "title" in parts:
+        want["Event name"] = f["title"]
+    if "when" in parts:
+        want.update({"Start date": f["start_date"], "Start time": f["start_time"]})
+        checks.append(f"Start date, Selected: {f['start_date']}")
+        if f.get("end_time"):
+            want["End time"] = f["end_time"]
+            want["End date"] = f.get("until_date") or f["end_date"]
+    if "venue" in parts:
+        want["Add location"] = f["place"]
     bad = [f"{k} is {got.get(k)!r}, not {v!r}" for k, v in want.items() if got.get(k) != v]
-    if " ".join(str(got.get("What are the details?") or "").split()) != " ".join(f["details"].split()):
+    if "description" in parts and " ".join(str(got.get("What are the details?") or "").split()) != " ".join(f["details"].split()):
         bad.append("the details text is not what was sent")
-    for check in (f"Start date, Selected: {f['start_date']}", f"{f['page_name']}, Host - Your profile, select event host"):
+    for check in checks:
         if check not in labels:
             bad.append(f"no control reads {check!r}")
-    if f.get("until_date") and f"End date, Selected: {f['until_date']}" not in labels:
+    if "when" in parts and f.get("until_date") and f"End date, Selected: {f['until_date']}" not in labels:
         bad.append(f"the repeat does not end on {f['until_date']}")
     if not got.get("submit_ready"):
-        bad.append('"Create event" is not active')
+        bad.append(f'"{submit}" is not active')
     return bad
+
+
+# -- the host's controls on an event page ------------------------------------------------------
+# Expected labels, each tried by its exact name. None of these was seen in a supervised session
+# before 2026-12-07: the first runs are the dry runs of `eventsync fb cancel|edit EVENT`.
+
+MORE = ("More", "See options", "More options", "Event options", "Actions for this event")
+CANCEL_ITEM = ("Cancel event", "Cancel Event", "Cancel events")
+CANCEL_KEEP = ("Cancel event", "Cancel all events", "All events", "Cancel series")
+CANCEL_CHOICES = (*CANCEL_KEEP, "Delete event", "Delete all events", "This event", "This event only")
+CONFIRM = ("Confirm", "Cancel event", "Cancel events", "Yes, cancel event", "Yes, cancel")
+EDIT = ("Edit", "Edit event")
+SAVE = ("Update event", "Update", "Save", "Save changes")
+GONE_TEXT = ("canceled", "cancelled", "this content isn't available", "this event has been deleted")
+
+
+def _pick(scope: Any, role: str, names: tuple[str, ...]) -> Any | None:
+    """The one visible control with one of these exact names, in the order given. None when
+    no name has exactly one visible match: nothing is clicked by position or by a guess."""
+    for name in names:
+        found = scope.get_by_role(role, name=name, exact=True)
+        seen = [found.nth(i) for i in range(found.count()) if found.nth(i).is_visible()]
+        if len(seen) == 1:
+            return seen[0]
+    return None
+
+
+def _names(scope: Any, role: str) -> list[str]:
+    found = scope.get_by_role(role)
+    return [" ".join((found.nth(i).get_attribute("aria-label") or found.nth(i).inner_text() or "").split())
+            for i in range(found.count()) if found.nth(i).is_visible()]
 
 
 # -- the adapter -------------------------------------------------------------------------------
@@ -856,12 +926,168 @@ class Facebook(Adapter):
             raise LaneError("Facebook: the submit did not give an event")
         return made
 
-    def update(self, remote: Remote, changes: dict[str, Any], want: dict[str, Any], ev: Event) -> None:
-        new = ", ".join(f"{f}: {self.show(f, v, ev)}" for f, v in changes.items() if f in self.loud) or "the text"
-        raise ByHand(f"change it on the Page ({new}): {remote.url}")
+    # -- the host's own controls on the event page: edit and cancel ------------------------------
+    # The labels below are what the host's event page is expected to show. A label that is not
+    # there ends the step before any submit as a step for a person (ByHand), with a screenshot
+    # and a record of the controls, so the lane keeps running and the record shows the real one.
+
+    def _require_ready(self) -> None:
+        """Before any browser opens: a known network with the VPN off, or a wait."""
+        if not self.ready():
+            raise LaneError("the Facebook lane runs on a known network (home or the iPhone hotspot) with the VPN off only", offline=True)
+
+    def _open_event(self, context: Any, page: Any, remote: Remote) -> None:
+        open_home(context, page)
+        if not acting_as_page(context):
+            self._switch_to_page(context, page)
+        page.goto(remote.url or f"{HOME}events/{remote.id}/", wait_until="domcontentloaded", timeout=60000)
+        pause(page, 4, 7)
+        guard(page, "event-page")
+        if page.get_by_role("dialog", name="Instructions for enabling browser notifications").count():
+            page.keyboard.press("Escape")
+            pause(page)
+
+    def _no_control(self, page: Any, context: Any, what: str, names: tuple[str, ...], remote: Remote) -> ByHand:
+        where = record(page, context, "host-step")
+        return ByHand(f"Facebook: no {what} ({' / '.join(names)}) on {remote.url}. Nothing was submitted. Controls: {where}")
+
+    def remove(self, remote: Remote, title: str, *, submit: bool) -> str:
+        """Cancel the event on the Page: the "..." menu, "Cancel event", then the dialog's
+        confirm. Without ``submit`` it stops at the open dialog, records it, and closes it."""
+        self._require_ready()
+        with browser() as (context, page):
+            self._open_event(context, page, remote)
+            more = _pick(page, "button", MORE)
+            if more is None:
+                raise self._no_control(page, context, "options button", MORE, remote)
+            more.click()
+            pause(page)
+            item = _pick(page, "menuitem", CANCEL_ITEM)
+            if item is None:
+                page.keyboard.press("Escape")
+                raise self._no_control(page, context, "cancel item in the options menu", CANCEL_ITEM, remote)
+            item.click()
+            pause(page, 2, 4)
+            guard(page, "cancel-dialog")
+            box = page.get_by_role("dialog").last
+            choices = [c for c in _names(box, "radio") if c]
+            unknown = [c for c in choices if c not in CANCEL_CHOICES]
+            for c in choices:
+                if c in CANCEL_KEEP:  # "cancel" over "delete": the page stays, marked cancelled
+                    _pick(box, "radio", (c,)).click()  # type: ignore[union-attr]
+                    pause(page)
+            confirm = _pick(box, "button", CONFIRM)
+            where = record(page, context, "cancel-dialog")
+            if unknown or confirm is None:
+                page.keyboard.press("Escape")
+                raise ByHand(f"Facebook: the cancel dialog for {title} has "
+                             f"{'the unknown choice(s) ' + ', '.join(map(repr, unknown)) if unknown else 'no confirm button'}. "
+                             f"Nothing was submitted. Controls: {where}")
+            if not submit:
+                page.keyboard.press("Escape")
+                return f"dry run: the cancel dialog is open and checked, nothing submitted. Controls: {where}"
+            confirm.click()
+            pause(page, 4, 7)
+            guard(page, "after-cancel")
+            page.goto(remote.url or f"{HOME}events/{remote.id}/", wait_until="domcontentloaded", timeout=60000)
+            pause(page, 4, 7)
+            text = page.evaluate("() => (document.body ? document.body.innerText : '').slice(0, 20000)").lower()
+            after = shot(page, "after-cancel")
+            if not any(word in text for word in GONE_TEXT):
+                raise Unsure(f"Facebook: the cancel of {title} was confirmed, but the event page does not read as "
+                             f"cancelled. Look at it before any other run. Screenshot: {after}")
+            return f"cancelled on the Page (screenshot {after.name})"
 
     def cancel(self, remote: Remote, title: str) -> str:
-        raise ByHand(f"cancel it on the Page: {remote.url}")
+        return self.remove(remote, title, submit=True)
+
+    def edit(self, remote: Remote, changes: dict[str, Any], want: dict[str, Any], ev: Event, *, submit: bool) -> str:
+        """Open the host's Edit form, change only the parts in ``changes``, check them, and
+        (with ``submit``) save. The check after the save is a second open of the form."""
+        f = self.fields(ev, want)
+        parts = set(changes)
+        self._require_ready()
+        with browser() as (context, page):
+            self._open_event(context, page, remote)
+            if not self._open_edit(page):
+                raise self._no_control(page, context, "edit button", EDIT, remote)
+            submit_name = self._edit_submit(page)
+            if submit_name is None:
+                where = record(page, context, "edit-form")
+                page.keyboard.press("Escape")
+                raise ByHand(f"Facebook: the edit form of {ev.title} has no save button ({' / '.join(SAVE)}). Controls: {where}")
+            try:
+                if "title" in parts:
+                    _set_text(page, "Event name", f["title"], clear=True)
+                if "when" in parts:
+                    repeat_on = page.get_by_role("combobox", name="Frequency", exact=True).count() > 0
+                    _set_when(page, f, repeat_on=repeat_on)
+                if "venue" in parts:
+                    _set_place(page, f, submit_name)
+                if "description" in parts:
+                    _set_text(page, "What are the details?", f["details"], clear=True, paste=True)
+                    page.keyboard.press("Tab")
+                    pause(page)
+                problems = form_problems(page, f, submit_name, only=parts)
+            except Exception as exc:  # noqa: BLE001  (any surprise in the form ends the run before a submit)
+                problems = [f"{type(exc).__name__}: {str(exc)[:200]}"]
+            why = trip(page)
+            where = record(page, context, "edit-filled")
+            if why:
+                raise LaneError(f"Facebook lane stopped in the edit form of {ev.title}: {why}. Screenshot: {where}", stop=True)
+            if problems:
+                page.keyboard.press("Escape")
+                raise ByHand(f"Facebook: nothing was saved for {ev.title}: {'; '.join(problems)}. Controls: {where}")
+            if not submit:
+                page.keyboard.press("Escape")
+                return f"dry run: the edit form of {ev.title} is filled and checked, nothing saved. Controls: {where}"
+            _one(page, "button", submit_name).click()
+            pause(page, 4, 7)
+            guard(page, "after-edit")
+            # The check: open the form again and read what it now holds.
+            page.goto(remote.url or f"{HOME}events/{remote.id}/", wait_until="domcontentloaded", timeout=60000)
+            pause(page, 4, 7)
+            guard(page, "event-page")
+            again = self._open_edit(page) and self._edit_submit(page)
+            left = form_problems(page, f, str(again), only=parts) if again else ["the edit form did not open again"]
+            left = [x for x in left if "is not active" not in x]  # an unchanged form may keep its save button off
+            after = shot(page, "after-edit")
+            page.keyboard.press("Escape")
+            if left:
+                raise Unsure(f"Facebook: the edit of {ev.title} was saved, but the form now shows: {'; '.join(left)}. "
+                             f"Look at it before any other run. Screenshot: {after}")
+        if self.ledger is not None:
+            for _, _, _, link in self.ledger.links(self.name):
+                if str(link.get("remote_id")) == remote.id:
+                    link.setdefault("seen", {}).update({k: want[k] for k in parts})
+        return f"saved on the Page (screenshot {after.name})"
+
+    def look_edit(self, remote: Remote) -> str:
+        """Open the edit form, record its controls, and close it. Types and saves nothing."""
+        self._require_ready()
+        with browser() as (context, page):
+            self._open_event(context, page, remote)
+            if not self._open_edit(page):
+                raise self._no_control(page, context, "edit button", EDIT, remote)
+            out = f"edit form: {record(page, context, 'edit-form')} | save button: {self._edit_submit(page)}"
+            page.keyboard.press("Escape")
+            return out
+
+    def _open_edit(self, page: Any) -> bool:
+        button = _pick(page, "button", EDIT)
+        if button is None:
+            return False
+        button.click()
+        pause(page, 3, 5)
+        guard(page, "edit-form")
+        return True
+
+    def _edit_submit(self, page: Any) -> str | None:
+        box = page.get_by_role("dialog").last
+        return next((n for n in SAVE if box.get_by_role("button", name=n, exact=True).count() == 1), None)
+
+    def update(self, remote: Remote, changes: dict[str, Any], want: dict[str, Any], ev: Event) -> None:
+        self.edit(remote, changes, want, ev, submit=True)
 
 
 def cmd_create(key: str, submit: bool) -> int:
@@ -902,3 +1128,34 @@ def cmd_create(key: str, submit: bool) -> int:
 
 def iso_now(now: int) -> str:
     return datetime.fromtimestamp(now, ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def cmd_host(key: str, action: str, submit: bool) -> int:
+    """`eventsync fb cancel|edit EVENT`: the host's controls for one mirror in the ledger.
+    cancel: open the cancel dialog and check it; with ``submit``, confirm it.
+    edit: open the edit form, record it, and close it (a look only: changes go through runs)."""
+    cfg, venues = config.load(), config.venues()
+    now = int(time.time())
+    ledger = Ledger.load(config.data_dir() / "ledger.json")
+    lane = Facebook(cfg["targets"]["facebook"], venues)
+    lane.ledger = ledger
+    wanted = series_key(key)
+    hit = next(((api_id, rec, link) for api_id, rec, _, link in ledger.links(lane.name)
+                if link.get("state") in LIVE_STATES and wanted in (api_id, rec.get("slug"), series_key(str(rec.get("title"))),
+                                                                   api_id.removeprefix("series:"), str(link.get("remote_id")))), None)
+    if hit is None:
+        print(f"eventsync: no live Facebook mirror {key!r} in the ledger (see `eventsync status --all`)")
+        return 2
+    api_id, rec, link = hit
+    remote = Remote(id=str(link["remote_id"]), status="published", fields=dict(link.get("seen") or {}), url=link.get("url"))
+    if action == "edit":
+        print(lane.look_edit(remote))
+        return 0
+    done = lane.remove(remote, str(rec.get("title")), submit=submit)
+    print(done)
+    if submit:
+        link.update(state="cancelled", cancelled=iso_now(now))
+        lane.spent(ledger, now, "urgent")
+        ledger.log(at=iso_now(now), kind="cancel", target=lane.name, title=rec.get("title"), remote_id=remote.id, url=remote.url)
+        ledger.save()
+    return 0

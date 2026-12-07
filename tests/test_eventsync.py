@@ -999,6 +999,9 @@ def test_engine_makes_one_facebook_event_for_a_series_and_reports_a_new_date_as_
             posted.append((ev.api_id, len(want["when"]), submit))
             return Remote(id="900", status="published", fields=dict(want), url="https://www.facebook.com/events/900/")
 
+        def edit(self, remote, changes, want, ev, *, submit):
+            raise ByHand("the edit form has no save button")
+
     noon = epoch("2026-12-01T12:30:00-06:00")
     lane = Lane(FB, FBV)
     lane.clock = lambda: noon
@@ -1055,7 +1058,7 @@ class Page:
     def __init__(self, url="https://www.facebook.com/", text="Home", form=None):
         self.url, self.text, self.form = url, text, form
 
-    def evaluate(self, script):
+    def evaluate(self, script, *args):
         return self.form if "dialogs" in script else self.text
 
 
@@ -1097,5 +1100,88 @@ def test_facebook_ordinary_page_does_not_stop_and_the_ledger_is_its_only_memory(
                seen={"when": [[ev.start, ev.end]]})
     ledger.put(event(2), "facebook", state="cancelled", remote_id="456")
     assert [(r.id, r.fields) for r in lane.list_remote()] == [("123", {"when": [[ev.start, ev.end]]})]
-    with pytest.raises(ByHand):
+    lane.ready = lambda: False  # away from the known networks the browser stays closed: a wait, not a fault
+    with pytest.raises(LaneError) as away:
         lane.cancel(lane.list_remote()[0], "Coworking")
+    assert away.value.offline and not isinstance(away.value, ByHand)
+
+
+class Host(facebook.Facebook):
+    """The Facebook lane with the browser steps replaced by a record of the calls."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.calls: list[tuple] = []
+
+    def ready(self):
+        return True
+
+    def post(self, ev, want, *, submit):
+        return Remote(id="900", status="published", fields=dict(want), url="https://www.facebook.com/events/900/")
+
+    def remove(self, remote, title, *, submit):
+        self.calls.append(("cancel", remote.id, submit))
+        return "cancelled on the Page"
+
+    def edit(self, remote, changes, want, ev, *, submit):
+        self.calls.append(("edit", remote.id, sorted(changes), submit))
+        for _, _, _, link in self.ledger.links(self.name):
+            if str(link.get("remote_id")) == remote.id:
+                link.setdefault("seen", {}).update({k: want[k] for k in changes})
+        return "saved on the Page"
+
+
+def _series_on_facebook(ledger, noon):
+    lane = Host(FB, FBV)
+    lane.clock = lambda: noon
+    dates = sundays(4)
+    go(dates, lane, ledger, now=noon)
+    for ev in dates:  # the dates' own records, as the other lanes leave them in the ledger
+        ledger.put(ev, "meetup", state="cancelled", remote_id=f"m-{ev.api_id}")
+    return lane, dates
+
+
+def test_facebook_series_mirror_is_cancelled_when_luma_deleted_every_date_ahead(ledger):
+    noon = epoch("2026-12-01T12:30:00-06:00")
+    lane, dates = _series_on_facebook(ledger, noon)
+    later = noon + DAY
+    lane.clock = lambda: later
+    run = go([event(9)], lane, ledger, now=later, states={e.api_id: luma.CANCELLED for e in dates})
+    assert lane.calls == [("cancel", "900", True)] and "cancel" in kinds(run)
+    assert ledger.link("series:life debugging over coffee", "facebook")["state"] == "cancelled"
+
+
+def test_facebook_series_mirror_stays_when_one_date_has_no_cancel_answer(ledger):
+    noon = epoch("2026-12-01T12:30:00-06:00")
+    lane, dates = _series_on_facebook(ledger, noon)
+    later = noon + DAY
+    lane.clock = lambda: later
+    states = {e.api_id: luma.CANCELLED for e in dates[:-1]}  # the last date: no answer from Luma
+    run = go([event(9)], lane, ledger, now=later, states=states)
+    assert lane.calls == [] and any("has no date left on Luma" in n for n in run.notes)
+    assert ledger.link("series:life debugging over coffee", "facebook")["state"] == "published"
+
+
+def test_facebook_time_change_on_luma_goes_to_the_edit_form(ledger):
+    noon = epoch("2026-12-01T12:30:00-06:00")
+    lane, dates = _series_on_facebook(ledger, noon)
+    later = noon + DAY
+    lane.clock = lambda: later
+    moved = [event(int(e.api_id.split("-")[1]), title=e.title, start=e.start + 3600, end=e.end + 3600) for e in dates]
+    run = go(moved, lane, ledger, now=later)
+    assert lane.calls == [("edit", "900", ["when"], True)] and kinds(run) == ["update"]
+    assert run.actions[0].outcome != BY_HAND
+
+
+def test_edit_check_looks_only_at_the_changed_parts():
+    f = {"page_name": "The Page", "title": "Coworking", "details": "x", "start_date": "Dec 6, 2026",
+         "start_time": "12:00 PM", "end_time": "2:00 PM", "until_date": "Dec 26, 2027", "place": "Crows Coffee - South Plaza",
+         "street": "304 E 51st St"}
+    form = {"Event name": "Old name", "Start date": "Dec 6, 2026", "Start time": "12:00 PM", "End time": "2:00 PM",
+            "End date": "Dec 26, 2027", "Add location": "Somewhere else", "What are the details?": "old",
+            "submit_ready": True, "labels": ["Start date, Selected: Dec 6, 2026", "End date, Selected: Dec 26, 2027",
+                                             "The Page, Host - Your profile, select event host"]}
+    assert facebook.form_problems(Page(form=form), f, "Update event", only={"when"}) == []
+    assert any("Add location" in p for p in facebook.form_problems(Page(form=form), f, "Update event", only={"when", "venue"}))
+    assert any('"Update event" is not active' in p
+               for p in facebook.form_problems(Page(form={**form, "submit_ready": False}), f, "Update event", only={"when"}))

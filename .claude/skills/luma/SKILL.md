@@ -86,8 +86,17 @@ Current rules (Alex, 2026-11-29):
 - **The Facebook Page lane has its own pace** (one new event a day, home network, VPN off,
   stop on any checkpoint). Any other use of Alex's Facebook session still needs his say-so
   each time.
+- **eventsync edits and cancels the Facebook mirrors** (Alex, 2026-12-07): one edit or cancel
+  a day, through the host's controls on the event page. A series mirror goes when Luma answers
+  `event-deleted` for every date ahead. A label it does not know ends the step as a step for a
+  person, with the controls recorded. `eventsync fb cancel|edit EVENT` without `--submit` is
+  the look before a first real write.
 
 ### Corrections (superseded rules, kept as data)
+
+- 2026-12-07: "On Facebook a change or a cancel is reported as a step for a person", and "a
+  series with no date left on Luma is left alone: cancel it by hand", are superseded. Alex
+  asked eventsync to edit and cancel the Facebook events itself.
 
 - 2026-12-01: "Group-wide mail is still per-send: Meetup's `announceEvent` is not built"
   (2026-11-29) is superseded for the Meetup mirrors. Alex asked for automatic announcements
