@@ -83,8 +83,8 @@ Current rules (Alex, 2026-11-29):
   (`announce_days` and `announce_gap_minutes` in `eventsync/config.json`). A refusal is kept
   on the ledger link as `announce_refused`, reported one time, and not retried.
 - **Luma blasts are still per-send.** They are not built, and each send needs Alex's go-ahead.
-- **The Facebook Page lane has its own pace** (one new event a day, home network, VPN off,
-  stop on any checkpoint). Any other use of Alex's Facebook session still needs his say-so
+- **The Facebook Page lane has its own pace** (one new event a day, any network with the VPN
+  off, stop on any checkpoint). Any other use of Alex's Facebook session still needs his say-so
   each time.
 - **eventsync edits and cancels the Facebook mirrors** (Alex, 2026-12-07): one edit or cancel
   a day, through the host's controls on the event page. A series mirror goes when Luma answers
@@ -93,6 +93,9 @@ Current rules (Alex, 2026-11-29):
   the look before a first real write.
 
 ### Corrections (superseded rules, kept as data)
+
+- 2026-12-07: "The Facebook lane runs only on the home network or the iPhone hotspot" is
+  superseded. Alex: the account flag did not come from the network. The VPN-off rule stays.
 
 - 2026-12-07: "On Facebook a change or a cancel is reported as a step for a person", and "a
   series with no date left on Luma is left alone: cancel it by hand", are superseded. Alex

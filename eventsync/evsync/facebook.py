@@ -7,14 +7,15 @@ different tool read Marketplace in bulk through its cookies):
   to it by hand one time. No cookie is copied in from another browser after that.
 - Real Chrome through patchright, headless, with a plain Chrome identity: the user agent and
   the client hints change together. No window opens during a run.
-- The lane runs only on a known network (the home router or Alex's iPhone hotspot, each
-  named by `eventsync fb here`) with the VPN off, inside the daytime hours in config.json.
-  A login from a new address is itself a signal.
+- The lane runs on any network with the VPN off (a Mullvad exit address is shared with
+  strangers), inside the daytime hours in config.json. Until 2026-12-07 it also needed a
+  known network (home or the iPhone hotspot). Alex removed that rule: the 2026-10-24 flag
+  came from the bulk Marketplace reads, not from the network.
 - Pace: one new event a day. A weekly series
   is ONE repeating Facebook event (the form's "Repeat event", Weekly, with an end date), as
   the owner decided on 2026-11-29. A single event goes up ``oneoff_lead_days`` before it. A
   time correction or a cancel has its own count (one of those a day).
-- A run that is away from home, on the VPN or outside the hours writes nothing and is not a
+- A run that is on the VPN or outside the hours writes nothing and is not a
   fault: the lane waits for a run that is none of those.
 - A submit whose result is not known (no event page came up) holds that link and stops the
   lane. It is never tried a second time without a person, because the event can be there.
@@ -70,7 +71,6 @@ import json
 import platform
 import random
 import re
-import subprocess
 import time
 import urllib.request
 from contextlib import contextmanager
@@ -102,41 +102,6 @@ def trace_dir() -> Path:
 
 
 # -- where and when the lane may run -----------------------------------------------------------
-
-
-def gateway_mac() -> str | None:
-    """The MAC address of the default gateway, which names the network this Mac is on."""
-    try:
-        route = subprocess.run(["/sbin/route", "-n", "get", "default"], capture_output=True, text=True, timeout=10, check=False).stdout
-        found = re.search(r"gateway:\s*(\S+)", route)
-        if not found:
-            return None
-        arp = subprocess.run(["/usr/sbin/arp", "-n", found.group(1)], capture_output=True, text=True, timeout=10, check=False).stdout
-        mac = re.search(r"at ([0-9a-f:]{11,17})", arp, re.I)
-        return mac.group(1).lower() if mac else None
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-
-
-def home_path() -> Path:
-    return config.SECRETS / "home-network.json"
-
-
-def known_macs() -> list[str]:
-    """Gateway MACs of the networks the lane may run on. Reads the older one-MAC form too."""
-    path = home_path()
-    if not path.exists():
-        return []
-    data = json.loads(path.read_text(encoding="utf-8"))
-    macs = list(data.get("gateway_macs", []))
-    if data.get("gateway_mac") and data["gateway_mac"] not in macs:
-        macs.append(data["gateway_mac"])
-    return macs
-
-
-def at_home() -> bool:
-    mac = gateway_mac()
-    return bool(mac) and mac in known_macs()
 
 
 def vpn_off() -> bool:
@@ -252,22 +217,6 @@ def open_home(context: Any, page: Any) -> None:
 # -- commands for a person ---------------------------------------------------------------------
 
 
-def cmd_here() -> int:
-    mac = gateway_mac()
-    if not mac:
-        print("eventsync: could not read the gateway's MAC address")
-        return 1
-    macs = known_macs()
-    if mac in macs:
-        print(f"this network is already known to the Facebook lane ({home_path().name})")
-        return 0
-    config.SECRETS.mkdir(parents=True, exist_ok=True)
-    home_path().write_text(json.dumps({"gateway_macs": [*macs, mac]}) + "\n", encoding="utf-8")
-    home_path().chmod(0o600)
-    print(f"this network is now a known network for the Facebook lane ({home_path().name}, {len(macs) + 1} in all)")
-    return 0
-
-
 def cmd_login() -> int:
     """Open a window on the lane's own profile, for the one manual sign-in."""
     print("A Chrome window opens on the lane's own profile. Sign in to Facebook there, switch to the Page,\n"
@@ -292,8 +241,8 @@ def cmd_login() -> int:
 
 def cmd_check() -> int:
     """One page view, headless: is the profile signed in, as whom, and is there a wall?"""
-    if not at_home() or not vpn_off():
-        print("eventsync: not on a known network with the VPN off, so the browser stays closed")
+    if not vpn_off():
+        print("eventsync: the VPN is on (or the check got no answer), so the browser stays closed")
         return 1
     with browser() as (context, page):
         open_home(context, page)
@@ -331,8 +280,8 @@ def record(page: Any, context: Any, label: str) -> Path:
 
 def cmd_explore(page_slug: str) -> int:
     """Open the Page's event form and record its controls. Types nothing, submits nothing."""
-    if not at_home() or not vpn_off():
-        print("eventsync: not on a known network with the VPN off, so the browser stays closed")
+    if not vpn_off():
+        print("eventsync: the VPN is on (or the check got no answer), so the browser stays closed")
         return 1
     with browser() as (context, page):
         open_home(context, page)
@@ -456,8 +405,8 @@ def cmd_drive(submit_ok: bool = False, idle: int = 420) -> int:
     A step is a file cmd-NNN.json, and its answer is out-NNN.json. Steps name a control by its
     role and exact label. A wall ends the session and stops the lane. A submit control is
     refused unless the session was started with --submit and the step says so."""
-    if not at_home() or not vpn_off():
-        print("eventsync: not on a known network with the VPN off, so the browser stays closed")
+    if not vpn_off():
+        print("eventsync: the VPN is on (or the check got no answer), so the browser stays closed")
         return 1
     box = drive_dir()
     box.mkdir(parents=True, exist_ok=True)
@@ -686,13 +635,27 @@ def form_problems(page: Any, f: dict[str, Any], submit: str = "Create event", on
 
 
 # -- the host's controls on an event page ------------------------------------------------------
-# Expected labels, each tried by its exact name. None of these was seen in a supervised session
-# before 2026-12-07: the first runs are the dry runs of `eventsync fb cancel|edit EVENT`.
+# Labels, each tried by its exact name. The cancel path ran on 2026-12-07 (the weekly
+# Coworking series): the "..." menu, "Cancel event", then the dialog "Cancel or Delete Event"
+# with two hidden radios, "Cancel Event" (checked at the start) and "Delete Event", both for
+# all upcoming dates, a text box for a post, and "Close" and "Confirm". After the confirm the
+# page shows the title struck through and "This event was canceled." The edit form has not
+# been seen yet: run `eventsync fb edit EVENT` before the first real edit.
 
 MORE = ("More", "See options", "More options", "Event options", "Actions for this event")
 CANCEL_ITEM = ("Cancel event", "Cancel Event", "Cancel events")
-CANCEL_KEEP = ("Cancel event", "Cancel all events", "All events", "Cancel series")
-CANCEL_CHOICES = (*CANCEL_KEEP, "Delete event", "Delete all events", "This event", "This event only")
+CANCEL_KEEP = ("Cancel Event", "Cancel event")
+CANCEL_CHOICES = (*CANCEL_KEEP, "Delete Event", "Delete event")
+RADIOS_JS = """() => {
+    const dialogs = [...document.querySelectorAll('[role=dialog]')].filter(d => d.getClientRects().length);
+    const box = dialogs[dialogs.length - 1];
+    if (!box) return [];
+    return [...box.querySelectorAll('input[type=radio], [role=radio]')].map(r => {
+        const wrap = r.closest('label');
+        const name = ((wrap && wrap.innerText) || r.getAttribute('aria-label') || '').trim().split('\\n')[0].trim();
+        return {name, checked: r.checked === true || r.getAttribute('aria-checked') === 'true'};
+    });
+}"""
 CONFIRM = ("Confirm", "Cancel event", "Cancel events", "Yes, cancel event", "Yes, cancel")
 EDIT = ("Edit", "Edit event")
 SAVE = ("Update event", "Update", "Save", "Save changes")
@@ -708,12 +671,6 @@ def _pick(scope: Any, role: str, names: tuple[str, ...]) -> Any | None:
         if len(seen) == 1:
             return seen[0]
     return None
-
-
-def _names(scope: Any, role: str) -> list[str]:
-    found = scope.get_by_role(role)
-    return [" ".join((found.nth(i).get_attribute("aria-label") or found.nth(i).inner_text() or "").split())
-            for i in range(found.count()) if found.nth(i).is_visible()]
 
 
 # -- the adapter -------------------------------------------------------------------------------
@@ -794,8 +751,8 @@ class Facebook(Adapter):
         return super().show(field, value, ev)
 
     def pace(self, ledger: Ledger, now: int) -> dict[str, int]:
-        """How many writes this run may make: {"create": n, "urgent": n}. None at all away from
-        home, with the VPN on, or outside the hours. That is a wait, not a fault of the lane."""
+        """How many writes this run may make: {"create": n, "urgent": n}. None at all with the VPN on
+        or outside the hours. That is a wait, not a fault of the lane."""
         state = ledger.data["pace"].setdefault("facebook", {"days": {}})
         used = state["days"].get(day_of(now, self.tz)) or {}
         hour = datetime.fromtimestamp(now, ZoneInfo(self.tz)).hour
@@ -816,7 +773,7 @@ class Facebook(Adapter):
         state["days"] = {d: v for d, v in state["days"].items() if d >= day_of(now - 14 * 86400, self.tz)}
 
     def ready(self) -> bool:
-        return at_home() and vpn_off()
+        return vpn_off()
 
     # -- what is there: the ledger is the only memory --------------------------------------------
 
@@ -879,7 +836,7 @@ class Facebook(Adapter):
         """Open the form, fill it, check it, and (with ``submit``) press "Create event".
         Without ``submit`` this is the dry run: it ends at the checked form and a screenshot."""
         if not self.ready():
-            raise LaneError("the Facebook lane runs on a known network (home or the iPhone hotspot) with the VPN off only", offline=True)
+            raise LaneError("the Facebook lane runs with the VPN off only", offline=True)
         f = self.fields(ev, want)
         with browser() as (context, page):
             open_home(context, page)
@@ -932,9 +889,9 @@ class Facebook(Adapter):
     # and a record of the controls, so the lane keeps running and the record shows the real one.
 
     def _require_ready(self) -> None:
-        """Before any browser opens: a known network with the VPN off, or a wait."""
+        """Before any browser opens: the VPN off, or a wait."""
         if not self.ready():
-            raise LaneError("the Facebook lane runs on a known network (home or the iPhone hotspot) with the VPN off only", offline=True)
+            raise LaneError("the Facebook lane runs with the VPN off only", offline=True)
 
     def _open_event(self, context: Any, page: Any, remote: Remote) -> None:
         open_home(context, page)
@@ -970,22 +927,28 @@ class Facebook(Adapter):
             pause(page, 2, 4)
             guard(page, "cancel-dialog")
             box = page.get_by_role("dialog").last
-            choices = [c for c in _names(box, "radio") if c]
+            # The choices are hidden radio inputs inside labels (seen 2026-12-07): "Cancel Event"
+            # (checked at the start) and "Delete Event", each for all upcoming dates. The first
+            # line of the label names the choice. "Cancel Event" must be the checked one.
+            choices = {str(c["name"]): bool(c["checked"]) for c in page.evaluate(RADIOS_JS)}
+            keep = next((c for c in choices if c in CANCEL_KEEP), None)
+            if keep and not choices[keep]:
+                box.get_by_text(keep, exact=True).first.click()  # the label carries the hidden input
+                pause(page)
+                choices = {str(c["name"]): bool(c["checked"]) for c in page.evaluate(RADIOS_JS)}
             unknown = [c for c in choices if c not in CANCEL_CHOICES]
-            for c in choices:
-                if c in CANCEL_KEEP:  # "cancel" over "delete": the page stays, marked cancelled
-                    _pick(box, "radio", (c,)).click()  # type: ignore[union-attr]
-                    pause(page)
             confirm = _pick(box, "button", CONFIRM)
             where = record(page, context, "cancel-dialog")
-            if unknown or confirm is None:
+            problem = (f"the unknown choice(s) {', '.join(map(repr, unknown))}" if unknown
+                       else f"no checked cancel choice (it shows {choices or 'no choices'})" if not (keep and choices[keep])
+                       else "no confirm button" if confirm is None else None)
+            if problem:
                 page.keyboard.press("Escape")
-                raise ByHand(f"Facebook: the cancel dialog for {title} has "
-                             f"{'the unknown choice(s) ' + ', '.join(map(repr, unknown)) if unknown else 'no confirm button'}. "
-                             f"Nothing was submitted. Controls: {where}")
+                raise ByHand(f"Facebook: the cancel dialog for {title} has {problem}. Nothing was submitted. Controls: {where}")
             if not submit:
                 page.keyboard.press("Escape")
                 return f"dry run: the cancel dialog is open and checked, nothing submitted. Controls: {where}"
+            assert confirm is not None  # problem is set when it is missing
             confirm.click()
             pause(page, 4, 7)
             guard(page, "after-cancel")

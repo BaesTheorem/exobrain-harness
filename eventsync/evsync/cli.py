@@ -10,7 +10,7 @@
     eventsync release EVT TARGET    forget a held or gone link, so the next run looks again
     eventsync probe [TARGET]        one cheap read of a lane; a stopped lane starts again
     eventsync auth TARGET           store the login token for a forum
-    eventsync fb here|login|check|explore   the Facebook lane's setup steps (see README.md)
+    eventsync fb login|check|explore   the Facebook lane's setup steps (see README.md)
     eventsync fb create EVENT [--submit]    fill and check the Page's form for one event; --submit posts it
     eventsync fb cancel EVENT [--submit]    open and check the cancel dialog of a mirror; --submit confirms it
     eventsync fb edit EVENT                 open the edit form of a mirror and record it (changes go through runs)
@@ -254,8 +254,6 @@ def cmd_auth(args: argparse.Namespace) -> int:
 def cmd_fb(args: argparse.Namespace) -> int:
     from evsync import facebook
 
-    if args.step == "here":
-        return facebook.cmd_here()
     if args.step == "login":
         return facebook.cmd_login()
     if args.step == "check":
@@ -332,9 +330,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--paste", action="store_true", help="read the token from stdin")
     s.set_defaults(func=cmd_auth)
 
-    s = sub.add_parser("fb", help="Facebook lane setup: here (add this network to the known networks), login (one manual "
+    s = sub.add_parser("fb", help="Facebook lane setup: login (one manual "
                                   "sign-in in a window), check (one page view), explore (record the create form)")
-    s.add_argument("step", choices=("here", "login", "check", "explore", "drive", "create", "cancel", "edit"))
+    s.add_argument("step", choices=("login", "check", "explore", "drive", "create", "cancel", "edit"))
     s.add_argument("event", nargs="?", help="create, cancel, edit: the event's title (a series by its title), Luma slug or api_id")
     s.add_argument("--submit", action="store_true",
                    help="create: press 'Create event' after the checks (without it, a dry run). "

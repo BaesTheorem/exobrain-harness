@@ -69,7 +69,7 @@ event, and a single event goes up 60 days before its date.
 | `release EVT TARGET` | Remove one connection from the ledger, and the next run looks for the mirror again |
 | `probe [TARGET]` | One read of a lane. A stopped lane that answers starts again |
 | `auth lesswrong`, `auth eaforum` | Read the site's login token from Chrome (or `--paste`) and check it |
-| `fb here`, `fb login`, `fb check`, `fb explore` | Setup of the Facebook lane (see below) |
+| `fb login`, `fb check`, `fb explore` | Setup of the Facebook lane (see below) |
 | `fb create EVENT [--submit]` | Run the scripted Facebook steps for one event with a person present. Without `--submit` it fills the form, checks each field and saves a screenshot. With `--submit` it then presses "Create event" and records the new event in the ledger |
 | `fb cancel EVENT [--submit]` | Cancel one Facebook mirror from the ledger (a series by its title). Without `--submit` it opens the cancel dialog, checks it, records its controls and closes it. With `--submit` it confirms, then reads the event page again for the cancelled state |
 | `fb edit EVENT` | Open the edit form of one Facebook mirror, record its controls, and close it. It changes nothing: changes go through the scheduled runs |
@@ -92,8 +92,7 @@ Forums: sign in to the site in Chrome, then run `eventsync auth lesswrong` and
 
 Facebook, in this sequence:
 
-1. Run `eventsync fb here` on each network the lane may use (the home router and the iPhone
-   hotspot). The lane operates only on those networks, with the VPN off. Each run adds one network.
+1. Turn off the VPN. The lane operates on any network, but only with the VPN off.
 2. Run `eventsync fb login`. A Chrome window opens on the lane's own profile. Sign in, change
    to the Page, and close the window. No window opens after this step.
 3. Run `eventsync fb check`. It loads one page with no window and shows if the profile is
@@ -103,7 +102,7 @@ Facebook, in this sequence:
 5. Run `eventsync fb create "TITLE"` for one event. Look at the screenshot. Then run it with
    `--submit`, and look at the event on the Page.
 6. Set `"enabled": true` for `facebook` in `config.json`. The schedule then makes one new
-   event a day, on a run that is on a known network, off the VPN and between 10:00 and 19:00.
+   event a day, on a run that is off the VPN and between 10:00 and 19:00.
 
 The session must be the Page, not the personal profile. If the host line of the form shows
 the personal name, use the account menu's "Switch to" control one time. The lane's profile

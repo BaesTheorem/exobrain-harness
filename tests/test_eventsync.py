@@ -1017,10 +1017,9 @@ def test_engine_makes_one_facebook_event_for_a_series_and_reports_a_new_date_as_
     assert any("has no date left on Luma" in n for n in over.notes) and "cancel" not in kinds(over)
 
 
-def test_facebook_waits_away_from_home_on_the_vpn_and_outside_the_hours(tmp_path, monkeypatch):
+def test_facebook_waits_on_the_vpn_and_outside_the_hours(tmp_path, monkeypatch):
     lane, ledger = fb(), Ledger.load(tmp_path / "l.json")
     at = lambda hhmm: epoch(f"2026-12-01T{hhmm}:00-06:00")  # noqa: E731
-    monkeypatch.setattr(facebook, "at_home", lambda: True)
     monkeypatch.setattr(facebook, "vpn_off", lambda: True)
     assert lane.pace(ledger, at("12:30")) == {"create": 1, "urgent": 1}
     assert lane.pace(ledger, at("08:00")) == {"create": 0, "urgent": 0}
@@ -1100,7 +1099,7 @@ def test_facebook_ordinary_page_does_not_stop_and_the_ledger_is_its_only_memory(
                seen={"when": [[ev.start, ev.end]]})
     ledger.put(event(2), "facebook", state="cancelled", remote_id="456")
     assert [(r.id, r.fields) for r in lane.list_remote()] == [("123", {"when": [[ev.start, ev.end]]})]
-    lane.ready = lambda: False  # away from the known networks the browser stays closed: a wait, not a fault
+    lane.ready = lambda: False  # with the VPN on the browser stays closed: a wait, not a fault
     with pytest.raises(LaneError) as away:
         lane.cancel(lane.list_remote()[0], "Coworking")
     assert away.value.offline and not isinstance(away.value, ByHand)
