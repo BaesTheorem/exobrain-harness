@@ -49,7 +49,8 @@ HOME = Path.home()
 TARGETS: dict[str, Path] = {
     "gdrive": HOME / "My Drive",
     "icloud": HOME / "Library/Mobile Documents/com~apple~CloudDocs",
-    "5etools-http": HOME / "My Drive/5etools",
+    # The folder the 5etools server on port 5050 serves (fivetools site; the Drive mirror is not served).
+    "5etools-http": HOME / "Documents/5etools-2014",
     "pennylane-tunnel": HOME / "Documents/penny-lane/web/static",
     # Served at /flag.txt behind the Console's remote login; local callers pass.
     "mist-console": HOME / "Documents/mist-console/static",

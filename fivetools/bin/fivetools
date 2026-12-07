@@ -1,0 +1,5 @@
+#!/bin/sh
+# fivetools: keep the self-hosted 5etools server 2014-only and install its homebrew.
+# See fivetools/README.md.
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+exec python3 "$HERE/fivetools.py" "$@"
