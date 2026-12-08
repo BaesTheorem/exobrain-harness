@@ -369,15 +369,73 @@ def matchup_view(api: Espn, week: int, data: dict, team_id: int) -> dict | None:
         rate = fix_rate(fixed_n, faced_n)
         out["opp_fix"] = {"fixed": fixed_n, "faced": faced_n, "rate": round(rate, 3)}
         out["win"] = win_prob(me_rows, opp_rows, mults, rem, corr, rate)
+        # Our pending claims (2026-12-08). The rival's holes were covered at
+        # his fix rate, ours stayed zero even with the fix already filed: in
+        # week 14 Barner (TE) and Sanders (K) sat in the waiver queue for
+        # McBride's and Aubrey's byes, and the model read 37% where the
+        # claims put it near 61%, flipping the variance rule to "underdog".
+        # The headline now prices the roster as if each claim that processes
+        # before its player's kickoff lands, with our holes covered at rate 1
+        # from that roster. `win_now` keeps the roster as ESPN shows it, and
+        # best_swaps stays on it, because a pending player cannot be moved in.
+        model_me = me_rows
+        claims = pending_claims(api, week) if team_id == api.my_team_id(data) else None
+        if claims and claims["adds"]:
+            model_me = [r for r in me_rows if r.get("id") not in claims["drops"]] + claims["adds"]
+            out["win_now"] = out["win"]
+            out["pending_claims"] = [r["name"] for r in claims["adds"]]
+            out["win"] = win_prob(model_me, opp_rows, mults, rem, corr, rate, me_fix_rate=1.0)
         out["rule"] = variance_line(out["margin"], out["win"]["p"])
         out["in_progress"] = {k: round(v, 3) for k, v in sorted(rem.items())}
         out["opp_problems"] = lineup_problems(opp_rows)
-        out["win_if_opp_fixed"] = win_prob(me_rows, opp_rows, mults, rem, corr, 1.0)["p"]
-        out["win_if_opp_unfixed"] = win_prob(me_rows, opp_rows, mults, rem, corr, 0.0)["p"]
+        mfr = 1.0 if model_me is not me_rows else None
+        out["win_if_opp_fixed"] = win_prob(model_me, opp_rows, mults, rem, corr, 1.0, mfr)["p"]
+        out["win_if_opp_unfixed"] = win_prob(model_me, opp_rows, mults, rem, corr, 0.0, mfr)["p"]
         out["points_per_win_pct"] = load_points_per_win_pct(week)
         out["swaps"] = best_swaps(me_rows, opp_rows, mults, remaining=rem, corr=corr,
                                   points_per_win_pct=out["points_per_win_pct"], opp_fix_rate=rate)
     return out
+
+
+def pending_claims(api: Espn, week: int) -> dict | None:
+    """Our pending waiver and free-agent claims as model rows: `adds` are
+    bench rows (marked `pending`) for each player a claim brings in, `drops`
+    the ids those claims give up. A claim counts only when it processes before
+    its player's kickoff, so a Sunday claim does not cover a Sunday hole.
+    Trades are left out: the other manager decides those. None when the queue
+    cannot be read, so the caller prices the roster as ESPN shows it."""
+    try:
+        txs = [t for t in api.pending_transactions()
+               if t.get("direction") == "out" and t.get("type") in ("WAIVER", "FREEAGENT")]
+    # EspnError is a SystemExit, so `except Exception` alone lets it through.
+    except (EspnError, Exception):  # noqa: BLE001 - an unreadable queue means "no claims counted", not a crash
+        return None
+    me = int(api.creds["team_id"])
+    add_at: dict[int, float] = {}
+    drops: set[int] = set()
+    for t in txs:
+        for i in t.get("items") or []:
+            pid = i.get("playerId")
+            if pid is None:
+                continue
+            if i.get("type") == "DROP":
+                drops.add(int(pid))
+            elif i.get("type") == "ADD" and i.get("toTeamId") == me:
+                add_at[int(pid)] = float(t.get("processDate") or 0) / 1000.0
+    adds = []
+    try:
+        cards = api.player_cards(sorted(add_at), period=week) if add_at else []
+    except EspnError:
+        return None
+    for c in cards:
+        p = c.get("player") or {}
+        row = entry_row(api, {"lineupSlotId": BENCH, "playerPoolEntry": {"player": p}}, week)
+        kick = row.get("kickoff")
+        if kick is not None and add_at.get(row["id"], 0.0) >= kick.timestamp():
+            continue
+        row["pending"] = True
+        adds.append(row)
+    return {"adds": adds, "drops": drops}
 
 
 SLOT_POS = {0: "QB", 2: "RB", 4: "WR", 6: "TE", 16: "D/ST", 17: "K", 23: "WR"}
@@ -530,6 +588,9 @@ def print_win(out: dict, indent: str = "") -> None:
     if not w:
         return
     print(f"{indent}Win probability {w['p']:.0%}  (us {w['mu_me']} sd {w['sd_me']}, them {w['mu_opp']} sd {w['sd_opp']})")
+    if out.get("pending_claims") and out.get("win_now"):
+        print(f"{indent}  counts pending claims {', '.join(out['pending_claims'])}; "
+              f"{out['win_now']['p']:.0%} if none of them lands")
     fx = out.get("opp_fix")
     hi, lo = out.get("win_if_opp_fixed"), out.get("win_if_opp_unfixed")
     if fx and hi is not None and lo is not None and hi != lo:

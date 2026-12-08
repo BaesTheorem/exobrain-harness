@@ -410,3 +410,40 @@ def test_a_row_with_no_line_takes_sleeper_in_the_markets_half(monkeypatch):
     assert daniels["mean"] == 20.3 and "standin" not in daniels   # a real line is never replaced
     assert walker["mean"] == 3.0 and "standin" not in walker      # a Sleeper zero is a status, not points
     assert dst["mean"] == 7.0 and "standin" not in dst            # off the league's scale there
+
+
+def test_pending_claims_count_only_when_they_process_before_kickoff(monkeypatch):
+    # Week 14 2026: Barner (TE) and Sanders (K) sat in the waiver queue for
+    # McBride's and Aubrey's byes, and the win model read our TE and K as
+    # zeros (37% where the filed claims made it about 61%).
+    from datetime import datetime, timedelta  # noqa: PLC0415
+
+    wed = datetime(2026, 12, 9, 2, 0, tzinfo=client.TZ)
+    kicks = {1: wed + timedelta(days=4), 2: wed - timedelta(hours=1)}
+    api = FakeEspn()
+    monkeypatch.setattr(api, "pending_transactions", lambda: [
+        {"direction": "out", "type": "WAIVER", "processDate": wed.timestamp() * 1000,
+         "items": [{"type": "ADD", "playerId": 1, "toTeamId": 12}, {"type": "DROP", "playerId": 9, "fromTeamId": 12}]},
+        {"direction": "out", "type": "WAIVER", "processDate": wed.timestamp() * 1000,
+         "items": [{"type": "ADD", "playerId": 2, "toTeamId": 12}, {"type": "DROP", "playerId": 8, "fromTeamId": 12}]},
+        {"direction": "in", "type": "TRADE_PROPOSAL", "processDate": 0,
+         "items": [{"type": "TRADE", "playerId": 3, "fromTeamId": 14, "toTeamId": 12}]},
+    ])
+    monkeypatch.setattr(api, "player_cards", lambda ids, period=None: [{"player": {"id": i}} for i in ids])
+    monkeypatch.setattr(cli, "entry_row", lambda api, e, week: {
+        "id": e["playerPoolEntry"]["player"]["id"], "name": f"P{e['playerPoolEntry']['player']['id']}",
+        "slotId": e["lineupSlotId"], "kickoff": kicks.get(e["playerPoolEntry"]["player"]["id"])})
+    got = cli.pending_claims(api, 14)
+    assert got is not None
+    assert [r["id"] for r in got["adds"]] == [1]          # 2 kicks off before the claim runs; the trade is not ours to count
+    assert got["adds"][0]["pending"] and got["adds"][0]["slotId"] == client.BENCH
+    assert got["drops"] == {8, 9}
+
+
+def test_pending_claims_unreadable_queue_counts_nothing(monkeypatch):
+    api = FakeEspn()
+
+    def boom():
+        raise client.EspnError("queue down")
+    monkeypatch.setattr(api, "pending_transactions", boom)
+    assert cli.pending_claims(api, 14) is None
