@@ -243,9 +243,28 @@ as `Name (revealed)` in his hand. The executor sends each card's location, and
 the CLI reads the confirm message from the live replay.
 
 **The bot stays seated after a duel, and the next duel can start at once.**
-After you record the result, start `$B/mist-duel-cli next --wait 60` again
-before you write the end-of-game message. Keep that poll running until Alex
-says he is done. On 2026-12-03 MIST stopped polling after a win. Alex started
+A foreground poll stops when your turn ends, so it cannot see a rematch that
+Alex starts after your end-of-game message. Before you write that message,
+start a background watch:
+
+```
+$B/mist-duel-cli next --wait 1800       # run_in_background: true, timeout: 1900000
+```
+
+When the next duel gives MIST a decision, the command exits, and its exit
+starts a new turn for you. Answer that decision at once, then go back to the
+play loop. If the watch expires with no decision, start it again unless Alex
+said he is done. On 2026-12-08 MIST wrote the end-of-game message with no
+watch twice. Both rematches sat unattended until Alex wrote in the chat, and
+one opened with 50 s of the 240 s clock gone.
+
+When Alex closes the room, the join command exits 0 and the bot is gone. Then
+also start `$B/mist-duel --wait --deck auto` in the background (timeout
+7200000), so the bot rejoins when he hosts again. Its exit notification is
+the signal that the room closed.
+
+Earlier rule, still true: after you record the result, poll again before the
+message. Keep a watch running until Alex says he is done. On 2026-12-03 MIST stopped polling after a win. Alex started
 a rematch, the 240 s fallback made MIST's first play, and the replay of that
 game was overwritten before it could be archived. Also, `next` shows only the
 board. A drop in the deck count, a hand reset to 5, or LP back at 8000 means
