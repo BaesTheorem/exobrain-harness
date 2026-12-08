@@ -72,6 +72,7 @@ The JS patches remove the 2024 behavior that does not come from data:
 - Magic variants with no edition (for example, Hellfire Weapon) apply to the 2014 base weapons.
 - The Bastions menu entry is removed, because bastions are only in the 2024 DMG.
 - The homebrew loader does not copy homebrew subclasses onto the 2024 classes, and does not add the 2024 classes to homebrew spells.
+- The homebrew and prerelease loaders do not load a 2024-edition brew (`_meta.edition` is `one`). A browser can keep such a brew from before the strip. Such a brew can name 2024 books in `_meta.dependencies`, and the site cannot load those books. Before this patch, the first error made the site show no brews, the server's own brews included. The brew stays in the Manage Homebrew list, where you can delete it.
 - The Loot Generator has no 2024 treasure tab and no 2024 magic item themes.
 - The encounter builder has no 2024 encounter rules.
 
@@ -97,7 +98,7 @@ If you add a brew or change a file by hand, run `fivetools sw`.
 | `test-json` | yes | Each data file passes the schema. |
 | `test-misc`, `test-multisource`, `test-adventure-book-contents` | yes | Upstream data tests. |
 | `test-foundry` | no | Fails after the strip: upstream defines some scale values (for example, the Martial Arts die) only on the 2024 classes. The Foundry data feeds only the Plutonium importer, not the site. |
-| `fivetools smoke` | separate command | List pages, search, and the Loot Generator in headless Chromium: no 2024 rows, no "(2024)" or "('24)" text, no error notices, no request errors, no script errors. Known 2014 entries show with the default filters, and each brew shows rows. |
+| `fivetools smoke` | separate command | List pages, search, and the Loot Generator in headless Chromium: no 2024 rows, no "(2024)" or "('24)" text, no error notices, no request errors, no script errors. Known 2014 entries show with the default filters, and each brew shows rows. If a browser saved a 2024-edition brew, it shows the installed brews and not the 2024 brew. |
 
 The `test-json` gate permits one type of error: a `minItems` error on a list that the strip emptied on purpose. The marker file records these lists in `emptiedProps`.
 
@@ -116,7 +117,8 @@ To add a brew by hand:
 - The mirror keeps all of the 2024 content, for the tools that read it. The server does not use the mirror.
 - The image files of the 2024 books stay in `img/`. No page refers to them.
 - 14 recipes from the two Heroes' Feast books before 2024 (9 from Heroes' Feast, 5 from Flavors of the Multiverse) keep their pictures. 5etools keeps these pictures in the image folder of the Deck of Many Morsels, a 2024 source.
-- The Manage Homebrew and prerelease pages can load a 2024 brew by hand, in one browser.
+- The Manage Homebrew and prerelease pages can save a 2024-edition brew, but the site does not load it.
+- A 2014-edition brew can name a 2024 book in `_meta.dependencies` or `_meta.includes` for monsters, spells or classes. That brew makes the site show no brews in that browser. 5etools loads these data types one book at a time, and a stripped book is not there. To find the brew, look for `Could not find prerelease/brew URL for source` in the browser console. Then delete the brew that names that source.
 - The changelog page names the 2024 books.
 
 ## Files

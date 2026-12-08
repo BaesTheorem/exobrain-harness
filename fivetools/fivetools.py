@@ -74,6 +74,7 @@ OWNED = [
     "js/navigation.js",
     "js/render.js",
     "js/utils-brew/utils-brew-content-migrator.js",
+    "js/utils-brew/utils-brew-base.js",
     "js/lootgen/lootgen-ui.js",
     "js/bestiary.js",
 ]
@@ -127,6 +128,18 @@ JS_PATCHES = [
         r"this\._mutMakeCompatible_spell_classProp\(\{json, prop: \"fromClassListVariant\"\}\);",
         "return false; // fivetools strip-2024: no 2024 classes to add to homebrew spell lists",
         "The homebrew loader added the 2024 classes to the class list of each homebrew spell.",
+    ),
+    (
+        "js/utils-brew/utils-brew-base.js",
+        r"const cpyBrews = MiscUtil\.copyFast\(\[\s*\.\.\.await this\.pGetBrew\(\{lockToken\}\),\s*"
+        r"\.\.\.this\._brewsTemp,\s*\]\);",
+        "const cpyBrews = MiscUtil.copyFast([\n\t\t\t...await this.pGetBrew({lockToken}),\n\t\t\t...this._brewsTemp,\n"
+        "\t\t].filter(brew => brew?.body?._meta?.edition !== SITE_STYLE__ONE)); "
+        "// fivetools strip-2024: no 2024-edition homebrew",
+        "A browser can keep 2024-edition homebrew that it saved before the strip. Some of it names 2024 books as "
+        "dependencies, the site cannot load them, and the first failure made the site drop every homebrew, the "
+        "server's own files included. The brew stays in the Manage Homebrew list, where it can be deleted, but it "
+        "no longer loads.",
     ),
     (
         "js/lootgen/lootgen-ui.js",

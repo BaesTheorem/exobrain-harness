@@ -8,6 +8,7 @@ Generator in headless Chromium (no window), and checks:
   - 2014 species keep their ability score increases (the 2024 style used to remove them);
   - the encounter builder offers no 2024 rule set, and the Loot Generator no 2024 generator;
   - every installed brew has rows that show with the default filters (none hidden as "Reprinted");
+  - a browser that stored a 2024-edition brew still shows the installed brews, and not the 2024 brew;
   - no data or script request fails, no error toast shows, and no script error occurs.
 
 INVARIANTS
@@ -41,6 +42,21 @@ MUST_SHOW = [
     ("books", "phb"),
 ]
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+# A 2024-edition brew of the kind a browser can keep from before the strip. Like real brews, it names the book of
+# its copies in _meta.dependencies. The stripped site cannot load that 2024 book, and upstream's loader then drops
+# every brew (a copy without the dependency fails only for its own entry). The smoke run serves the brew from a
+# route, so nothing is written to the site.
+BREW_2024_PATH = "/fivetools-smoke-2024-brew.json"
+BREW_2024 = {
+    "_meta": {
+        "sources": [{"json": "FivetoolsSmoke24", "abbreviation": "FS24", "full": "fivetools smoke 2024 brew",
+                     "version": "1.0", "authors": ["fivetools"], "convertedBy": ["fivetools"]}],
+        "edition": "one",
+        "dependencies": {"monster": ["XMM"]},
+    },
+    "race": [{"name": "Smoke Race", "source": "FivetoolsSmoke24", "size": ["M"], "speed": 30, "entries": ["Test."]}],
+    "monster": [{"name": "Smoke Copy", "source": "FivetoolsSmoke24", "_copy": {"name": "Goblin Warrior", "source": "XMM"}}],
+}
 
 
 def row_source(page: str, href: str) -> str:
@@ -114,7 +130,49 @@ def run(base: str, sources2024: list[str], brew_checks: list[tuple[str, str, str
             fails += page_checks(pg, page_name, bad_requests, page_errors)
             print(f"  {page_name:20} {len(hrefs):5} rows")
             pg.close()
+        fails += stored_2024_brew(browser, base, brew_checks)
         browser.close()
+    return fails
+
+
+def stored_2024_brew(browser, base: str, brew_checks: list[tuple[str, str, str]]) -> list[str]:
+    """A browser that stored a 2024-edition brew still shows the server's brews, and not the 2024 brew.
+
+    The service worker is blocked in this context, so the route serves the brew and every script."""
+    want = sorted({src.lower() for page, src, _ in brew_checks if page == "races"})
+    if not want:
+        print("  stored 2024 brew     skipped: no installed brew has races")
+        return []
+    ctx = browser.new_context(user_agent=UA, service_workers="block")
+    ctx.route(f"{base}{BREW_2024_PATH}", lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps(BREW_2024)))
+    pg = ctx.new_page()
+    page_errors: list[str] = []
+    # sw-injector.js raises an error when no service worker can start, which is what the block does.
+    pg.on("pageerror", lambda exc: None if "sw-injector.js" in (exc.stack or "") else page_errors.append(str(exc)[:200]))
+    rows = "document.querySelectorAll('#listcontainer a[href*=\"#\"]').length > 0"
+    pg.goto(f"{base}/races.html", wait_until="networkidle", timeout=120000)
+    pg.wait_for_function(rows, timeout=60000)
+    stored = pg.evaluate("async (u) => (await BrewUtil2.pAddBrewFromUrl(u)).length", f"{base}{BREW_2024_PATH}")
+    pg.reload(wait_until="networkidle", timeout=120000)
+    fails = []
+    try:
+        pg.wait_for_function(rows, timeout=60000)
+    except Exception:  # a page that never fills is itself the failure
+        fails.append("stored 2024 brew: races page rendered no rows")
+    pg.wait_for_timeout(2000)
+    hrefs = pg.eval_on_selector_all("#listcontainer a[href*='#']", "els => els.map(e => e.getAttribute('href'))")
+    srcs = {row_source("races", h) for h in hrefs if "#" in h}
+    if not stored:
+        fails.append("stored 2024 brew: the browser did not store the test brew, so the check proves nothing")
+    missing = [s for s in want if s not in srcs]
+    if missing:
+        fails.append(f"stored 2024 brew: the server's brew races are gone ({missing}); one 2024 brew broke every brew")
+    if BREW_2024["_meta"]["sources"][0]["json"].lower() in srcs:
+        fails.append("stored 2024 brew: the 2024 brew's race shows")
+    fails += [f"stored 2024 brew: script error {e}" for e in page_errors]
+    print(f"  {'stored 2024 brew':20} {len(hrefs):5} rows")
+    ctx.close()
     return fails
 
 
