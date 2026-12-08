@@ -336,7 +336,31 @@ def pick_hole_drop(rows: list[dict], bench: dict[str, str], used: set[str]) -> d
     return min(cands, key=lambda r: float(r.get("drop_rate") or 0), default=None)
 
 
-def bye_hole_events(st: dict, bench: dict[str, str]) -> list[dict]:
+HOLE_RETRIES = 2   # new claims for one hole after a filed claim fails, per week
+
+
+def pending_add_positions(pend: list[dict], team_id: int, pos_of: dict[int, str]) -> set[str]:
+    """Positions ("TE", "K", "DST") that one of our pending claims adds a player at."""
+    out = set()
+    for t in pend:
+        for i in t.get("items") or []:
+            if i.get("type") == "ADD" and i.get("toTeamId") == team_id and i.get("playerId") is not None:
+                out.add(pos_of.get(int(i["playerId"]), "").replace("/", ""))
+    return out - {""}
+
+
+def hole_retry(prev: str, pos: str, pending_pos: set[str] | None) -> bool:
+    """A hole already handled this week gets a new claim only when the earlier
+    claim was really filed (`|filed`), no pending claim adds a player at that
+    position any more (so the claim failed or was cancelled), and the retries
+    are not spent. A claim that Opus review held stays held: a retry every
+    half hour would rerun the review and repeat the banner."""
+    if pending_pos is None or pos in pending_pos or "|filed" not in prev:
+        return False
+    return prev.count("|retry") < HOLE_RETRIES
+
+
+def bye_hole_events(st: dict, bench: dict[str, str], pending_pos: set[str] | None = None) -> list[dict]:
     """Starters this week who cannot play (bye, OUT, IR, suspension, an empty
     slot) and have no bench cover: claim the best free agent at that slot with
     the weakest bench player as the drop. Once per week and slot.
@@ -346,7 +370,14 @@ def bye_hole_events(st: dict, bench: dict[str, str]) -> list[dict]:
     with no cover was a banner and a zero. The week turns over on Tuesday at
     02:00 and claims run on Wednesday at 11:00, ahead of every kickoff
     (Thursday's is 19:15).
-    Every event goes through auto_file, so Opus review approves the drop."""
+    Every event goes through auto_file, so Opus review approves the drop.
+
+    A claim can fail: a team with higher waiver priority takes the player. Until
+    2026-12-08 the once-per-week key then blocked any new claim, and the hole
+    stayed a zero (AJ Barner for McBride's week 14 bye, at waiver priority 13).
+    Now `hole_retry` lets a filed claim that left the pending list try again
+    with the best free agent left. `pending_pos` is pending_add_positions();
+    None (unread) keeps the old once-per-week rule."""
     chk = _json_cmd(str(HERE / "espn"), "check", "--json", timeout=200)
     if not chk:
         return []
@@ -363,13 +394,15 @@ def bye_hole_events(st: dict, bench: dict[str, str]) -> list[dict]:
     events, used_drops, taken = [], set(), set()
     for h in holes:
         key = f"{week}|{h['slot']}"
-        if key in seen:
-            continue
         pos = h["slot"].replace("/", "")
+        retry = key in seen and hole_retry(seen[key], pos, pending_pos)
+        if key in seen and not retry:
+            continue
         fa = _json_cmd(str(HERE / "espn"), "fa", "--pos", pos, "--json", "-n", "10", "--no-pending") or []
         add = pick_hole_add(fa, taken)
         drop = pick_hole_drop(rows, bench, used_drops)
-        seen[key] = f"{(add or {}).get('name')}|{(drop or {}).get('drop')}"
+        tries = (seen.get(key, "").count("|retry") + 1) if retry else 0
+        seen[key] = f"{(add or {}).get('name')}|{(drop or {}).get('drop')}" + "|retry" * tries
         if not add or not drop:
             events.append({"kind": "bye_hole", "slot": h["slot"], "player": h.get("player"), "hole": h["kind"],
                            "week": week, "judgment": False, "avail": "none",
@@ -816,7 +849,12 @@ def main() -> int:
         sg = stream_gate_event(st)
         if sg:
             events.append(sg)
-        events.extend(bye_hole_events(st, bench))
+        try:
+            pos_of = {int(p["id"]): str(p.get("pos") or "") for p in api.players_index()}
+            pending_pos: set[str] | None = pending_add_positions(pend, team_id, pos_of)
+        except Exception:  # noqa: BLE001 - unread: the once-per-week rule stands
+            pending_pos = None
+        events.extend(bye_hole_events(st, bench, pending_pos))
 
     st["status"] = statuses
     st["first_run"] = False
@@ -845,6 +883,9 @@ def main() -> int:
             filed = auto_file(ev, bench)
             if filed:
                 ev["filed"] = filed
+                hk = f"{ev.get('week')}|{ev.get('slot')}"
+                if ev["kind"] == "bye_hole" and filed.get("verified") and hk in st.get("bye_hole", {}):
+                    st["bye_hole"][hk] += "|filed"   # hole_retry may claim again if this one fails
                 print(f"{stamp} AUTO-FILE {ev['add']} for {ev.get('drop')}: review={filed['review']['verdict']} "
                       f"verified={filed['verified']} ({filed['review']['reason']})")
                 if filed.get("held") and ev["kind"] == "swap_gate":
