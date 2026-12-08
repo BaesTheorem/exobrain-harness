@@ -200,6 +200,14 @@
     "notes": "Reads only Markdown tables with Name and Title columns; free-form contact bullets are not checked. --note exits 1 on a hit; the no-arg audit skips closed/withdrawn/rejected/skipped notes."
   },
   {
+    "name": "cosmos-odds",
+    "command": "goldfish/cosmos_odds.py DECK.ydk [-n N] [--turns T]",
+    "repo_dir": "/Users/alexhedtke/Documents/duelbot",
+    "source": "built",
+    "added": "2026-12-08",
+    "notes": "Reads card names from the EDOPro cdbs; pre-errata suffix stripped. D.D.R. and Grand Convergence count as dead on turn 1 by rule."
+  },
+  {
     "name": "crm-overdue-scan",
     "command": "python3 crm/overdue-scan.py",
     "repo_dir": "/Users/alexhedtke/Documents/Exobrain harness",
