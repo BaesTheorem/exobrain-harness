@@ -29,7 +29,7 @@ The site is a `git clone --shared` of the mirror on a detached commit. Its `img/
 | `fivetools smoke [--base URL]` | Opens the site in a headless browser and examines what a visitor sees. The server must operate. |
 | `fivetools sw` | Rebuilds `sw.js`. Use it after a manual change to a served file. |
 | `fivetools brew search TERM` | Finds brews in the homebrew repository by name, author or abbreviation. |
-| `fivetools brew add TERM_OR_PATH [--as FILE]` | Downloads a 2014 brew, strips its 2024 references, installs it, and rebuilds `sw.js`. |
+| `fivetools brew add TERM_OR_PATH [--as FILE] [--part SOURCE]` | Downloads a 2014 brew, strips its 2024 references, installs it, and rebuilds `sw.js`. `--part` keeps only the entries of one source of the file. |
 | `fivetools brew list` | Shows the installed brews. |
 
 ## Setup
@@ -105,6 +105,14 @@ The `test-json` gate permits one type of error: a `minItems` error on a list tha
 ## Homebrew
 
 `fivetools brew add` refuses a 2024-edition brew. It also strips the brew's references to 2024 sources, which include the 2024 edition of the same brew. Many 2014 brews name their 2024 edition in `reprintedAs`, and the site then hides each entry as "Reprinted".
+
+Some files hold two editions of one book, each as a separate source, and the file is marked as a 2024 edition. `--part` installs the 2014 part as a 2014-edition brew:
+
+```
+fivetools brew add "collection/Avantris; Crooked Moon.json" --part CrookedMoon14 --as Crooked-Moon-2014.json
+```
+
+The 2014 part can name entries that the file has only in the 2024 part. If such an entry is not a monster and not a `_copy`, the command copies it into the 2014 part (The Crooked Moon: 12 origin feats that its 2014 backgrounds give). Other links to the 2024 part become plain text, for example the Grim, a creature that one 2014 subclass summons. The ledger records the part.
 
 To add a brew by hand:
 

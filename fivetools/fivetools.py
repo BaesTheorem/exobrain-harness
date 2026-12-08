@@ -757,6 +757,97 @@ def cmd_brew_search(args: argparse.Namespace) -> None:
         print(f"{repo_path}\n    {describe(meta)}")
 
 
+# Link tags whose target is a list entry of a brew, by tag name: the brew property that holds the target.
+_TAG_PROP = {"spell": "spell", "feat": "feat", "creature": "monster", "item": "item", "race": "race",
+             "background": "background", "class": "class", "subclass": "subclass", "optfeature": "optionalfeature",
+             "deity": "deity", "reward": "reward", "table": "table", "card": "card", "deck": "deck"}
+
+
+def extract_part(brew: dict, parts: list[str]) -> tuple[dict, list[str], list[str]]:
+    """The 2014 part of a brew file that holds two editions of one book (each edition a separate source).
+
+    Keeps the entries of the sources in parts, and moves each reference to another source of the file onto
+    the part when the part has an entry of that name. An entry that the part names but has only in the other
+    source (a feat, for example) is copied into the part, unless it is a monster or a _copy. Returns the brew, the copied
+    entries and the other sources; the 2024 strip then treats those sources as 2024 and unlinks what is left.
+    Links to a book or adventure of the other part become plain text, and filter links move to the part."""
+    meta = brew["_meta"]
+    keep = {s.lower() for s in parts}
+    srcs = [s["json"] for s in meta["sources"]]
+    if not keep <= {s.lower() for s in srcs}:
+        die(f"--part {parts}: the brew has the sources {srcs}")
+    drop = [s for s in srcs if s.lower() not in keep]
+    part = next(s for s in srcs if s.lower() in keep)
+    lists = {k: v for k, v in brew.items() if k != "_meta" and isinstance(v, list)}
+    kept = {k: [e for e in v if not (isinstance(e, dict) and str(e.get("source", "")).lower() not in keep
+                                     and e.get("source") is not None)] for k, v in lists.items()}
+    other = {(k, str(e.get("name", "")).lower()): e for k, v in lists.items() for e in v
+             if isinstance(e, dict) and str(e.get("source", "")).lower() in {d.lower() for d in drop}}
+    drop_re = "|".join(re.escape(d) for d in drop)
+    ref_re = re.compile(r"\{@(\w+) ([^|}]+)\|(" + drop_re + r")\b", re.I)
+    key_re = re.compile(r"^([^|]+)\|(" + drop_re + r")$", re.I)
+    gone_ids = {str(e.get("id", "")).lower() for (k, _), e in other.items() if k in ("book", "adventure")} - {""}
+    doc_re = re.compile(r"\{@(book|adventure) ([^|}]*)\|([^|}]*)((?:\|[^|}]*)*)\}")
+    filter_re = re.compile(r"(\{@filter [^}]*source=)(" + drop_re + r")\b", re.I)
+    pulled: list[str] = []
+
+    def has(prop: str, name: str) -> bool:
+        return any(str(e.get("name", "")).lower() == name.lower() for e in kept.get(prop, []) if isinstance(e, dict))
+
+    def pull(prop: str, name: str) -> bool:
+        if has(prop, name):
+            return True
+        ent = other.get((prop, name.lower()))
+        if not ent or "_copy" in ent or prop == "monster":  # stat blocks of the other part follow its rules
+            return False
+        kept.setdefault(prop, []).append({**json.loads(json.dumps(ent)), "source": part})
+        pulled.append(f"{prop} {ent['name']}")
+        return True
+
+    def fix(text: str, prop_hint: str | None) -> str:
+        m = key_re.match(text)
+        if m and prop_hint and pull(prop_hint, m.group(1)):
+            return f"{m.group(1)}|{part}"
+        text = doc_re.sub(lambda m: (m.group(4).split("|")[-1] if m.group(4).count("|") >= 3 else m.group(2))
+                          if m.group(3).lower() in gone_ids else m.group(0), text)
+        text = filter_re.sub(lambda m: m.group(1) + part.lower(), text)
+        return ref_re.sub(lambda m: f"{{@{m.group(1)} {m.group(2)}|{part}" if m.group(1).lower() in _TAG_PROP
+                          and pull(_TAG_PROP[m.group(1).lower()], m.group(2)) else m.group(0), text)
+
+    hint = {"feats": "feat", "subclassSpells": "spell", "additionalSpells": "spell", "spells": "spell"}
+
+    def walk(node, prop_hint=None):
+        if isinstance(node, str):
+            return fix(node, prop_hint)
+        if isinstance(node, list):
+            return [walk(x, prop_hint) for x in node]
+        if isinstance(node, dict):
+            return {fix(k, prop_hint): v if k == "reprintedAs" else walk(v, hint.get(k, prop_hint))
+                    for k, v in node.items()}
+        return node
+
+    done = 0
+    while True:  # pulled entries can name further entries of the other source
+        for prop in list(kept):
+            kept[prop] = [walk(e) for e in kept[prop]]
+        if len(pulled) == done:
+            break
+        done = len(pulled)
+    new_meta = {**meta, "sources": [s for s in meta["sources"] if s["json"].lower() in keep], "edition": "classic"}
+    for key in ("dependencies", "includes"):
+        deps = {k: v for k, v in (meta.get(key) or {}).items() if kept.get(k)}
+        if deps:
+            new_meta[key] = deps
+        else:
+            new_meta.pop(key, None)
+    if meta.get("internalCopies"):
+        new_meta["internalCopies"] = [k for k in meta["internalCopies"] if kept.get(k)] or None
+        if not new_meta["internalCopies"]:
+            del new_meta["internalCopies"]
+    out = {"_meta": new_meta, **{k: v for k, v in kept.items() if v}}
+    return out, pulled, drop
+
+
 def cmd_brew_add(args: argparse.Namespace) -> None:
     root = get_root()
     idx = homebrew_index()
@@ -778,6 +869,12 @@ def cmd_brew_add(args: argparse.Namespace) -> None:
     meta = brew.get("_meta") or {}
     if not meta.get("sources"):
         die(f"{repo_path} has no _meta.sources, so 5etools would hide it")
+    dropped: list[str] = []
+    if args.part:
+        brew, pulled, dropped = extract_part(brew, args.part)
+        meta = brew["_meta"]
+        raw = json.dumps(brew, ensure_ascii=False, indent="\t").encode("utf-8")
+        print(f"kept the part {args.part}; entries copied in from the other part: {pulled or 'none'}")
     edition = meta.get("edition", "classic")
     if edition != "classic" and not args.allow_2024:
         die(f"{repo_path} is a 2024-edition brew (edition={edition}). Use --allow-2024 to install it anyway.")
@@ -795,7 +892,8 @@ def cmd_brew_add(args: argparse.Namespace) -> None:
         staged = Path(tmpdir) / name
         staged.write_bytes(raw)
         brew_report = Path(tmpdir) / "report.json"
-        extra = ",".join(s for s in brew_2024_sources(idx) if s not in {src.get("json") for src in meta["sources"]})
+        extra = ",".join([*(s for s in brew_2024_sources(idx) if s not in {src.get("json") for src in meta["sources"]}),
+                          *dropped])
         run(["node", str(STRIP_JS), str(root), "--brew", str(staged), "--extra-2024", extra,
              "--write", "--report", str(brew_report)], capture=True)
         strip = json.loads(brew_report.read_text())
@@ -820,6 +918,7 @@ def cmd_brew_add(args: argparse.Namespace) -> None:
         "installedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "dateLastModified": meta.get("dateLastModified"),
         "edition": edition,
+        "part": args.part or None,
         "sources": [s.get("json") for s in meta["sources"]],
         "strip2024": {k: strip[k] for k in ("reprintedAsRemoved", "tagsUnlinked", "entitiesRemoved", "embeddedRemoved")},
     }
@@ -828,7 +927,9 @@ def cmd_brew_add(args: argparse.Namespace) -> None:
 
     brew = json.loads(dest.read_text(encoding="utf-8"))
     counts = {k: len(v) for k, v in brew.items() if k != "_meta" and isinstance(v, list)}
-    print(f"installed homebrew/{name} ({len(raw) // 1024} KB): {describe(idx['meta'].get(repo_path.split('/', 1)[-1], {}))}")
+    srcs = brew["_meta"]["sources"]
+    print(f"installed homebrew/{name} ({dest.stat().st_size // 1024} KB): {'; '.join(s.get('full', s['json']) for s in srcs)} "
+          f"[{', '.join(s.get('abbreviation', '') for s in srcs)}] edition={brew['_meta'].get('edition', 'classic')}")
     print(f"contents: {json.dumps(counts)}")
     print(f"external links that do not resolve: {len(brew_external_missing(root, name, meta))}")
     print(rebuild_service_worker(root))
@@ -890,6 +991,8 @@ def main() -> None:
     ba.add_argument("term")
     ba.add_argument("--as", dest="as_name")
     ba.add_argument("--allow-2024", action="store_true")
+    ba.add_argument("--part", action="append", metavar="SOURCE",
+                    help="keep only the entries of this source (repeatable): the 2014 part of a file with two editions")
     ba.set_defaults(fn=cmd_brew_add)
     bp.add_parser("list").set_defaults(fn=cmd_brew_list)
     args = ap.parse_args()
