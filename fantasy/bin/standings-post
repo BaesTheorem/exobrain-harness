@@ -19,6 +19,8 @@ INVARIANTS
 - Read-only on ESPN: it only runs standings_history.py, which only calls `ff raw`.
 - One post per week: a week goes into the state file only after Discord
   confirms the message.
+- A failed standings fetch exits 0 and waits for the next daily run. A banner
+  fires only after FAIL_ALERT_AFTER failures in a row.
 """
 
 import argparse
@@ -34,6 +36,13 @@ STATE = OUT / "state.json"
 CONFIG = FANTASY / "standings-post.json"
 SEND = HARNESS / "discord" / "discord-send.py"
 NOTIFY = HARNESS / "mist-voice" / "bin" / "mist-notify"
+FAIL_ALERT_AFTER = 3  # consecutive daily runs with no standings data before a banner
+
+
+def write_state(state: dict) -> None:
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state))
+    tmp.replace(STATE)
 
 
 def history(html: Path) -> dict:
@@ -86,7 +95,20 @@ def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     state = json.loads(STATE.read_text()) if STATE.exists() else {"posted": []}
     html = OUT / "standings.html"
-    hist = history(html)
+    try:
+        hist = history(html)
+    except (subprocess.CalledProcessError, json.JSONDecodeError) as e:
+        # Usually ESPN or the network at a dark wake. The next daily run retries,
+        # so one failure is a deferral. Alert only when it repeats.
+        detail = (getattr(e, "stderr", None) or str(e)).strip()[-500:]
+        print(f"standings_history failed, deferred to the next run:\n{detail}", file=sys.stderr)
+        state["fail_streak"] = state.get("fail_streak", 0) + 1
+        if state["fail_streak"] >= FAIL_ALERT_AFTER:
+            notify(f"standings_history failed {state['fail_streak']} runs in a row: {detail[-300:]}")
+        write_state(state)
+        return 0
+    if state.pop("fail_streak", None):
+        write_state(state)
     if not hist["weeks"]:
         print("no decided week yet")
         return 0
@@ -116,7 +138,7 @@ def main() -> int:
         return 1
     print(sent.stdout.strip())
     state["posted"] = sorted(set(state["posted"]) | {week})
-    STATE.write_text(json.dumps(state))
+    write_state(state)
     return 0
 
 
