@@ -11,3 +11,4 @@
 {"ts": "2026-11-27 16:51", "kind": "swap_gate", "add": "Josh Cameron", "pos": "WR", "drop": "Pat Bryant", "rivals": 1, "filed": false}
 {"ts": "2026-12-09 02:57", "kind": "swap_gate", "add": "Bears D/ST", "pos": "D/ST", "drop": "Rams D/ST", "rivals": 0, "filed": true}
 {"ts": "2026-12-09 02:57", "kind": "stream_gate", "add": "Cairo Santos", "pos": "K", "drop": "Brandon Aubrey", "rivals": 0, "filed": false}
+{"ts": "2026-12-09 03:29", "kind": "swap_gate", "add": "Browns D/ST", "pos": "D/ST", "drop": "Rams D/ST", "rivals": 0, "filed": false}
