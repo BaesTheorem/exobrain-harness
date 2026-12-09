@@ -76,7 +76,12 @@ def window(events: list[dict]) -> str | None:
 def needs(rows: list[dict], counts: dict[int, int]) -> list[dict]:
     """Starter problems (lineup_problems) with the bench cover for each. A
     covered hole is a lineup fix; an uncovered one is a need from the wire.
-    lineup_problems skips a starter whose game has started (he has an actual)."""
+    lineup_problems skips a starter whose game has started (he has an actual).
+    No rows means ESPN has no lineup for that week (a week 15 before the
+    playoff bracket is set), not nine empty slots: until 2026-12-08 that
+    made every team need every position in week 15."""
+    if not rows:
+        return []
     full = rows + empty_slot_rows(rows, counts)
     bench = [r for r in rows if r["slotId"] == BENCH and r["opp"] != "BYE" and r["status"] not in UNFIT
              and not r.get("locked")]
@@ -117,11 +122,22 @@ def base_rates(events: list[dict], names: dict[int, dict]) -> dict[str, list[int
     return dict(out)
 
 
+PRIOR_DROPS = 5   # pseudo-drops at the league-wide rate behind each position's count
+
+
 def p_claimed(pos: str, rates: dict[str, list[int]]) -> float:
-    """The league's rate for a dropped player at `pos`, with one claim and one
-    non-claim added to the count, so 0 of 11 reads as 1 in 13, not as never."""
+    """The rate for a dropped player at `pos`, shrunk toward the league-wide
+    rate for all positions (itself with one claim and one non-claim added, so
+    0 of 11 never reads as never). Until 2026-12-08 each position took the
+    (k+1)/(n+2) prior alone, which pulls a thin position toward 0.5: it
+    predicted a mean 0.089 against 4 of 117 claimed (3 weeks running under
+    the odds). Shrunk toward the league rate (8 of 184), the same 117 rows
+    read 0.044, Brier 0.032 against 0.039, flat for PRIOR_DROPS 2 to 10."""
+    k_all = sum(v[0] for v in rates.values())
+    n_all = sum(v[1] for v in rates.values())
+    p0 = (k_all + 1) / (n_all + 2)
     k, n = rates.get(pos, [0, 0])
-    return (k + 1) / (n + 2)
+    return (k + PRIOR_DROPS * p0) / (n + PRIOR_DROPS)
 
 
 def build(api: Espn) -> tuple[dict[str, Any], list[dict]]:
@@ -353,8 +369,10 @@ def brief(out: dict) -> list[str]:
             lines.append(f"Our claim {w['name']} ({w['pos']}): this league claimed {rate[0]} of {rate[1]} dropped "
                          f"{w['pos']}s off waivers; {ahead} ahead of us has a {w['pos']} need; lands about {round(100 * (w['lands'] or 0))}%.")
         else:
-            lines.append(f"Our claim {w['name']} ({w['pos']}): never dropped here, so rivals with a {w['pos']} need "
-                         f"({ahead}) can claim him first; a breakout draws several claims in this league.")
+            who = (f"rivals with a {w['pos']} need ({ahead}) can claim him first"
+                   if w["need_ahead"] else f"no rival ahead of us has an open {w['pos']} need")
+            lines.append(f"Our claim {w['name']} ({w['pos']}): never dropped here, so {who}; "
+                         "a breakout draws several claims in this league.")
     o = out.get("opponent")
     if o:
         ob = by[o["team_id"]]

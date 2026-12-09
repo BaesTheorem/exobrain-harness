@@ -176,8 +176,18 @@ def test_claim_rates():
     ]
     rates = base_rates(events, names)
     assert rates == {"D/ST": [0, 1], "RB": [1, 1]}, "a trade drop is not a waiver drop"
-    assert p_claimed("D/ST", {"D/ST": [0, 11]}) == pytest.approx(1 / 13), "0 of 11 reads as 1 in 13, never 0"
+    assert p_claimed("D/ST", {"D/ST": [0, 11]}) == pytest.approx((5 / 13) / 16), "0 of 11 never reads as 0"
     assert p_claimed("TE", {}) == pytest.approx(0.5)
+    league = {"WR": [0, 49], "TE": [1, 11], "RB": [7, 140]}
+    p0 = 9 / 202
+    assert p_claimed("TE", league) == pytest.approx((1 + 5 * p0) / 16), "a thin position shrinks to the league rate"
+    assert p_claimed("TE", league) < 0.1 < (1 + 1) / (11 + 2), "not toward 0.5"
+    assert p_claimed("K", league) == pytest.approx(p0), "an unseen position reads the league rate"
+
+
+def test_needs_without_a_lineup_is_no_need():
+    from espncli.rivals import needs
+    assert needs([], {0: 1, 2: 2}) == [], "no rows for the week is no lineup yet, not every slot empty"
     assert fits("WR", ["RB/WR/TE"]) and fits("D/ST", ["K", "D/ST"]) and not fits("QB", ["RB/WR/TE"])
 
 
