@@ -10,6 +10,7 @@ Loose command-line tools that belong to no single module. Each line below comes 
 | `drive-fetch` | Reads a Google Drive file's bytes through the Drive API, bypassing the DriveFS mount when its on-demand hydration wedges (EDEADLK). |
 | `icon-render` | Draws the icon that macOS shows for a file or app bundle into a PNG, as Finder and the Dock get it, to check how macOS frames a new app icon. |
 | `jackbox` | Plays Jackbox party games from the command line: launch a CDP-driven Chrome, join a room, run the autopilot. Used by the `/jackbox` skill. |
+| `kcpl-rooms` | Finds, books, looks up and cancels Kansas City Public Library study rooms through the library's Communico endpoints, with the card and PIN read from the Keychain. |
 | `letter-pdf` | Renders a plain-markdown letter into a formal, print-ready PDF. |
 | `linkedin-mcp` | Launches `mcp-server-linkedin` in real headless mode instead of macOS hidden-target mode, which breaks every navigation. Registered as the `linkedin` MCP server. |
 | `luma` | Luma event management CLI (cookie-auth write lane, works on the free plan), using `LUMA_AUTH_SESSION_KEY` from the harness `.env`. Used by the `/luma` skill. |

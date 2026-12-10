@@ -1,0 +1,519 @@
+#!/usr/bin/env python3
+"""Find, book, look up and cancel Kansas City Public Library study rooms.
+
+The library's room system is Communico (spaces.kclibrary.org, served from
+kcpl.libnet.info). This tool talks to its HTTP endpoints directly, with no browser.
+
+    kcpl-rooms avail [--date D] [--branch B] [--at T --for MIN]
+                                     # free windows per study room
+    kcpl-rooms rooms [--branch B]    # study rooms and their ids
+    kcpl-rooms branches              # branches that have study rooms
+    kcpl-rooms book [ROOM] --start T (--end T | --for MIN) [--date D]
+                    [--attendees N] [--yes]
+                                     # without --yes it prints the plan and sends nothing
+    kcpl-rooms list                  # bookings this tool made, with live status
+    kcpl-rooms show REF              # one booking, looked up on the library site
+    kcpl-rooms cancel REF [--yes]    # cancel a booking (without --yes, a dry run)
+    kcpl-rooms whoami                # check that the stored card and PIN log in
+    kcpl-rooms prefs [--branch B] [--room R]
+                                     # show or set the default branch and room
+
+D: today (default), tomorrow, a weekday name, or YYYY-MM-DD.
+T: 15:30, 3:30pm, 3pm, or "now" (rounds up to the next half hour).
+ROOM: the room number (417) or the Communico room id. Default: the preferred room.
+
+Credentials: macOS Keychain, service "kcpl-library", accounts "card" and "pin".
+Store them with:
+    security add-generic-password -U -s kcpl-library -a card -w <card number>
+    security add-generic-password -U -s kcpl-library -a pin -w <PIN>
+State (preferences, ledger of booking references) lives outside the repo in
+~/Library/Application Support/exobrain/kcpl-rooms/.
+
+Site rules (from the library's policy page): one study-room booking per person
+per day, two hours maximum, up to seven days ahead, 30-minute slots, the room
+can be given away 10 minutes after the start, and you leave 10 minutes before
+the library closes. The My Reservations page finds a booking only by last name
+plus booking reference, not by card, so `list` reads the local ledger.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import http.cookiejar
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+CLIENT = "kcpl"
+API = "https://api.communico.co"
+SITE = "https://kcpl.libnet.info"
+STUDY_CLASS = "355"
+UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+)
+TIMEOUT = 25
+SLOT = dt.timedelta(minutes=30)
+MAX_BOOKING = dt.timedelta(hours=2)
+STATE_DIR = Path.home() / "Library/Application Support/exobrain/kcpl-rooms"
+PREFS = STATE_DIR / "prefs.json"
+LEDGER = STATE_DIR / "ledger.json"
+KEYCHAIN_SERVICE = "kcpl-library"
+
+
+class Fail(Exception):
+    """A user-facing error; main() prints it and exits 2."""
+
+
+# ---------- state ----------
+
+def _read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return default
+
+
+def _write_json(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    tmp.replace(path)
+
+
+def prefs() -> dict:
+    return {"branch": "central", "room": None, **_read_json(PREFS, {})}
+
+
+def credentials() -> tuple[str, str]:
+    out = []
+    for account in ("card", "pin"):
+        r = subprocess.run(
+            ["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"],
+            capture_output=True, text=True, check=False,
+        )
+        if r.returncode != 0:
+            raise Fail(f"no Keychain item {KEYCHAIN_SERVICE}/{account}; see `kcpl-rooms --help`")
+        out.append(r.stdout.strip())
+    return out[0], out[1]
+
+
+# ---------- HTTP ----------
+
+class Session:
+    def __init__(self) -> None:
+        self.jar = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        self._token: str | None = None
+
+    def _req(self, url: str, data: bytes | None = None, headers: dict | None = None) -> str:
+        h = {"User-Agent": UA, "Origin": "https://spaces.kclibrary.org"}
+        h.update(headers or {})
+        req = urllib.request.Request(url, data=data, headers=h)
+        try:
+            with self.opener.open(req, timeout=TIMEOUT) as resp:
+                return resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", "replace")[:300]
+            raise Fail(f"HTTP {e.code} from {url.split('?')[0]}: {body}") from None
+        except urllib.error.URLError as e:
+            raise Fail(f"network error reaching {url.split('?')[0]}: {e.reason}") from None
+
+    def token(self) -> str:
+        if self._token is None:
+            dev = f"co-{os.getpid() % 900000 + 100000}"
+            j = json.loads(self._req(f"https://auth.communico.co/{CLIENT}/tokens/device?deviceId={dev}"))
+            self._token = str(j["token"])
+        return str(self._token)
+
+    def api(self, path: str, **params) -> object:
+        q = urllib.parse.urlencode(params, doseq=True)
+        url = f"{API}{path}" + (f"?{q}" if q else "")
+        return json.loads(self._req(url, headers={"Authorization": f"Bearer {self.token()}"}))
+
+    def site(self, path: str, params: dict | None = None, form: dict | None = None) -> str:
+        url = f"{SITE}{path}"
+        if params:
+            url += "?" + urllib.parse.urlencode(params)
+        data = urllib.parse.urlencode(form).encode() if form is not None else None
+        headers = {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                   "X-Requested-With": "XMLHttpRequest"} if form is not None else {}
+        return self._req(url, data=data, headers=headers)
+
+
+# ---------- parsing input ----------
+
+def parse_date(s: str | None) -> dt.date:
+    today = dt.date.today()
+    if not s or s == "today":
+        return today
+    if s == "tomorrow":
+        return today + dt.timedelta(days=1)
+    days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    if s.lower()[:3] in [d[:3] for d in days]:
+        idx = [d[:3] for d in days].index(s.lower()[:3])
+        return today + dt.timedelta(days=(idx - today.weekday()) % 7 or 7)
+    try:
+        return dt.date.fromisoformat(s)
+    except ValueError:
+        raise Fail(f"cannot read date {s!r}") from None
+
+
+def parse_time(s: str, day: dt.date) -> dt.datetime:
+    if s == "now":
+        now = dt.datetime.now().replace(second=0, microsecond=0)
+        extra = (-now.minute) % 30
+        return now + dt.timedelta(minutes=extra)
+    m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", s.strip().lower())
+    if not m:
+        raise Fail(f"cannot read time {s!r}")
+    h, mi, ap = int(m.group(1)), int(m.group(2) or 0), m.group(3)
+    if ap == "pm" and h < 12:
+        h += 12
+    if ap == "am" and h == 12:
+        h = 0
+    if not ap and 1 <= h <= 7:  # "3:30" in a library context is afternoon
+        h += 12
+    return dt.datetime.combine(day, dt.time(h, mi))
+
+
+def fmt(t: dt.datetime) -> str:
+    return t.strftime("%-I:%M%p").lower().replace(":00", "")
+
+
+def clock(s: str, day: dt.date) -> dt.datetime:
+    return dt.datetime.combine(day, dt.datetime.strptime(s.strip().upper(), "%I:%M%p").time())
+
+
+# ---------- library data ----------
+
+def branches(sess: Session) -> list[dict]:
+    locs = sess.api(f"/v1/{CLIENT}/locations", only_with_external_rooms=1, class_id=STUDY_CLASS, mode=0)
+    return [{"id": x["id"], "name": x["name"], "keyword": x["keyword"]} for x in locs]  # type: ignore[union-attr]
+
+
+def resolve_branch(sess: Session, key: str) -> dict:
+    key_l = key.lower()
+    for b in branches(sess):
+        if key_l in (b["id"], b["keyword"].lower()) or key_l in b["name"].lower():
+            return b
+    raise Fail(f"no branch with study rooms matches {key!r}; try `kcpl-rooms branches`")
+
+
+def study_rooms(sess: Session, branch: dict, day: dt.date) -> list[dict]:
+    data = sess.api(f"/v2/{CLIENT}/roomsbyclass/{branch['id']}", date=day.isoformat(),
+                    **{"class_id[]": STUDY_CLASS}, external_only=1)
+    rooms = [r for r in data.get(STUDY_CLASS, [])  # type: ignore[union-attr]
+             if r["location_id"] == branch["id"] and re.search(r"study (room|pod)", r["title"], re.I)
+             and "staff only" not in r["title"].lower()]
+    return sorted(rooms, key=lambda r: r["title"])
+
+
+def room_number(room: dict) -> str:
+    m = re.search(r"(\d{2,4})\s*$", room["title"])
+    return m.group(1) if m else room["id"]
+
+
+def resolve_room(rooms: list[dict], key: str) -> dict:
+    for r in rooms:
+        if key in (r["id"], room_number(r)) or key.lower() == r["title"].lower():
+            return r
+    raise Fail(f"no study room {key!r} here; rooms: " + ", ".join(room_number(r) for r in rooms))
+
+
+def hours(room: dict, day: dt.date) -> tuple[dt.datetime, dt.datetime] | None:
+    h = (room.get("roomHours") or {}).get(day.isoformat())
+    if not h or not h.get("open") or not h.get("close"):
+        return None
+    return clock(h["open"], day), clock(h["close"], day)
+
+
+def busy(room: dict) -> list[tuple[dt.datetime, dt.datetime]]:
+    return [(dt.datetime.fromisoformat(b["start_time"]), dt.datetime.fromisoformat(b["end_time"]))
+            for b in room.get("bookings") or []]
+
+
+def free_windows(room: dict, day: dt.date) -> list[tuple[dt.datetime, dt.datetime]]:
+    hrs = hours(room, day)
+    if not hrs:
+        return []
+    start, close = hrs
+    now = dt.datetime.now()
+    if day == now.date():
+        floor = now.replace(second=0, microsecond=0)
+        floor += dt.timedelta(minutes=(-floor.minute) % 30)
+        start = max(start, floor)
+    out, t, cur = [], start, None
+    taken = busy(room)
+    while t + SLOT <= close:
+        is_free = not any(s < t + SLOT and t < e for s, e in taken)
+        if is_free and cur is None:
+            cur = t
+        if not is_free and cur is not None:
+            out.append((cur, t))
+            cur = None
+        t += SLOT
+    if cur is not None and cur < t:
+        out.append((cur, t))
+    return out
+
+
+def is_free(room: dict, start: dt.datetime, end: dt.datetime) -> bool:
+    return any(s <= start and end <= e for s, e in free_windows(room, start.date()))
+
+
+# ---------- commands ----------
+
+def cmd_branches(sess: Session, a) -> None:
+    for b in branches(sess):
+        print(f"{b['keyword']:<12} {b['id']:<6} {b['name']}")
+
+
+def cmd_rooms(sess: Session, a) -> None:
+    b = resolve_branch(sess, a.branch or prefs()["branch"])
+    pref = prefs()["room"]
+    for r in study_rooms(sess, b, dt.date.today()):
+        star = " *preferred" if pref in (r["id"], room_number(r)) else ""
+        print(f"{room_number(r):<6} id={r['id']:<7} {r['title']}{star}")
+
+
+def cmd_avail(sess: Session, a) -> None:
+    day = parse_date(a.date)
+    p = prefs()
+    b = resolve_branch(sess, a.branch or p["branch"])
+    rooms = study_rooms(sess, b, day)
+    want = None
+    if a.at:
+        st = parse_time(a.at, day)
+        want = (st, st + dt.timedelta(minutes=a.for_min or 60))
+    print(f"{b['name']}, {day:%a %b %-d}" + (f", need {fmt(want[0])}-{fmt(want[1])}" if want else ""))
+    if rooms and hours(rooms[0], day):
+        o, c = hours(rooms[0], day)  # type: ignore[misc]
+        print(f"open {fmt(o)}-{fmt(c)}; leave 10 min before close")
+    for r in rooms:
+        wins = free_windows(r, day)
+        ok = "" if not want else ("  FITS" if is_free(r, *want) else "  no")
+        pref = " *" if p["room"] in (r["id"], room_number(r)) else ""
+        text = ", ".join(f"{fmt(s)}-{fmt(e)}" for s, e in wins) or "nothing free"
+        print(f"  {room_number(r):<5}{pref:<2} {text}{ok}")
+
+
+def cmd_whoami(sess: Session, a) -> dict:
+    card, pin = credentials()
+    j = sess.api(f"/v1/{CLIENT}/patron", u=card, type="reserve", p=pin)
+    if j.get("result") != "ok":  # type: ignore[union-attr]
+        raise Fail(f"login failed: {j.get('message')}")  # type: ignore[union-attr]
+    d = j["data"]  # type: ignore[index]
+    if a is not None:
+        n = d["names"][0]
+        print(f"ok: {n['first_name']} {n['last_name']}, card ...{card[-4:]}, expires {d['expiresDate']}, "
+              f"standing {d['standing'].get('key')}, owes ${d.get('moneyOwed', 0)}")
+    return d
+
+
+def cmd_book(sess: Session, a) -> None:
+    day = parse_date(a.date)
+    p = prefs()
+    b = resolve_branch(sess, a.branch or p["branch"])
+    rooms = study_rooms(sess, b, day)
+    key = a.room or p["room"]
+    if not key:
+        raise Fail("no room given and no preferred room set (`kcpl-rooms prefs --room 417`)")
+    room = resolve_room(rooms, key)
+    start = parse_time(a.start, day)
+    if a.end:
+        end = parse_time(a.end, day)
+    elif a.for_min:
+        end = start + dt.timedelta(minutes=a.for_min)
+    else:
+        raise Fail("give --end or --for")
+    if start.minute % 30 or end.minute % 30:
+        raise Fail("times must be on the half hour (the site books 30-minute slots)")
+    if end <= start:
+        raise Fail("end is not after start")
+    if end - start > MAX_BOOKING:
+        raise Fail("the library allows at most two hours per booking")
+    if not is_free(room, start, end):
+        alts = [room_number(r) for r in rooms if r is not room and is_free(r, start, end)]
+        wins = ", ".join(f"{fmt(s)}-{fmt(e)}" for s, e in free_windows(room, day)) or "nothing"
+        raise Fail(f"room {room_number(room)} is not free {fmt(start)}-{fmt(end)} (free: {wins}). "
+                   + (f"Free for that time: {', '.join(alts)}." if alts else "No other study room is free then."))
+    pat = cmd_whoami(sess, None)
+    card, _ = credentials()
+    name = pat["names"][0]
+    phone = re.sub(r"\D", "", (pat.get("phones") or [""])[0])
+    email = (pat.get("emails") or [""])[0]
+    plan = f"{room['title']}, {b['name']}, {start:%a %b %-d} {fmt(start)}-{fmt(end)}"
+    if not a.yes:
+        print(f"DRY RUN (add --yes to book): {plan} for {name['first_name']} {name['last_name']}")
+        return
+    sess.site("/reserve")  # session cookie
+    form = {
+        "start_time": f"{start:%Y-%m-%d %H:%M:%S}", "end_time": f"{end:%Y-%m-%d %H:%M:%S}",
+        "contact[first_name]": name["first_name"], "contact[last_name]": name["last_name"],
+        "contact[phone]": phone, "contact[email]": email, "contact[librarycard]": card,
+        "contact[allow_sms]": "false",
+        "contact[group_name]": f"{name['first_name']} {name['last_name'][:1]}",
+        "contact[booking_title]": f"{name['first_name']} {name['last_name'][:1]}",
+        "room_id": room["id"], "expected_attendees": str(a.attendees), "staff_notes": "",
+        "customQuestions": "{}", "layout_id": "false", "paymentType": "card",
+        "bookingClass": STUDY_CLASS, "setup_time": "0", "breakdown_time": "0",
+    }
+    raw = sess.site("/reserve", params={"action": "submit"}, form=form)
+    try:
+        resp = json.loads(raw)
+    except json.JSONDecodeError:
+        raise Fail(f"unexpected reply from the reserve endpoint: {raw[:400]}") from None
+    ref = _find(resp, ("reference", "ref", "booking_reference"))
+    bid = _find(resp, ("booking_id", "bookingid", "id"))
+    if not ref:
+        raise Fail(f"booking not confirmed; reply: {json.dumps(resp)[:500]}")
+    ledger = _read_json(LEDGER, [])
+    ledger.append({"ref": str(ref).strip(), "booking_id": bid, "room": room["title"], "branch": b["name"],
+                   "start": start.isoformat(), "end": end.isoformat(), "last_name": name["last_name"],
+                   "booked_at": dt.datetime.now().isoformat(timespec="seconds")})
+    _write_json(LEDGER, ledger)
+    print(f"BOOKED {plan}. Ref {str(ref).strip()}. Arrive by {fmt(start + dt.timedelta(minutes=10))}.")
+    print(f"Manage: {SITE}/myreservations?last_name={name['last_name']}&reference={str(ref).strip()}")
+
+
+def _find(obj, keys):
+    """Depth-first search for the first non-empty value under any of keys."""
+    if isinstance(obj, dict):
+        for k in keys:
+            if obj.get(k):
+                return obj[k]
+        obj = list(obj.values())
+    if isinstance(obj, list):
+        for v in obj:
+            hit = _find(v, keys)
+            if hit:
+                return hit
+    return None
+
+
+def lookup(sess: Session, last_name: str, ref: str) -> list[dict]:
+    html = sess.site("/myreservations", params={"last_name": last_name, "reference": ref})
+    out = []
+    for m in re.finditer(r'<div class="ammev-reservation" data-id="(\d+)" data-reference="([^"]*)"[^>]*>(.*?)'
+                         r'(?=<div class="ammev-reservation"|<script|$)', html, re.S):
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(3))).strip()
+        text = re.sub(r"^(.+?) \1 ", "", text).replace(" End booking now", "")
+        out.append({"booking_id": m.group(1), "ref": m.group(2).strip(), "text": text[:300]})
+    return out
+
+
+def _last_name(sess: Session) -> str:
+    return cmd_whoami(sess, None)["names"][0]["last_name"]
+
+
+def cmd_show(sess: Session, a) -> None:
+    hits = lookup(sess, _last_name(sess), a.ref)
+    if not hits:
+        raise Fail(f"no booking found for reference {a.ref}")
+    for h in hits:
+        print(f"{h['ref']}  id={h['booking_id']}  {h['text']}")
+
+
+def cmd_list(sess: Session, a) -> None:
+    ledger = _read_json(LEDGER, [])
+    if not ledger:
+        print("no bookings in the local ledger")
+        return
+    now = dt.datetime.now()
+    for e in ledger:
+        if dt.datetime.fromisoformat(e["end"]) < now and not a.all:
+            continue
+        live = lookup(sess, e["last_name"], e["ref"])
+        status = "not found (canceled?)"
+        if live:
+            m = re.search(r"\b(Approved|Pending|Cancell?ed|Denied)\b", live[0]["text"], re.I)
+            status = m.group(1) if m else "found"
+        s, en = dt.datetime.fromisoformat(e["start"]), dt.datetime.fromisoformat(e["end"])
+        print(f"{e['ref']:<8} {s:%a %b %-d} {fmt(s)}-{fmt(en)}  {e['room']}  [{status}]")
+
+
+def cmd_cancel(sess: Session, a) -> None:
+    hits = lookup(sess, _last_name(sess), a.ref)
+    if not hits:
+        raise Fail(f"no booking found for reference {a.ref}")
+    h = hits[0]
+    if not a.yes:
+        print(f"DRY RUN (add --yes to cancel): {h['ref']} {h['text']}")
+        return
+    raw = sess.site("/myreservations", params={"bookingid": h["booking_id"], "ref": h["ref"],
+                                               "action": "cancel", "refund": "false"})
+    try:
+        ok = json.loads(raw).get("ok")
+    except json.JSONDecodeError:
+        ok = False
+    if not ok:
+        raise Fail(f"cancel not confirmed; reply: {raw[:300]}")
+    print(f"CANCELED {h['ref']}")
+
+
+def cmd_prefs(sess: Session, a) -> None:
+    p = prefs()
+    if a.branch or a.room:
+        if a.branch:
+            p["branch"] = resolve_branch(sess, a.branch)["keyword"]
+        if a.room:
+            b = resolve_branch(sess, p["branch"])
+            p["room"] = room_number(resolve_room(study_rooms(sess, b, dt.date.today()), a.room))
+        _write_json(PREFS, {"branch": p["branch"], "room": p["room"]})
+    print(f"branch={p['branch']} room={p['room']}")
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="kcpl-rooms", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("branches")
+    s = sub.add_parser("rooms")
+    s.add_argument("--branch")
+    s = sub.add_parser("avail")
+    s.add_argument("--date")
+    s.add_argument("--branch")
+    s.add_argument("--at")
+    s.add_argument("--for", dest="for_min", type=int)
+    s = sub.add_parser("book")
+    s.add_argument("room", nargs="?")
+    s.add_argument("--date")
+    s.add_argument("--branch")
+    s.add_argument("--start", required=True)
+    s.add_argument("--end")
+    s.add_argument("--for", dest="for_min", type=int)
+    s.add_argument("--attendees", type=int, default=1)
+    s.add_argument("--yes", action="store_true")
+    s = sub.add_parser("list")
+    s.add_argument("--all", action="store_true", help="include past bookings")
+    s = sub.add_parser("show")
+    s.add_argument("ref")
+    s = sub.add_parser("cancel")
+    s.add_argument("ref")
+    s.add_argument("--yes", action="store_true")
+    sub.add_parser("whoami")
+    s = sub.add_parser("prefs")
+    s.add_argument("--branch")
+    s.add_argument("--room")
+    a = ap.parse_args(argv)
+    fn = {"branches": cmd_branches, "rooms": cmd_rooms, "avail": cmd_avail, "book": cmd_book,
+          "list": cmd_list, "show": cmd_show, "cancel": cmd_cancel, "whoami": cmd_whoami,
+          "prefs": cmd_prefs}[a.cmd]
+    try:
+        fn(Session(), a)
+    except Fail as e:
+        print(f"kcpl-rooms: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
