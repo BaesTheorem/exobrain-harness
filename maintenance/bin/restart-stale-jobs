@@ -13,7 +13,8 @@
 # interpreter too and would have failed at its next lazy import.
 #
 # Jobs in HOLD carry live state that a restart wipes (a scene in progress, a
-# duel in progress). They are reported, never restarted.
+# duel in progress). While busy they are reported and held. When idle (no
+# scene playing, no duel log write for 30 min) they restart like the others.
 #
 # Output, one line per stale job:
 #   restarted <label> (<deleted path>)
@@ -24,6 +25,24 @@ set -uo pipefail
 DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1
 HOLD=" com.exobrain.table-conductor com.exobrain.mist-duel-brain "
 UID_N=$(id -u)
+
+# A HOLD job is restarted only when it is idle. Any doubt (no answer, bad
+# JSON) counts as busy, so a restart never wipes a live scene or duel.
+busy() {
+  case "$1" in
+    com.exobrain.table-conductor)
+      curl -s -m 5 http://127.0.0.1:5040/api/state 2>/dev/null \
+        | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["live"]["playing"] is False else 1)' \
+        && return 1 ;;
+    com.exobrain.mist-duel-brain)
+      # Idle = no pending decision and no duel log write for 30 min.
+      pending=$(curl -s -m 5 http://127.0.0.1:8777/status 2>/dev/null \
+        | python3 -c 'import json,sys; print(json.load(sys.stdin)["pending"])' 2>/dev/null)
+      recent=$(find "$HOME/Documents/duelbot/logs" -maxdepth 1 -name 'duel-*.jsonl' -mmin -30 2>/dev/null | head -1)
+      [ "$pending" = "0" ] && [ -z "$recent" ] && return 1 ;;
+  esac
+  return 0
+}
 
 for p in "$HOME"/Library/LaunchAgents/com.exobrain.*.plist "$HOME"/Library/LaunchAgents/com.mist.*.plist; do
   [ -f "$p" ] || continue
@@ -39,7 +58,7 @@ for p in "$HOME"/Library/LaunchAgents/com.exobrain.*.plist "$HOME"/Library/Launc
   done < <(lsof -p "$pid" -a -d txt -Fn 2>/dev/null | sed -n 's/^n//p' | grep '^/opt/homebrew/Cellar/')
   [ -n "$gone" ] || continue
   short=$(echo "$gone" | sed -E 's#^/opt/homebrew/Cellar/([^/]+/[^/]+)/.*#\1#')
-  if [[ "$HOLD" == *" $label "* ]]; then
+  if [[ "$HOLD" == *" $label "* ]] && busy "$label"; then
     echo "held $label ($short)"
   elif [ "$DRY" -eq 1 ]; then
     echo "would restart $label ($short)"
