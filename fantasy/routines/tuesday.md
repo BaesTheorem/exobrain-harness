@@ -107,7 +107,11 @@ Follow `fantasy/routines/COMMON.md` first. If today is not Tuesday, stop.
    (b) Make sure that the cloud fallback ran in the last 7 days (`gh run list
    -R BaesTheorem/fantasy-cloud --workflow watch --limit 5`). Weeks 16 and
    17 lock on Christmas Eve, Christmas Day, New Year's Eve and two
-   Saturdays, when the Mac can be off for a day.
+   Saturdays, when the Mac can be off for a day. The Mac's power-on
+   schedule holds Sunday 10:20 AM and 9:58 PM each day only (`pmset -g
+   sched`). On a lock day that is not a Sunday, the cloud fallback is thus
+   the only lane while the Mac is off: tell Alex those days in this run's
+   notification.
    (c) Make each week 16 add as a free-agent add before that player's week
    15 game, and each week 17 add in week 16 (`lineup.md` step 1). Do not
    keep an important add for a claim run: we pick 13th.
