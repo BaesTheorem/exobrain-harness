@@ -104,6 +104,20 @@ else
 fi
 /opt/homebrew/bin/python3 -c 'import sys' 2>/dev/null || broken+=("brew python3 broken")
 /opt/homebrew/bin/node -e 1 2>/dev/null || broken+=("brew node broken")
+
+# -- 4a. running jobs on a deleted Cellar version --------------------------
+# A job that was running during the upgrade keeps the old interpreter mapped
+# after brew deletes it, and fails later (plex-reencode EPERM, 2026-12-09).
+# Runs after the python3 pin so a restarted job starts on the pinned Python.
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  echo "$line"
+  case "$line" in
+    restarted\ *) healed+=("${line}") ;;
+    held\ *)      broken+=("${line#held } runs on a deleted brew version; restart it when idle") ;;
+    FAILED\ *)    broken+=("restart ${line#FAILED }") ;;
+  esac
+done < <("$HARNESS/maintenance/bin/restart-stale-jobs")
 if /opt/homebrew/bin/python3 - <<'PY' 2>/dev/null | grep -q MISSING
 try:
     from playwright.sync_api import sync_playwright  # noqa

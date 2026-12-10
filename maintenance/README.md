@@ -269,6 +269,16 @@ python3/node spawn, reinstalls Playwright's chromium when a package bump
 orphans the browser cache, and notifies only when something was healed or
 stays broken.
 
+A fourth class appeared on 2026-12-09. A job that runs during the upgrade keeps
+the old interpreter in memory after brew deletes its Cellar folder, and then
+fails later. That night `plex-reencode` lost write access to the external drive
+10 minutes after the upgrade. `bin/restart-stale-jobs` finds each running
+`com.exobrain.*` or `com.mist.*` job that maps a deleted Cellar file and
+restarts it with `launchctl kickstart -k`. The heal runs this step after the
+`python3` pin. Jobs that hold live state (`table-conductor`,
+`mist-duel-brain`) are not restarted: the banner records them, and you
+restart them when they are idle. Use `--dry-run` to see the result first.
+
 **TCC caveat**: a *rebuilt* stub carries a new ad-hoc signature; macOS
 then treats it as a different program and its FDA row must be removed and
 re-added by hand (toggling is not enough). The heal notification says so.

@@ -1,0 +1,52 @@
+#!/bin/bash
+# restart-stale-jobs [--dry-run]
+#
+# Finds running launchd jobs (com.exobrain.*, com.mist.*) whose process still
+# maps an executable or library from a Homebrew Cellar folder that no longer
+# exists, and restarts them with `launchctl kickstart -k`.
+#
+# Why (2026-12-09): brew upgraded python@3.14 3.14.10 -> 3.14.11 while
+# plex-reencode was in the middle of an encode on 3.14.10. Brew deleted the old
+# Cellar folder under the live process. Ten minutes later its next write to the
+# external drive failed with EPERM and the job exited. The job starts only on
+# load or on a mount, so it stayed down. claude-bot ran on the deleted
+# interpreter too and would have failed at its next lazy import.
+#
+# Jobs in HOLD carry live state that a restart wipes (a scene in progress, a
+# duel in progress). They are reported, never restarted.
+#
+# Output, one line per stale job:
+#   restarted <label> (<deleted path>)
+#   held <label> (<deleted path>)
+#   FAILED <label>
+# Exit 0 always; the caller reads the lines.
+set -uo pipefail
+DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1
+HOLD=" com.exobrain.table-conductor com.exobrain.mist-duel-brain "
+UID_N=$(id -u)
+
+for p in "$HOME"/Library/LaunchAgents/com.exobrain.*.plist "$HOME"/Library/LaunchAgents/com.mist.*.plist; do
+  [ -f "$p" ] || continue
+  label=$(basename "$p" .plist)
+  pid=$(launchctl print "gui/$UID_N/$label" 2>/dev/null | awk '/^\tpid = /{print $3; exit}')
+  [ -n "$pid" ] || continue
+  # txt = the executable and every mapped library. lsof keeps reporting the
+  # original path after brew removes the file, so a path that is gone from
+  # disk is the signal.
+  gone=""
+  while IFS= read -r f; do
+    [ -e "$f" ] || { gone="$f"; break; }
+  done < <(lsof -p "$pid" -a -d txt -Fn 2>/dev/null | sed -n 's/^n//p' | grep '^/opt/homebrew/Cellar/')
+  [ -n "$gone" ] || continue
+  short=$(echo "$gone" | sed -E 's#^/opt/homebrew/Cellar/([^/]+/[^/]+)/.*#\1#')
+  if [[ "$HOLD" == *" $label "* ]]; then
+    echo "held $label ($short)"
+  elif [ "$DRY" -eq 1 ]; then
+    echo "would restart $label ($short)"
+  elif launchctl kickstart -k "gui/$UID_N/$label" 2>/dev/null; then
+    echo "restarted $label ($short)"
+  else
+    echo "FAILED $label ($short)"
+  fi
+done
+exit 0
