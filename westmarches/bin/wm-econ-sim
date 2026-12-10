@@ -1,0 +1,3 @@
+#!/bin/zsh
+# Run the West Marches reward simulator. See ../README.md.
+exec python3 "${0:A:h}/../wm_econ_sim.py" "$@"
