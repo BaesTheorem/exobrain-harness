@@ -109,15 +109,33 @@ fi
 # A job that was running during the upgrade keeps the old interpreter mapped
 # after brew deletes it, and fails later (plex-reencode EPERM, 2026-12-09).
 # Runs after the python3 pin so a restarted job starts on the pinned Python.
+# A held job is a deferral: restart-stale-jobs restarts it on the first run
+# that finds it idle. It alerts only after HELD_MAX_SECS on the deleted
+# version (2026-12-10: the same "held" banner fired at each 10-minute run
+# while a scene and a duel were live).
+HELD_STATE="$HOME/.local/state/exobrain/brew-heal-held.tsv"
+HELD_MAX_SECS=$((24 * 3600))
+mkdir -p "$(dirname "$HELD_STATE")"
+touch "$HELD_STATE"
+now=$(date +%s); held_new=""
 while IFS= read -r line; do
   [ -n "$line" ] || continue
   echo "$line"
   case "$line" in
     restarted\ *) healed+=("${line}") ;;
-    held\ *)      broken+=("${line#held } runs on a deleted brew version; restart it when idle") ;;
+    held\ *)
+      key="${line#held }"
+      since=$(awk -F'\t' -v k="$key" '$2 == k {print $1; exit}' "$HELD_STATE")
+      [ -n "$since" ] || since=$now
+      held_new+="${since}"$'\t'"${key}"$'\n'
+      if [ $((now - since)) -ge "$HELD_MAX_SECS" ]; then
+        broken+=("$key has run on a deleted brew version for over 24 h; it never went idle, so restart it by hand")
+      fi ;;
     FAILED\ *)    broken+=("restart ${line#FAILED }") ;;
   esac
 done < <("$HARNESS/maintenance/bin/restart-stale-jobs")
+# Keep only the jobs held in this run; a restarted job drops out.
+printf '%s' "$held_new" >"$HELD_STATE.tmp" && mv "$HELD_STATE.tmp" "$HELD_STATE"
 if /opt/homebrew/bin/python3 - <<'PY' 2>/dev/null | grep -q MISSING
 try:
     from playwright.sync_api import sync_playwright  # noqa

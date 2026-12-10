@@ -276,8 +276,12 @@ fails later. That night `plex-reencode` lost write access to the external drive
 `com.exobrain.*` or `com.mist.*` job that maps a deleted Cellar file and
 restarts it with `launchctl kickstart -k`. The heal runs this step after the
 `python3` pin. Jobs that hold live state (`table-conductor`,
-`mist-duel-brain`) are not restarted: the banner records them, and you
-restart them when they are idle. Use `--dry-run` to see the result first.
+`mist-duel-brain`) are held while busy and restarted on the first heal run
+that finds them idle (no scene playing, or no pending duel decision and no
+duel log write for 30 minutes). A hold is logged but does not raise a banner.
+The banner fires only when a job stays held for 24 hours
+(`~/.local/state/exobrain/brew-heal-held.tsv` records the first hold). Use
+`--dry-run` to see the result first.
 
 **TCC caveat**: a *rebuilt* stub carries a new ad-hoc signature; macOS
 then treats it as a different program and its FDA row must be removed and
