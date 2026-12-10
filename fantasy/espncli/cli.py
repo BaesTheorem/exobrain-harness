@@ -800,7 +800,9 @@ def cmd_check(api: Espn, args: argparse.Namespace) -> None:
             problems.append({"kind": kind, "slot": r["slot"], "player": r["name"],
                              "kick": r["kick"],
                              "fix": (f"swap in {b['name']} ({fix_text(b)})" if b
-                                     else "no usable bench option for this slot")})
+                                     else "no usable bench option for this slot"),
+                             "practice": r.get("practice"), "practice_source": r.get("practice_source"),
+                             "p_play": r.get("p_play")})
     # bench players out-projecting a starter they could replace
     for b in bench:
         if not usable(b) or b["proj"] is None:
@@ -846,6 +848,9 @@ def cmd_check(api: Espn, args: argparse.Namespace) -> None:
             for p in problems:
                 who = p["player"] or "(empty)"
                 print(f"     {p['kind']:<12} {p['slot']:<5} {who:<24} -> {p['fix']}")
+                if p.get("p_play") is not None:
+                    read = f"practice {p['practice']} from {p['practice_source']}" if p.get("practice") else "no practice line"
+                    print(f"     {'':<18} {read}; {p['p_play']:.0%} to play by the injury table")
         else:
             print("\n  OK  every starter is active, has a game, and every slot is filled")
         if nudges:
@@ -979,11 +984,11 @@ def player_card(api: Espn, pid: int, week: int) -> dict:
     }
 
 
-def player_news(api: Espn, pid: int, n: int) -> list[dict]:
+def player_news(api: Espn, pid: int, n: int, timeout: int | None = None) -> list[dict]:
     if n <= 0:
         return []
     try:
-        d = api.public("fantasy/v2/games/ffl/news/players", playerId=pid, limit=n)
+        d = api.public("fantasy/v2/games/ffl/news/players", timeout=timeout, playerId=pid, limit=n)
     except EspnError as e:
         warn(f"(news unavailable: {e})")
         return []
@@ -1451,13 +1456,19 @@ def sleeper_cached(season: int, week: int, ttl: float = 1800.0) -> dict[str, flo
 
 def attach_injury(api: Espn, week: int, rows: list[dict]) -> int:
     """For every unlocked row on the injury report (ESPN status Q or D, or a
-    practice line in nflverse's in-week report): `practice` (DNP, LP, FP),
-    `p_play` (the measured share of regular contributors with that status
-    and practice who played, 2016-2025) and `injury_ratio` (points over
-    projection when they did play, against players not on the report). The
-    ratio scales ESPN's half of `mean`; the market's half already prices the
-    injury, because the books post the line knowing the report. ESPN_NO_MARKET=1
-    also turns this off (tests). Returns how many rows were annotated."""
+    practice line in the report): `practice` (DNP, LP, FP), `p_play` (the
+    measured share of regular contributors with that status and practice who
+    played, 2016-2025) and `injury_ratio` (points over projection when they
+    did play, against players not on the report). The ratio scales ESPN's
+    half of `mean`; the market's half already prices the injury, because the
+    books post the line knowing the report. ESPN_NO_MARKET=1 also turns this
+    off (tests). Returns how many rows were annotated.
+
+    The practice line is the newest word of three sources, and
+    `practice_source` names the one used (injury.pick_practice): the NFL's
+    report page ("nfl.com"), nflverse's once-a-day copy of it when the page
+    cannot be read ("nflverse"), and a news line about today's practice
+    while the club's report has not changed since ("news")."""
     if os.environ.get("ESPN_NO_MARKET") == "1":
         return 0
     try:
@@ -1467,16 +1478,37 @@ def attach_injury(api: Espn, week: int, rows: list[dict]) -> int:
         practice = injury.current_cached(api.season, week)
     except Exception:  # noqa: BLE001 - a missing table or report leaves the rows as they were
         return 0
-    practice = {**practice, **news_practice_overlay(api, week, rows)}
+    report: dict = {}
+    news: dict[str, tuple[str, str, str]] = {}
+    try:
+        report = injury.official_cached(api.season, week)
+        news = news_practice_overlay(api, week, rows)
+    except Exception as e:  # noqa: BLE001 - the same-day sources are an addition; the check runs without them
+        warn(f"(same-day practice sources unavailable: {e})")
+    now = datetime.now(TZ)
+    today, yesterday = now.date().isoformat(), (now.date() - timedelta(days=1)).isoformat()
+    fresh = bool(report) and now.timestamp() - float(report.get("at") or 0) < 86400
+    lines = (report.get("rows") or {}) if fresh else {}
+    changed = report.get("changed") or {}
     n = 0
     for r in rows:
         if r.get("actual") is not None or r.get("pos") == "D/ST":
             continue
-        pr = practice.get(str(r.get("id")))
+        pid = str(r.get("id"))
+        line = injury.official_line(lines, r.get("name"), r.get("pos")) if lines else None
+        if line and line.get("practice"):
+            # The page is read live, so only a line about today's practice can be newer.
+            pr, src = injury.pick_practice(line["practice"], changed.get(line.get("game") or ""), news.get(pid), today)
+            src = "nfl.com" if src == "report" else src
+        else:
+            # nflverse is built once a day from the day before, so a line about yesterday ties it.
+            pr, src = injury.pick_practice(practice.get(pid), None, news.get(pid), yesterday)
+            src = "nflverse" if src == "report" else src
         cell = injury.lookup(table, r.get("pos") or "", r.get("status"), pr)
         if not cell:
             continue
         r["practice"] = pr
+        r["practice_source"] = src if pr else None
         r["p_play"] = cell["p_play"]
         ratio = cell.get("ratio")
         if ratio is None and r.get("proj") is not None and float(r["proj"]) <= 0:
@@ -1492,17 +1524,19 @@ def attach_injury(api: Espn, week: int, rows: list[dict]) -> int:
     return n
 
 
-
 NEWS_PRACTICE_TTL = 900.0   # seconds; lineup-watch runs every 15 minutes
+NEWS_PRACTICE_BUDGET = 25.0   # seconds of news reads in one check; the rest keep their last read
 
 
-def news_practice_overlay(api: Espn, week: int, rows: list[dict]) -> dict[str, str]:
-    """ESPN id -> practice code read from the news feed (injury.news_code),
-    for unlocked Q and D rows only. It wins over nflverse's code because the
-    beat line posts as the practice report comes out, and nflverse publishes
-    on its own release schedule.
+def news_practice_overlay(api: Espn, week: int, rows: list[dict]) -> dict[str, tuple[str, str, str]]:
+    """ESPN id -> (code, practice day, published) read from the news feed
+    (injury.news_practice), for unlocked Q and D rows only. The beat line
+    often posts before the club files its report, so it can be the newest
+    word on the day itself; injury.pick_practice() says when it is.
     Items count from the Tuesday that opens the NFL week. Each player's read
-    is kept NEWS_PRACTICE_TTL in .cache/news-practice-<season>-wNN.json."""
+    is kept NEWS_PRACTICE_TTL in .cache/news-practice-<season>-wNN.json, and
+    when the feed is slow, a check stops reading after NEWS_PRACTICE_BUDGET
+    and uses the reads it has."""
     import time  # noqa: PLC0415
 
     from ffmodel import injury  # noqa: PLC0415
@@ -1515,22 +1549,27 @@ def news_practice_overlay(api: Espn, week: int, rows: list[dict]) -> dict[str, s
     now = datetime.now(TZ)
     tuesday = (now - timedelta(days=(now.weekday() - 1) % 7)).replace(hour=0, minute=0, second=0, microsecond=0)
     since_ms = int(tuesday.timestamp() * 1000)
-    out: dict[str, str] = {}
+    out: dict[str, tuple[str, str, str]] = {}
     dirty = False
+    started = time.monotonic()
     for r in rows:
         if (r.get("actual") is not None or r.get("locked") or r.get("pos") == "D/ST"
                 or (r.get("status") or "").upper() not in {"Q", "D", "QUESTIONABLE", "DOUBTFUL"}):
             continue
         pid = str(r.get("id"))
         hit = cache.get(pid)
-        if not hit or time.time() - float(hit.get("at") or 0) > NEWS_PRACTICE_TTL:
-            items = player_news(api, int(pid), 10)
-            got = injury.news_practice(items, since_ms)
-            hit = {"at": time.time(), "code": got[0] if got else None, "published": got[1] if got else None}
-            cache[pid] = hit
-            dirty = True
-        if hit.get("code"):
-            out[pid] = hit["code"]
+        stale = not hit or "day" not in hit or time.time() - float(hit.get("at") or 0) > NEWS_PRACTICE_TTL
+        if stale and time.monotonic() - started < NEWS_PRACTICE_BUDGET:
+            items = player_news(api, int(pid), 10, timeout=10)
+            last = injury.name_key(r.get("name")).split(" ")[-1]
+            got = injury.news_practice(items, since_ms, last_name=last) if items else None
+            if items or not hit:
+                hit = {"at": time.time(), "code": got[0] if got else None, "day": got[1] if got else None,
+                       "published": got[2] if got else None}
+                cache[pid] = hit
+                dirty = True
+        if hit and hit.get("code") and hit.get("day"):
+            out[pid] = (hit["code"], hit["day"], hit.get("published") or "")
     if dirty:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1540,6 +1579,7 @@ def news_practice_overlay(api: Espn, week: int, rows: list[dict]) -> dict[str, s
         except OSError:
             pass
     return out
+
 
 ESPN_STATUS_Q = {"Q": "Q", "QUESTIONABLE": "Q"}
 # Points over projection for a questionable player who played, all positions

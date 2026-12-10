@@ -78,6 +78,22 @@ manager's measured fix rate (bye holes fixed over faced, shrunk as
 way. Until 2026-10-15 a rival's questionable starter counted as certain to
 play, which put the week 6 opponent 12.1 points too high.
 
+This week's practice line has three sources, and `pick_practice()` takes the
+newest word. `official()` reads the NFL's report page, which is the data
+that nflverse stores (348 of 348 lines equal for 2026 week 13, practice and
+game status) and is live: at 12:46 CST on 2026-12-10 it held 268 lines
+against 221 in the nflverse file built at 07:00 UTC. `current()` (nflverse)
+is the fallback when the page cannot be read. `news_practice()` reads the
+ESPN news feed, where a beat line often posts before the club files its
+report. It wins only for today's practice, and only until the club's lines
+on the page change (`official_cached()` records each change in
+`.cache/official-changes.jsonl`, which also measures how late the page
+posts). The news reader ties each statement to the weekday that it names
+and drops predictions, negations and days outside the week. It was scored
+against the final practice status of 377 player-weeks (2026 weeks 5-13):
+the headline alone gave a final-day code 24 times, all correct, and three
+story sentences gave 66, with 65 correct.
+
 **Proper scores (`score`).** The weighted interval score (WIS), and the
 position of each result in the forecast distribution. On the 59 settled player lines of weeks
 2-5, MIST's WIS is 3.11 and the baseline's is 3.25 (difference -0.14, se
@@ -164,7 +180,7 @@ clone computes the same numbers.
   conditional on playing. The injury status gives the risk that the player
   does not play.
 - The injury table is fitted on the final report of each week (Friday for a
-  Sunday game). Before that report, `current()` reads the practice line so
+  Sunday game). Before that report, `espn check` reads the practice line so
   far, often Wednesday's. A Wednesday DNP that becomes a Friday LP thus
   reads as a final DNP (0.45 against 0.73). nflverse's injury file keeps
   one row per player-week (6,068 of 6,068 in 2025), so this is not

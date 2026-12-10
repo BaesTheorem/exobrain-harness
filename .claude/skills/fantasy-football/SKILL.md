@@ -1034,6 +1034,21 @@ game starts no earlier, because the inactive list posts 90 minutes before
 kickoff), and the betting line already prices the report while a projection
 site may not. `espn check` does both.
 
+**Where this week's practice line comes from.** `espn check` takes the newest
+word of three sources and prints the source under each problem ("practice
+DNP from nfl.com; 38% to play"). The NFL's report page
+(`nfl.com/injuries/league/<season>/reg<week>`) is the base: it is the same
+data nflverse stores (348 of 348 lines equal for 2026 week 13), read live.
+nflverse's file is built once a day, so it is only the fallback when the page
+cannot be read. A news line (the ESPN feed's Rotowire text) wins only when it
+reports today's practice and the club's report has not changed since the line
+was published, so a beat line gives way when the report posts. The news
+reader ties each statement to the weekday that it names, and it does not
+count predictions ("is set to be a full participant"). Do not relax those
+rules without the benchmark: a plain read of the first three story sentences
+was wrong in approximately 9 of 24 cases, because a story recaps earlier
+days and earlier weeks.
+
 ### Trades
 
 Behavioral biases are documented (Renee Miller, University of Rochester):

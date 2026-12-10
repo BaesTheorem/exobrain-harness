@@ -248,11 +248,16 @@ class Espn:
     def season_view(self, view: str) -> Any:
         return self._get(f"{READS}/seasons/{self.season}?view={view}", self._auth())
 
-    def public(self, path: str, **params: Any) -> Any:
-        """GET the cookie-free public API (scoreboard, injuries, news)."""
+    def public(self, path: str, timeout: int | None = None, **params: Any) -> Any:
+        """GET the cookie-free public API (scoreboard, injuries, news). With
+        `timeout` (seconds) the read is short and is not retried, for a
+        caller that has a fallback and a clock (the lineup check's news
+        reads)."""
         url = f"{PUBLIC}/{path.lstrip('/')}"
         if params:
             url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+        if timeout is not None:
+            return self._get(url, timeout=timeout, retries=0, net_waits=0)
         return self._get(url)
 
     def injuries(self) -> Any:
