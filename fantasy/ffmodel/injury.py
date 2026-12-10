@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -203,6 +204,60 @@ def current(season: int, week: int) -> dict[str, str]:
     rows = inj.select(["gsis_id", "practice_status"]).join(ids, on="gsis_id", how="inner").to_dicts()
     return {str(r["espn_id"]): code for r in rows if (code := PRACTICE.get(r["practice_status"] or ""))}
 
+
+
+# The ESPN news feed (Rotowire's beat lines) reports a practice day as the
+# beat writers post it, while nflverse's in-week report is a periodic data
+# release. A Thursday practice line matters before the Thursday-night lock
+# (2026-12-10: Hollins in over Watson, locking 7:15 PM). news_practice()
+# reads the code from that text so the lineup check can price it at once.
+# Only past-tense statements of a practice that happened (or a same-day
+# "won't practice") count; "is set to be a full participant" and "expected to
+# practice fully" are predictions and leave the code alone.
+_PRACTICE_CONTEXT = re.compile(r"practice|walkthrough|session|drills|\bpracticed\b")
+_PREDICTION = re.compile(r"\b(set to|expected to|expects|expecting|should|could|projected to|on track to|"
+                         r"hopes? to|plans? to|aims? to|likely to|anticipated|predicted)\b")
+_NEWS_CODES = (
+    ("DNP", re.compile(r"\b(did not|didn't|won't|will not|was unable to|couldn't|could not) "
+                       r"(practice|participate)|\bsat out\b|\bwas absent\b|\bwas held out\b|"
+                       r"\bnon-participant\b|\bremained sidelined\b|\bwas sidelined\b")),
+    ("FP", re.compile(r"\bfull participant\b|\bpracticed fully\b|\bfully participated\b|"
+                      r"\bpracticed in full\b|\bfull practice\b|\bwithout limitations?\b|\bwas a full\b")),
+    ("LP", re.compile(r"\blimited participant\b|\b(was|remained|is|will be) limited\b|\blogged a limited\b|"
+                      r"\bon a limited basis\b|\blimited (in|at|during) \w+'?s? (practice|walkthrough|session)")),
+)
+
+
+def news_code(headline: str | None) -> str | None:
+    """DNP, LP or FP from one news headline, or None when it reports no
+    practice that already happened. The headline is Rotowire's first
+    sentence; the story behind it mixes in earlier days and predictions."""
+    h = (headline or "").lower()
+    if not _PRACTICE_CONTEXT.search(h) or _PREDICTION.search(h):
+        return None
+    for code, rx in _NEWS_CODES:
+        if rx.search(h):
+            return code
+    return None
+
+
+def news_practice(items: list[dict], since_ms: int) -> tuple[str, str] | None:
+    """(code, published) from the newest item at or after since_ms whose
+    headline reports a practice, or None. `items` are espn news feed rows
+    ({"published": ISO, "headline": str}), in any order."""
+    from datetime import datetime  # noqa: PLC0415
+
+    best = None
+    for it in items:
+        pub = it.get("published")
+        try:
+            ms = int(datetime.fromisoformat(str(pub).replace("Z", "+00:00")).timestamp() * 1000)
+        except ValueError:
+            continue
+        code = news_code(it.get("headline"))
+        if code and ms >= since_ms and (best is None or ms > best[0]):
+            best = (ms, code, pub)
+    return (best[1], best[2]) if best else None
 
 if __name__ == "__main__":
     t = build()

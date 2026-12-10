@@ -24,7 +24,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -1467,6 +1467,7 @@ def attach_injury(api: Espn, week: int, rows: list[dict]) -> int:
         practice = injury.current_cached(api.season, week)
     except Exception:  # noqa: BLE001 - a missing table or report leaves the rows as they were
         return 0
+    practice = {**practice, **news_practice_overlay(api, week, rows)}
     n = 0
     for r in rows:
         if r.get("actual") is not None or r.get("pos") == "D/ST":
@@ -1490,6 +1491,55 @@ def attach_injury(api: Espn, week: int, rows: list[dict]) -> int:
         n += 1
     return n
 
+
+
+NEWS_PRACTICE_TTL = 900.0   # seconds; lineup-watch runs every 15 minutes
+
+
+def news_practice_overlay(api: Espn, week: int, rows: list[dict]) -> dict[str, str]:
+    """ESPN id -> practice code read from the news feed (injury.news_code),
+    for unlocked Q and D rows only. It wins over nflverse's code because the
+    beat line posts as the practice report comes out, and nflverse publishes
+    on its own release schedule.
+    Items count from the Tuesday that opens the NFL week. Each player's read
+    is kept NEWS_PRACTICE_TTL in .cache/news-practice-<season>-wNN.json."""
+    import time  # noqa: PLC0415
+
+    from ffmodel import injury  # noqa: PLC0415
+
+    path = Path(__file__).resolve().parent.parent / ".cache" / f"news-practice-{api.season}-w{week:02d}.json"
+    try:
+        cache = json.loads(path.read_text()) if path.exists() else {}
+    except ValueError:
+        cache = {}
+    now = datetime.now(TZ)
+    tuesday = (now - timedelta(days=(now.weekday() - 1) % 7)).replace(hour=0, minute=0, second=0, microsecond=0)
+    since_ms = int(tuesday.timestamp() * 1000)
+    out: dict[str, str] = {}
+    dirty = False
+    for r in rows:
+        if (r.get("actual") is not None or r.get("locked") or r.get("pos") == "D/ST"
+                or (r.get("status") or "").upper() not in {"Q", "D", "QUESTIONABLE", "DOUBTFUL"}):
+            continue
+        pid = str(r.get("id"))
+        hit = cache.get(pid)
+        if not hit or time.time() - float(hit.get("at") or 0) > NEWS_PRACTICE_TTL:
+            items = player_news(api, int(pid), 10)
+            got = injury.news_practice(items, since_ms)
+            hit = {"at": time.time(), "code": got[0] if got else None, "published": got[1] if got else None}
+            cache[pid] = hit
+            dirty = True
+        if hit.get("code"):
+            out[pid] = hit["code"]
+    if dirty:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(cache))
+            tmp.replace(path)
+        except OSError:
+            pass
+    return out
 
 ESPN_STATUS_Q = {"Q": "Q", "QUESTIONABLE": "Q"}
 # Points over projection for a questionable player who played, all positions
