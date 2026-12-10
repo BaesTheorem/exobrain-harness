@@ -23,6 +23,26 @@ fifteen minutes before the reports it existed to read.)
    read on the rival's holes: `win.p` already prices them at the measured
    fix rate (`opp_fix`), so quote the last-seen time as context and do not
    apply it again.
+   **From week 15 with the bye held, and in week 14 once the bye odds pass
+   95%, every run, also `fantasy/bin/playoff-scan`** (2026-12-10). The
+   Tuesday run comes one time each week, and in the playoff weeks the news
+   moves each day: a free agent who starts for an injured player raises one
+   week's lineup, and `swap-scan` prices him on a season rate that hides it.
+   We pick 13th in every claim run, so the add must be a free-agent add,
+   made before his game locks him. A free agent at +0.3 title points or more
+   is a candidate. Check the role and the news (`espn news`, `volume
+   player`), then file it in the same run (`espn-tx claim --fa`) with a
+   player from the scan's own spare list as the drop, like for like at TE,
+   K and D/ST. A third QB is permitted through week 17 (playbook *Never a
+   second QB or TE*) and takes the spare with the lowest playoff value.
+   Never drop a player in the scan's playoff lineups (`roster-watch` holds
+   the same guard, `playoff_starters`), and never a player who starts this
+   week. A fourth QB, or an add whose only drop is a playoff starter, goes
+   to Alex as a banner. A backup quarterback whose starter can return
+   before that week fails the role check (Tommy DeVito, 2026-12-10).
+   Week 15 with the bye is a week we do not play: fill the slots by
+   projection as in an idle week, and treat each other step as the
+   rehearsal for weeks 16 and 17 (the Tuesday routine has the list).
    **Sunday morning run only:** `python3 -m ffmodel.fpranks snapshot <week>`
    (run from `fantasy/`; it saves MIST's ranks and FantasyPros' consensus
    side by side before the 1 p.m. ET games for the outside accuracy test).

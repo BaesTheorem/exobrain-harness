@@ -94,6 +94,28 @@ Follow `fantasy/routines/COMMON.md` first. If today is not Tuesday, stop.
    A row is a candidate: check the role and the news, then file it under
    the playbook's playoff rules in *Never a second QB or TE*. Drop only a
    player the scan shows as a spare. The position maximums still apply.
+   **Week 15 with the bye held is the rehearsal for weeks 16 and 17
+   (2026-12-10).** A dead slot costs about 9 title points in week 16 and 13
+   in week 17, more than every add on the wire together, and a fault found
+   in week 15 costs nothing. In that week's Tuesday run:
+   (a) `fantasy/bin/espn nfl --week 16` and `--week 17`: write each
+   starter's kickoff day in the Season log, and name each game whose status
+   is `TBD`. The NFL sets some Saturday games late, and ESPN holds a
+   placeholder time for them until then (Sat 11:00p in `espn nfl`, Sun 2:01a
+   in `espn team`), which is not a lock time. Each lineup run reads the
+   slate again until no starter's game is TBD.
+   (b) Make sure that the cloud fallback ran in the last 7 days (`gh run list
+   -R BaesTheorem/fantasy-cloud --workflow watch --limit 5`). Weeks 16 and
+   17 lock on Christmas Eve, Christmas Day, New Year's Eve and two
+   Saturdays, when the Mac can be off for a day.
+   (c) Make each week 16 add as a free-agent add before that player's week
+   15 game, and each week 17 add in week 16 (`lineup.md` step 1). Do not
+   keep an important add for a claim run: we pick 13th.
+   (d) Read the two quarterfinals. As seed 1 we play the winner of 4 v 5 (as
+   seed 2, the winner of 3 v 6). `python3 fantasy/season_sim.py --json`
+   prints `mine.playoff`, our win odds against each possible opponent:
+   write them in the Season log (playbook *Trades*, the playoff price of a
+   rival's game).
    Then `fantasy/bin/volume fa --pos
    RB` (the same for WR and TE; `--sort trend` for risers): targets, target
    share, WOPR, snap share, last week's role move, and the BUY/SELL/ROLE-UP

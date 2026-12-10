@@ -268,3 +268,76 @@ def test_pick_hole_drop_takes_the_weakest_unspent_bench_player(rw):
             {"drop": "Ja'Marr Chase", "drop_rate": 1.0}]
     assert rw.mod.pick_hole_drop(rows, BENCH, set())["drop"] == "Josh Downs"
     assert rw.mod.pick_hole_drop(rows, BENCH, {"Josh Downs"})["drop"] == "RJ Harvey"
+
+
+# --- The playoff-starter guard (2026-12-10) ---------------------------------
+# Found 2026-12-09: the lane dropped the Rams D/ST, the D/ST for weeks 16 and
+# 17, for a week 14 stream. A player in our best lineup for a playoff week is
+# never a gated drop.
+
+PLAYOFF_SCAN_OUT = {"bye": 0.993, "lineup": {
+    "16": {"starters": [{"slot": "D/ST", "name": "Rams D/ST"}, {"slot": "QB", "name": "Jayden Daniels"}]},
+    "17": {"starters": [{"slot": "D/ST", "name": "Rams D/ST"}, {"slot": "QB", "name": "Bo Nix"}]}}}
+
+
+def test_playoff_guard_is_off_before_week_14_and_after_week_17(rw, monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("the scan must not run outside weeks 14-17")
+
+    monkeypatch.setattr(rw.mod, "_json_cmd", boom)
+    assert rw.mod.playoff_starters(13) == set()
+    assert rw.mod.playoff_starters(18) == set()
+
+
+def test_playoff_guard_names_every_playoff_starter(rw, monkeypatch):
+    monkeypatch.setattr(rw.mod, "_json_cmd", lambda *a, **k: PLAYOFF_SCAN_OUT)
+    assert rw.mod.playoff_starters(15) == {"Rams D/ST", "Jayden Daniels", "Bo Nix"}
+
+
+@pytest.mark.parametrize("bye,want", [(0.90, set()), (0.99, {"Rams D/ST", "Jayden Daniels", "Bo Nix"}), (None, {"Rams D/ST", "Jayden Daniels", "Bo Nix"})])
+def test_playoff_guard_waits_for_a_safe_bye_in_week_14_only(rw, monkeypatch, bye, want):
+    monkeypatch.setattr(rw.mod, "_json_cmd", lambda *a, **k: {**PLAYOFF_SCAN_OUT, "bye": bye})
+    assert rw.mod.playoff_starters(14) == want
+    assert rw.mod.playoff_starters(16) == {"Rams D/ST", "Jayden Daniels", "Bo Nix"}   # a playoff week: always on
+
+
+@pytest.mark.parametrize("out", [None, {}, {"lineup": None}, ["not", "a", "dict"]])
+def test_playoff_guard_fails_closed_when_the_scan_is_unreadable(rw, monkeypatch, out):
+    monkeypatch.setattr(rw.mod, "_json_cmd", lambda *a, **k: out)
+    assert rw.mod.playoff_starters(16) is None
+
+
+def test_a_playoff_starter_on_the_bench_never_reaches_espn_tx(rw, monkeypatch):
+    """The 2026-12-09 case: Bears D/ST (free agent) for the Rams D/ST on the bench."""
+    monkeypatch.setattr(rw.mod, "_json_cmd", lambda *a, **k: PLAYOFF_SCAN_OUT)
+    keep = rw.mod.playoff_starters(14)
+    bench = {n: pos for n, pos in BENCH.items() if n not in keep}
+    ev = {**SWAP, "add": "Bears D/ST"}
+    assert rw.auto_file(ev, bench) is None
+    assert rw.calls == [] and rw.reviewed == []
+    assert rw.auto_file({**SWAP, "add": "Cairo Santos", "add_pos": "K", "drop": "Wil Lutz", "drop_pos": "K"}, bench)["verified"]
+
+
+def test_playoff_note_names_the_drop_only_when_the_guard_fired(rw):
+    assert rw.mod.playoff_note({"drop": "Rams D/ST"}) == ""
+    note = rw.mod.playoff_note({"drop": "Rams D/ST", "playoff_drop": True})
+    assert "NOT filed" in note and "Rams D/ST" in note
+
+
+def test_bye_hole_drop_skips_a_playoff_starter(rw, monkeypatch):
+    """A hole with no bench cover: the drop is the weakest bench player who
+    starts in no playoff week, not the weakest one."""
+    def fake_json(*args, **kw):
+        if "check" in args:
+            return {"week": 16, "problems": [{"kind": "OUT", "slot": "TE", "player": "Trey McBride",
+                                             "fix": "no usable bench option"}]}
+        if "fa" in args:
+            return [{"name": "Free TE", "avail": "FA", "proj": 7.5, "opp": "@NO", "status": "", "pos": "TE"}]
+        return PLAYOFF_SCAN_OUT
+
+    monkeypatch.setattr(rw.mod, "_json_cmd", fake_json)
+    monkeypatch.setattr(rw.mod, "swap_scan", lambda fresh=False: {"swaps": [
+        {"drop": "Rams D/ST", "drop_rate": 1.0}, {"drop": "Josh Downs", "drop_rate": 6.0}]})
+    evs = rw.mod.bye_hole_events({}, dict(BENCH), set())
+    assert [e["drop"] for e in evs] == ["Josh Downs"]
+    assert evs[0]["add"] == "Free TE"

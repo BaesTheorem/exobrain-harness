@@ -72,6 +72,9 @@ SHORT_MAX = 140                      # banner length of a review reason; the ful
 # auto-file lane do not read this: a FILE verdict files as before.
 QUIET_HOLD_BELOW = 0.25
 PLAYOFF_WEEKS = 3                    # weeks 15-17
+PLAYOFF_SCAN = HERE / "playoff-scan"
+PLAYOFF_GUARD_FROM = 14              # the playbook's line: "From week 14, a K or D/ST stream drops the lower playoff value"
+PLAYOFF_GUARD_BYE = 0.95             # under this, regular-season weeks still count and the guard stays off in week 14
 REVIEW_MODEL = "claude-opus-5-5"     # Alex, 2026-11-01: the review runs on Opus 5.5
 REVIEW_TIMEOUT = 900
 SAME_POS_ONLY = {"QB", "TE", "K", "D/ST"}   # never a second QB or TE; K and D/ST swap like for like
@@ -210,6 +213,37 @@ def cover_ids(api, data: dict, team_id: int) -> set | None:
     except Exception as exc:  # noqa: BLE001 -- the guard must not stop the watcher
         print(f"cover check failed ({exc}); no gated drop this run")
         return None
+
+
+def playoff_starters(week: int) -> set[str] | None:
+    """Names in our best lineup for a playoff week that is not over (playoff-scan).
+
+    The auto-file lane never drops one of them. Found 2026-12-09: the lane
+    dropped the Rams D/ST, the D/ST for weeks 16 and 17 (+2.97 title points),
+    for a week 14 stream, because that week the Rams sat on the bench and the
+    swap gate prices a D/ST on a season rate. The incident routine re-added
+    them 2 minutes later. A race that a rival wins is not undone.
+
+    An empty set means the guard is off: before week PLAYOFF_GUARD_FROM, after
+    week 17, or in week 14 with the bye odds under PLAYOFF_GUARD_BYE. None
+    means the scan could not be read: the caller then files no gated drop this
+    run, so a read failure never widens what the lane can drop."""
+    if week < PLAYOFF_GUARD_FROM or week > PLAYOFF_GUARD_FROM + PLAYOFF_WEEKS:
+        return set()
+    scan = _json_cmd(str(PLAYOFF_SCAN), "--json")
+    if not isinstance(scan, dict) or not isinstance(scan.get("lineup"), dict):
+        return None
+    bye = scan.get("bye")
+    if week <= PLAYOFF_GUARD_FROM and bye is not None and float(bye) < PLAYOFF_GUARD_BYE:
+        return set()
+    return {str(row.get("name")) for wk in scan["lineup"].values()
+            for row in (wk.get("starters") or []) if row.get("name")}
+
+
+def playoff_note(ev: dict) -> str:
+    """The banner tail for a swap the lane refused because of its drop."""
+    return (f"; NOT filed: {ev.get('drop')} starts in a playoff week (playoff-scan), choose another drop"
+            if ev.get("playoff_drop") else "")
 
 
 def auto_file(ev: dict, bench: dict[str, str]) -> dict | None:
@@ -391,6 +425,11 @@ def bye_hole_events(st: dict, bench: dict[str, str], pending_pos: set[str] | Non
         return []
     scan = swap_scan() or {}
     rows = scan.get("swaps") or []
+    # The drop is the weakest bench player who starts in no playoff week. With
+    # the scan unreadable the weakest one is named, and main() then files
+    # nothing by itself: the banner asks Alex.
+    keep = playoff_starters(int(week or 0)) or set()
+    pool = {n: p for n, p in bench.items() if n not in keep}
     events, used_drops, taken = [], set(), set()
     for h in holes:
         key = f"{week}|{h['slot']}"
@@ -400,7 +439,7 @@ def bye_hole_events(st: dict, bench: dict[str, str], pending_pos: set[str] | Non
             continue
         fa = _json_cmd(str(HERE / "espn"), "fa", "--pos", pos, "--json", "-n", "10", "--no-pending") or []
         add = pick_hole_add(fa, taken)
-        drop = pick_hole_drop(rows, bench, used_drops)
+        drop = pick_hole_drop(rows, pool, used_drops)
         tries = (seen.get(key, "").count("|retry") + 1) if retry else 0
         seen[key] = f"{(add or {}).get('name')}|{(drop or {}).get('drop')}" + "|retry" * tries
         if not add or not drop:
@@ -878,6 +917,18 @@ def main() -> int:
     # starter locks: d_net chose the starter with this player behind him.
     covers = cover_ids(api, data, team_id)
     bench = {} if covers is None else {n: pos for n, pos in bench.items() if bench_ids.get(n) not in covers}
+    # A player who starts in a playoff week is never a gated drop (2026-12-09, the Rams D/ST).
+    gated = [ev for ev in events if ev["kind"] in ("swap_gate", "stream_gate", "bye_hole") and ev.get("avail") in ("FA", "WVR")]
+    keep = playoff_starters(int(api.current_week(data))) if gated and bench else set()
+    if keep is None:
+        print(f"{stamp} playoff-scan unreadable; no gated drop this run")
+        bench = {}
+    elif keep:
+        for ev in gated:
+            if ev.get("drop") in keep and ev["drop"] in bench:
+                ev["playoff_drop"] = True
+                print(f"{stamp} PLAYOFF GUARD {ev['add']} for {ev['drop']}: the drop starts in a playoff week; not filed")
+        bench = {n: pos for n, pos in bench.items() if n not in keep}
     for ev in events:
         if ev["kind"] in ("swap_gate", "stream_gate", "bye_hole") and ev.get("avail") in ("FA", "WVR"):
             filed = auto_file(ev, bench)
@@ -937,7 +988,7 @@ def main() -> int:
                 else:
                     heads.append(f"stream {ev['slot']}: {ev['add']} ({ev['avail']}) for {ev.get('drop') or ev['ours']}, {ev['why']}"
                                  + race_note(ev["avail"], ev["slot"], rivals_needing(ev["slot"]))
-                                 + filed_note(ev))
+                                 + filed_note(ev) + playoff_note(ev))
         elif ev["kind"] == "bye_hole":
             if ev.get("avail") == "none":
                 heads.append(f"week {ev['week']} {ev['slot']} hole: {ev['player']} ({ev['hole']}), {ev['why']}; "
@@ -948,7 +999,7 @@ def main() -> int:
                              f"({ev['player']} {ev['hole']}, week {ev['week']})" + filed_note(ev))
             else:
                 heads.append(f"week {ev['week']} {ev['slot']} hole: add {ev['add']} ({ev['avail']}) for {ev['drop']}, "
-                             f"{ev['player']} is {ev['hole']} with no bench cover" + filed_note(ev))
+                             f"{ev['player']} is {ev['hole']} with no bench cover" + filed_note(ev) + playoff_note(ev))
         elif ev["kind"] == "swap_gate":
             fl = f", volume {'/'.join(ev['flags'])}" if ev.get("flags") else ""
             if (ev.get("filed") or {}).get("verified"):
@@ -959,7 +1010,7 @@ def main() -> int:
                 heads.append(f"wire: add {ev['add']} ({ev['add_pos']}, {ev['avail']}) for "
                              f"{ev['drop']} clears the gate, {gain_text(ev)}{fl}"
                              + race_note(ev["avail"], ev["add_pos"], ev.get("rivals") or [])
-                             + filed_note(ev))
+                             + filed_note(ev) + playoff_note(ev))
         else:
             heads.append(ev["kind"].replace("_", " ") + (f": {ev.get('player')}" if ev.get("player") else ""))
     judgment = any(ev.get("judgment") for ev in events)
