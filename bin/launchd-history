@@ -1,0 +1,471 @@
+#!/usr/bin/env python3
+"""launchd-history: a run history for launchd jobs, read from launchd's own log.
+
+launchd keeps no history: `launchctl print` gives a run count and the last exit
+code, and nothing older. But launchd writes one line when it starts a job and
+one line when the job ends, with the exit code and the run time, to
+/private/var/log/com.apple.xpc.launchd/launchd.log. That log is readable
+without root and holds approximately 9 hours of activity (three files of 7 MB).
+This tool copies those lines into a small SQLite store before they rotate out.
+
+    launchd-history ingest            read the log, add the new runs
+    launchd-history bins [--hours 24] [--bins 48] [--ingest]
+                                      JSON: one strip of cells and one summary
+                                      for each job (the MIST Console dashboard
+                                      reads this)
+    launchd-history runs LABEL [--limit 200]
+                                      JSON: the runs of one job, newest first
+    launchd-history status            where the store is and what it holds
+
+The store is ~/Library/Application Support/exobrain/launchd-history/runs.db.
+The job com.exobrain.ops-tick (maintenance/ops-tick.sh) runs `ingest` every
+15 minutes.
+
+A run has one of these classes:
+    run     started, no end line yet
+    ok      exit(0)
+    defer   exit(75), EX_TEMPFAIL: the job postponed itself (bin/net-gate)
+    fail    any other exit code
+    kill    ended by a signal or by the system (SIGKILL, a crash, jetsam)
+    term    stopped on request (SIGTERM, SIGINT, SIGHUP, an idle-exit reclaim)
+    gone    the process is not there and the log never showed its end
+
+INVARIANTS (do not break these in an edit):
+  - Standard library only, and Python 3.9 syntax: the launchd job runs this
+    under whatever python3 the plist names.
+  - Ingest is idempotent. The same log line read two times gives one row.
+  - The high-water mark moves only inside the transaction that stores the
+    runs, so a run that stops halfway loses nothing and repeats nothing.
+  - The tool only reads launchd's log. It never writes to it and never calls a
+    launchctl subcommand other than `list`.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+LOG_DIR = Path(os.environ.get("LAUNCHD_HISTORY_LOG_DIR", "/private/var/log/com.apple.xpc.launchd"))
+DB_PATH = Path(os.environ.get(
+    "LAUNCHD_HISTORY_DB",
+    Path.home() / "Library/Application Support/exobrain/launchd-history/runs.db"))
+UID = int(os.environ.get("LAUNCHD_HISTORY_UID", os.getuid()))
+KEEP_DAYS = 35
+
+# Oldest first. launchd rotates launchd.log -> .1 -> .2.
+LOG_NAMES = ("launchd.log.2", "launchd.log.1", "launchd.log")
+
+LINE = re.compile(
+    rb"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.(\d+) \(gui/(\d+)/(\S+?)(?: \[(\d+)\])?\) <\w+>: (.*)$")
+SPAWNED = re.compile(rb"^Successfully spawned .*\[(\d+)\] because (.+)$")
+EXITED = re.compile(rb"^exited (?:due to|with) (.+?)(?:, ran for (\d+)ms)?$")
+EXIT_CODE = re.compile(r"^exit\((-?\d+)\)")
+SIGNAL = re.compile(r"\b(SIG[A-Z0-9]+)\b")
+
+# Labels that are not jobs anybody manages: Apple's own agents, and the
+# per-launch entries LaunchServices makes for every app.
+SKIP_PREFIX = ("com.apple.", "application.")
+SOFT_SIGNALS = {"SIGTERM", "SIGINT", "SIGHUP"}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS runs(
+    id          INTEGER PRIMARY KEY,
+    label       TEXT NOT NULL,
+    pid         INTEGER NOT NULL,
+    start       REAL NOT NULL,
+    end         REAL,
+    duration_ms INTEGER,
+    cls         TEXT NOT NULL,
+    code        INTEGER,
+    detail      TEXT,
+    reason      TEXT
+);
+CREATE INDEX IF NOT EXISTS runs_label_start ON runs(label, start);
+CREATE INDEX IF NOT EXISTS runs_start ON runs(start);
+CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS gaps(a REAL NOT NULL, b REAL NOT NULL);
+"""
+
+# Worst class first: one cell of a strip shows the worst run inside it.
+CELL = (("fail", "F"), ("kill", "K"), ("defer", "D"), ("ok", "O"),
+        ("term", "T"), ("gone", "T"), ("run", "R"))
+CELL_RANK = {cls: i for i, (cls, _c) in enumerate(CELL)}
+CELL_CHAR = dict(CELL)
+
+
+def connect(path: Path | None = None) -> sqlite3.Connection:
+    path = Path(path or DB_PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA)
+    return conn
+
+
+def meta_get(conn: sqlite3.Connection, key: str) -> str | None:
+    row = conn.execute("SELECT v FROM meta WHERE k = ?", (key,)).fetchone()
+    return row["v"] if row else None
+
+
+def meta_set(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute("INSERT INTO meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+                 (key, value))
+
+
+def stamp_to_epoch(stamp: bytes, frac: bytes) -> float:
+    """launchd writes local time with no zone."""
+    t = time.mktime(time.strptime(stamp.decode("ascii"), "%Y-%m-%d %H:%M:%S"))
+    return t + float("0." + frac.decode("ascii"))
+
+
+def classify(text: str) -> tuple[str, int | None, str | None]:
+    """(class, exit code, detail) for the text after "exited due to"."""
+    m = EXIT_CODE.match(text)
+    if m:
+        code = int(m.group(1))
+        if code == 0:
+            return "ok", 0, None
+        if code == 75:
+            return "defer", 75, None
+        return "fail", code, None
+    sig = SIGNAL.search(text)
+    if sig:
+        return ("term" if sig.group(1) in SOFT_SIGNALS else "kill"), None, text[:200]
+    if "IDLE_EXIT" in text:
+        return "term", None, text[:200]
+    return "kill", None, text[:200]
+
+
+def parse_line(raw: bytes) -> dict | None:
+    """One spawn or exit event, or None for every other line."""
+    if b"Successfully spawned" not in raw and b"exited " not in raw:
+        return None
+    m = LINE.match(raw.rstrip(b"\r\n"))
+    if not m:
+        return None
+    stamp, frac, uid, label, pid, msg = m.groups()
+    if int(uid) != UID or pid is None:
+        return None
+    label_s = label.decode("utf-8", "replace")
+    if label_s.startswith(SKIP_PREFIX):
+        return None
+    sp = SPAWNED.match(msg)
+    if sp:
+        return {"kind": "spawn", "ts": stamp_to_epoch(stamp, frac), "label": label_s,
+                "pid": int(pid), "reason": sp.group(2).decode("utf-8", "replace")[:60]}
+    ex = EXITED.match(msg)
+    if ex:
+        cls, code, detail = classify(ex.group(1).decode("utf-8", "replace"))
+        return {"kind": "exit", "ts": stamp_to_epoch(stamp, frac), "label": label_s,
+                "pid": int(pid), "cls": cls, "code": code, "detail": detail,
+                "duration_ms": int(ex.group(2)) if ex.group(2) else None}
+    return None
+
+
+def first_stamp(path: Path) -> float | None:
+    try:
+        with open(path, "rb") as f:
+            for _ in range(50):
+                m = re.match(rb"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.(\d+) ", f.readline())
+                if m:
+                    return stamp_to_epoch(m.group(1), m.group(2))
+    except OSError:
+        pass
+    return None
+
+
+def apply_event(conn: sqlite3.Connection, ev: dict) -> int:
+    """Store one event. Returns 1 when it added or completed a row."""
+    if ev["kind"] == "spawn":
+        hit = conn.execute(
+            "SELECT id FROM runs WHERE label = ? AND pid = ? AND start BETWEEN ? AND ?",
+            (ev["label"], ev["pid"], ev["ts"] - 2, ev["ts"] + 2)).fetchone()
+        if hit:
+            conn.execute("UPDATE runs SET reason = COALESCE(reason, ?) WHERE id = ?",
+                         (ev["reason"], hit["id"]))
+            return 0
+        conn.execute("INSERT INTO runs(label, pid, start, cls, reason) VALUES(?, ?, ?, 'run', ?)",
+                     (ev["label"], ev["pid"], ev["ts"], ev["reason"]))
+        return 1
+    done = conn.execute(
+        "SELECT id FROM runs WHERE label = ? AND pid = ? AND end BETWEEN ? AND ?",
+        (ev["label"], ev["pid"], ev["ts"] - 1, ev["ts"] + 1)).fetchone()
+    if done:
+        return 0
+    dur = ev["duration_ms"]
+    opened = conn.execute(
+        "SELECT id, start FROM runs WHERE label = ? AND pid = ? AND end IS NULL AND start <= ?"
+        " ORDER BY start DESC LIMIT 1", (ev["label"], ev["pid"], ev["ts"] + 1)).fetchone()
+    if opened:
+        if dur is None:
+            dur = int((ev["ts"] - opened["start"]) * 1000)
+        conn.execute("UPDATE runs SET end = ?, duration_ms = ?, cls = ?, code = ?, detail = ? WHERE id = ?",
+                     (ev["ts"], dur, ev["cls"], ev["code"], ev["detail"], opened["id"]))
+        return 1
+    # The start line rotated out before the first read. "ran for Nms" gives the
+    # start, so the end line alone still makes a whole run.
+    start = ev["ts"] - (dur or 0) / 1000.0
+    conn.execute("INSERT INTO runs(label, pid, start, end, duration_ms, cls, code, detail)"
+                 " VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                 (ev["label"], ev["pid"], start, ev["ts"], dur, ev["cls"], ev["code"], ev["detail"]))
+    return 1
+
+
+def live_pids() -> dict[str, int] | None:
+    """label -> pid of the jobs that run now, or None when launchctl gives nothing."""
+    fake = os.environ.get("LAUNCHD_HISTORY_LAUNCHCTL_LIST")
+    try:
+        if fake is not None:
+            out = Path(fake).read_text()
+        else:
+            r = subprocess.run(["launchctl", "list"], capture_output=True, text=True, timeout=15)
+            if r.returncode != 0:
+                return None
+            out = r.stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    pids: dict[str, int] = {}
+    for line in out.splitlines()[1:]:
+        parts = line.split("\t")
+        if len(parts) == 3 and parts[0].isdigit():
+            pids[parts[2].strip()] = int(parts[0])
+    return pids
+
+
+def process_starts(pids: list[int]) -> dict[int, float]:
+    """pid -> epoch start time, from ps, for the pids that exist."""
+    if not pids or os.environ.get("LAUNCHD_HISTORY_LAUNCHCTL_LIST") is not None:
+        return {}
+    try:
+        r = subprocess.run(["ps", "-o", "pid=,lstart=", "-p", ",".join(str(p) for p in pids)],
+                           capture_output=True, text=True, timeout=15,
+                           env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    out: dict[int, float] = {}
+    for line in r.stdout.splitlines():
+        parts = line.split(None, 1)
+        if len(parts) != 2 or not parts[0].isdigit():
+            continue
+        try:
+            out[int(parts[0])] = time.mktime(time.strptime(parts[1].strip(), "%a %b %d %H:%M:%S %Y"))
+        except ValueError:
+            continue
+    return out
+
+
+def ingest(conn: sqlite3.Connection, log_dir: Path | None = None, reconcile: bool = True) -> dict:
+    log_dir = Path(log_dir or LOG_DIR)
+    files = [log_dir / n for n in LOG_NAMES if (log_dir / n).is_file()]
+    if not files:
+        return {"ok": False, "error": f"no launchd log in {log_dir}", "added": 0}
+    high = float(meta_get(conn, "high_water") or 0)
+    earliest = next((s for s in (first_stamp(f) for f in files) if s), None)
+    added = seen = found = 0
+    new_high = high
+    with conn:  # one transaction: the runs and the high-water mark move together
+        if earliest is not None:
+            if not meta_get(conn, "coverage_start"):
+                meta_set(conn, "coverage_start", repr(earliest))
+            elif high and earliest > high + 1:
+                # Lines between the last read and the oldest line still on disk
+                # rotated out unread. The dashboard draws this span as "no data".
+                conn.execute("INSERT INTO gaps(a, b) VALUES(?, ?)", (high, earliest))
+        for path in files:
+            try:
+                if high and path.stat().st_mtime < high - 2:
+                    continue  # every line in it is older than the last read
+                with open(path, "rb") as f:
+                    for raw in f:
+                        ev = parse_line(raw)
+                        if not ev:
+                            continue
+                        seen += 1
+                        if ev["ts"] <= high - 2:
+                            continue
+                        added += apply_event(conn, ev)
+                        new_high = max(new_high, ev["ts"])
+            except OSError:
+                continue
+        if reconcile:
+            pids = live_pids()
+            if pids is not None:
+                open_runs = set()
+                for row in conn.execute("SELECT id, label, pid FROM runs WHERE cls = 'run'").fetchall():
+                    if pids.get(row["label"]) != row["pid"]:
+                        conn.execute("UPDATE runs SET cls = 'gone' WHERE id = ?", (row["id"],))
+                    else:
+                        open_runs.add((row["label"], row["pid"]))
+                # A job that started before the oldest line on disk (a server
+                # that stays up for days) has no start line. Its process still
+                # knows when it started.
+                unseen = {pid: lab for lab, pid in pids.items()
+                          if not lab.startswith(SKIP_PREFIX) and (lab, pid) not in open_runs}
+                for pid, started in process_starts(list(unseen)).items():
+                    conn.execute("INSERT INTO runs(label, pid, start, cls) VALUES(?, ?, ?, 'run')",
+                                 (unseen[pid], pid, started))
+                    found += 1
+        conn.execute("DELETE FROM runs WHERE start < ?", (time.time() - KEEP_DAYS * 86400,))
+        conn.execute("DELETE FROM gaps WHERE b < ?", (time.time() - KEEP_DAYS * 86400,))
+        if new_high > high:
+            meta_set(conn, "high_water", repr(new_high))
+        meta_set(conn, "last_ingest", repr(time.time()))
+    return {"ok": True, "added": added, "events": seen, "found_running": found, "high_water": new_high}
+
+
+def _run_dict(row: sqlite3.Row) -> dict:
+    return {"pid": row["pid"], "start": round(row["start"], 3),
+            "end": round(row["end"], 3) if row["end"] is not None else None,
+            "duration_ms": row["duration_ms"], "cls": row["cls"], "code": row["code"],
+            "detail": row["detail"], "reason": row["reason"]}
+
+
+def bins(conn: sqlite3.Connection, hours: float = 24, count: int = 48, now: float | None = None) -> dict:
+    """One strip of `count` cells for each job over the last `hours`, plus a
+    summary of each job's whole history in the store."""
+    now = now or time.time()
+    span = hours * 3600.0
+    start = now - span
+    width = span / count
+    coverage = float(meta_get(conn, "coverage_start") or now)
+    gaps = [(g["a"], g["b"]) for g in conn.execute("SELECT a, b FROM gaps WHERE b > ?", (start,))]
+    high = float(meta_get(conn, "high_water") or 0)
+
+    def no_data(i: int) -> bool:
+        a, b = start + i * width, start + (i + 1) * width
+        if b <= coverage:
+            return True
+        return any(ga <= a and b <= gb for ga, gb in gaps)
+
+    blank = "".join("?" if no_data(i) else "." for i in range(count))
+    labels: dict[str, dict] = {}
+    cells: dict[str, list[str | None]] = {}
+    counts: dict[str, list[int]] = {}
+    for row in conn.execute("SELECT label, start, end, cls FROM runs WHERE COALESCE(end, ?) >= ? ORDER BY start",
+                            (now, start)):
+        lab = row["label"]
+        strip = cells.setdefault(lab, [None] * count)
+        cnt = counts.setdefault(lab, [0] * count)
+        # A run marks the cell it ended in (or, when it still runs, each cell
+        # from its start to now), so a failure sits where it happened.
+        if row["cls"] == "run":
+            first = max(0, int((row["start"] - start) // width))
+            idxs = range(first, count)
+        else:
+            at = row["end"] if row["end"] is not None else row["start"]
+            i = int((at - start) // width)
+            idxs = range(i, i + 1) if 0 <= i < count else range(0)
+        for i in idxs:
+            cnt[i] += 1 if row["cls"] != "run" else 0
+            cur = strip[i]
+            if cur is None or CELL_RANK[row["cls"]] < CELL_RANK[cur]:
+                strip[i] = row["cls"]
+    for lab, strip in cells.items():
+        labels[lab] = {
+            "cells": "".join(CELL_CHAR[c] if c else blank[i] for i, c in enumerate(strip)),
+            "counts": counts[lab],
+        }
+    # Whole-history summary: the last run, the last success, totals in the window.
+    for row in conn.execute(
+            "SELECT r.label, r.pid, r.start, r.end, r.duration_ms, r.cls, r.code, r.detail, r.reason"
+            " FROM runs r JOIN (SELECT label, MAX(start) AS s FROM runs GROUP BY label) m"
+            " ON m.label = r.label AND m.s = r.start"):
+        labels.setdefault(row["label"], {"cells": blank, "counts": [0] * count})["last"] = _run_dict(row)
+    for row in conn.execute("SELECT label, MAX(end) AS e FROM runs WHERE cls = 'ok' GROUP BY label"):
+        if row["label"] in labels:
+            labels[row["label"]]["last_ok"] = round(row["e"], 3)
+    for row in conn.execute(
+            "SELECT label, COUNT(*) AS n, SUM(cls = 'fail' OR cls = 'kill') AS bad, SUM(cls = 'defer') AS deferred"
+            " FROM runs WHERE start >= ? GROUP BY label", (start,)):
+        if row["label"] in labels:
+            labels[row["label"]].update(runs=row["n"], bad=row["bad"] or 0, deferred=row["deferred"] or 0)
+    # Failure streak: how many of the newest finished runs failed in a row.
+    for lab, info in labels.items():
+        last = info.get("last")
+        if not last or last["cls"] not in ("fail", "kill", "defer"):
+            continue
+        streak = 0
+        for row in conn.execute(
+                "SELECT cls FROM runs WHERE label = ? AND cls != 'run' ORDER BY start DESC LIMIT 50", (lab,)):
+            if row["cls"] in ("fail", "kill", "defer"):
+                streak += 1
+            else:
+                break
+        info["streak"] = streak
+    return {"now": now, "start": start, "hours": hours, "bins": count, "bin_s": width,
+            "coverage_start": coverage, "high_water": high,
+            "last_ingest": float(meta_get(conn, "last_ingest") or 0),
+            "blank": blank, "labels": labels}
+
+
+def runs(conn: sqlite3.Connection, label: str, limit: int = 200) -> list[dict]:
+    return [_run_dict(r) for r in conn.execute(
+        "SELECT * FROM runs WHERE label = ? ORDER BY start DESC LIMIT ?", (label, int(limit)))]
+
+
+def status(conn: sqlite3.Connection) -> dict:
+    row = conn.execute("SELECT COUNT(*) AS n, COUNT(DISTINCT label) AS labels, MIN(start) AS a, MAX(start) AS b"
+                       " FROM runs").fetchone()
+    return {"db": str(DB_PATH), "runs": row["n"], "labels": row["labels"],
+            "oldest": row["a"], "newest": row["b"],
+            "coverage_start": float(meta_get(conn, "coverage_start") or 0),
+            "high_water": float(meta_get(conn, "high_water") or 0),
+            "last_ingest": float(meta_get(conn, "last_ingest") or 0),
+            "gaps": [[g["a"], g["b"]] for g in conn.execute("SELECT a, b FROM gaps ORDER BY a")]}
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="launchd-history", description=(__doc__ or "").split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("ingest", help="read launchd's log and store the new runs")
+    p.add_argument("--quiet", action="store_true")
+    p.add_argument("--no-reconcile", action="store_true", help="do not ask launchctl which jobs still run")
+    p = sub.add_parser("bins", help="JSON strips and summaries for every job")
+    p.add_argument("--hours", type=float, default=24)
+    p.add_argument("--bins", type=int, default=48)
+    p.add_argument("--ingest", action="store_true", help="read the log first")
+    p = sub.add_parser("runs", help="JSON runs of one job, newest first")
+    p.add_argument("label")
+    p.add_argument("--limit", type=int, default=200)
+    sub.add_parser("status", help="what the store holds")
+    args = ap.parse_args(argv)
+
+    conn = connect()
+    try:
+        if args.cmd == "ingest":
+            res = ingest(conn, reconcile=not args.no_reconcile)
+            if not args.quiet or not res["ok"]:
+                stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+                print(f"{stamp} ingest: {res['added']} new of {res['events']} events,"
+                      f" {res['found_running']} running jobs found by pid"
+                      if res["ok"] else f"{stamp} ingest: {res['error']}")
+            # A missing log is a condition a later run clears, not a failure.
+            return 0
+        if args.cmd == "bins":
+            if args.ingest:
+                ingest(conn)
+            if not 1 <= args.bins <= 400 or not 0 < args.hours <= 24 * KEEP_DAYS:
+                print("bins: --bins 1..400, --hours up to %d" % (24 * KEEP_DAYS), file=sys.stderr)
+                return 2
+            json.dump(bins(conn, args.hours, args.bins), sys.stdout, separators=(",", ":"))
+            return 0
+        if args.cmd == "runs":
+            json.dump(runs(conn, args.label, max(1, min(args.limit, 5000))), sys.stdout, separators=(",", ":"))
+            return 0
+        if args.cmd == "status":
+            json.dump(status(conn), sys.stdout, indent=2)
+            print()
+            return 0
+    finally:
+        conn.close()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
