@@ -97,10 +97,43 @@ fifteen minutes before the reports it existed to read.)
    nine slots by projection, with no variance adjustment, escalation or ping.
    `d_net` applies in every other week, the bye race included (playbook
    *Corrections ledger*, 2026-10-14 (3)).
-5. If you changed the lineup or decided anything, write one Season log line:
+5. **Tips for Alex to send (2026-12-10, one case).** From week 14 to week
+   16, the result of a game between two other teams changes the team we
+   meet in the playoffs. A true lineup tip to one side is thus worth title
+   odds (playbook *Trades*, the playoff price of a rival's game). MIST
+   writes the tip and Alex sends it himself. MIST sends nothing to another
+   manager: ESPN outbound is off (2026-11-06) and `nudge-watch` stays off.
+   (a) The targets are the teams we want to win that week. The Season log
+   names them under the week. If it does not, find them first and write
+   them there. In week 14 they come from `python3 fantasy/season_sim.py
+   --this-week --table` (our title odds under each result of each game). In
+   weeks 15 and 16 they come from `mine.playoff` in `python3
+   fantasy/season_sim.py --json`. Look at each playoff game between two
+   teams that we can meet. The target is the team against which our win
+   odds are higher. Skip the game when the gap is less than 3 points of win
+   probability.
+   (b) For each target, run `fantasy/bin/rival-scan --team "<name>"` and
+   `fantasy/bin/espn team --team "<name>" --week N`. A tip is true only
+   when all of these hold:
+   - a starter in the lineup is OUT, on IR, inactive or on a bye,
+   - that starter has not locked, and
+   - a healthy bench player who has not locked can take the slot.
+   A QUESTIONABLE starter is not a tip. Read `fantasy/bin/espn news
+   "<player>"` to make sure of the status.
+   (c) Write the tip as one or two sentences in Alex's voice (the texting
+   register of `~/Exobrain/Writing Voice.md`): the player who is out, the
+   player to start, and the lock time. Send it to Alex with `mist-notify
+   --discord`. Give the manager's name (playbook *League at a glance*) and
+   the price of the game in title points.
+   (d) Limits. A tip is a lineup change for that week only. Do not tell a
+   team that we can meet in the playoffs to add a player. The add stays on
+   that roster. No tip goes to a team we want to lose, or to the team we
+   play that week. Write one tip for each team in a week, and record it in
+   the Season log. In the next run, record if the manager acted.
+6. If you changed the lineup or decided anything, write one Season log line:
    date, opponent, `win.p` before and after, what changed and why, and from
    week 9 the bye-race position (games and points ahead of or behind the #2
    line). If nothing changed, write only `fantasy/bin/routine-log lineup
    "<date>: win.p <x>, no change"` and leave the playbook alone (rule
    inventory R158: the Season log is for decisions).
-6. Notify Alex only if something changed.
+7. Notify Alex only if something changed.
