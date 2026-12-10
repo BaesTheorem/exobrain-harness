@@ -115,29 +115,35 @@ has EDOPro spawn the bot itself; you're joining as a network client instead.
 ## 3. Join, and arm it before he's done clicking
 
 ```
-$B/mist-duel --wait --deck <CODE>        # run_in_background: true, timeout: 7200000
+$B/mist-duel-wake --deck <CODE>          # run_in_background: true, timeout: 7200000
 ```
 
-`mist-duel` reads the room's Forbidden list before it joins and exits 6 when
-the deck is a different format (it prints the legal codes). `--deck auto`
-picks a legal roster deck for whatever room appears; use it when Alex did not
-ask for a deck. `--force` skips the check.
+**The session wakes only when a background command exits.** `mist-duel-wake`
+exits at MIST's first pending decision and prints it, so its exit notification
+is the signal to play. It joins when no bot is seated and a room is up (and
+waits for a room when none is), reuses a seated bot, and starts the bot in its
+own session, so a harness timeout or a session restart does not disconnect it.
+Exit 3 means the timeout passed with no decision: start it again. Bot output
+goes to `logs/windbot.log`. `--deck` applies only to a fresh join; omit it for
+`auto`.
 
-**Always pass `timeout: 7200000` on this background call.** The default
-background limit is 30 minutes. At that limit the harness kills the command,
-and the bot process dies with it, so MIST forfeits by disconnect. This occurred
-on 2026-11-27 at turn 5 of a won position, while Alex held a chain window.
+Do not arm `$B/mist-duel --wait` alone in the background. It stays attached
+while the bot is seated, so it does not exit when a duel starts, and nothing
+wakes you. That caused the "you aren't starting" failures on 2026-12-08 and
+2026-12-10 (the game 3 opener sat 55 s of the 240 s clock).
 
-`--wait` polls port 7911 for up to 30 minutes and joins the moment the room
-exists, so you don't have to coordinate timing. Run it in the background; it
-stays attached for the whole duel.
+`mist-duel` (which the wake script calls) reads the room's Forbidden list before
+it joins and exits 6 when the deck is a different format. `--deck auto` picks a
+legal roster deck for whatever room appears; use it when Alex did not ask for a
+deck.
 
-**A session restart kills the background join and the bot with it.** If the
-harness resumes mid-duel, run `$B/mist-duel --rejoin --deck <CODE>` (drops any
-orphaned connection first) and go straight back to step 4. Same command when
-the bot is stuck in the lobby after a surrender and doesn't re-ready; but
-confirm with Alex the duel isn't actually running first, since dropping a
-connected bot mid-duel forfeits.
+**Always pass `timeout: 7200000` on the background call.** History: before the
+detached join, the harness killed the join at its 30-minute default, and MIST
+forfeited by disconnect at turn 5 of a won position (2026-11-27).
+
+If the bot is stuck in the lobby after a surrender and does not re-ready, run
+`$B/mist-duel --rejoin --deck <CODE>`, but first confirm with Alex that the duel
+is not actually running, because dropping a connected bot mid-duel forfeits.
 
 ## 4. The play loop (this is the skill)
 
@@ -245,23 +251,19 @@ the CLI reads the confirm message from the live replay.
 **The bot stays seated after a duel, and the next duel can start at once.**
 A foreground poll stops when your turn ends, so it cannot see a rematch that
 Alex starts after your end-of-game message. Before you write that message,
-start a background watch:
+arm the same command as step 3:
 
 ```
-$B/mist-duel-cli next --wait 1800       # run_in_background: true, timeout: 1900000
+$B/mist-duel-wake                       # run_in_background: true, timeout: 7200000
 ```
 
-When the next duel gives MIST a decision, the command exits, and its exit
-starts a new turn for you. Answer that decision at once, then go back to the
-play loop. If the watch expires with no decision, start it again unless Alex
-said he is done. On 2026-12-08 MIST wrote the end-of-game message with no
-watch twice. Both rematches sat unattended until Alex wrote in the chat, and
-one opened with 50 s of the 240 s clock gone.
-
-When Alex closes the room, the join command exits 0 and the bot is gone. Then
-also start `$B/mist-duel --wait --deck auto` in the background (timeout
-7200000), so the bot rejoins when he hosts again. Its exit notification is
-the signal that the room closed.
+It covers a rematch in the same room and a new room after he closes this one.
+When the next duel gives MIST a decision, it exits, and its exit starts a new
+turn for you. Answer that decision at once, then go back to the play loop. If
+it exits 3 with no decision, arm it again unless Alex said he is done. Keep
+exactly one armed whenever no foreground poll is running. On 2026-12-08 MIST
+wrote the end-of-game message with no watch twice, and on 2026-12-10 MIST armed
+only the join, which never exits at a duel start.
 
 Earlier rule, still true: after you record the result, poll again before the
 message. Keep a watch running until Alex says he is done. On 2026-12-03 MIST stopped polling after a win. Alex started
