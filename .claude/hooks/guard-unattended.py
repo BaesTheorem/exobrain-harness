@@ -101,6 +101,7 @@ PROTECTED_WRITE: list[tuple[str, str]] = [
     (r"^/opt/homebrew/bin/", "a PATH directory"),
     (r"^/usr/local/bin/", "a PATH directory"),
     (r"/Documents/mist-console/", "the Console runs every chat"),
+    (r"/Application Support/exobrain/notify-policy/", "the notify policy decides which alerts reach Alex"),
     (r"/scheduled-tasks/", "routine prompts"),
     (r"/Applications/[^/]+\.app/", "an app bundle"),
 ]

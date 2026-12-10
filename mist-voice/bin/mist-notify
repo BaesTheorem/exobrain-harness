@@ -56,6 +56,8 @@
 #   --direct                 the source link is the click target (see above)
 #   --discord                ALSO send the text to Alex as a Discord DM (bin/discord-dm).
 #                            Every watcher passes this (standing rule, 2026-10-03).
+#                            The notify policy can switch a source off, mute it,
+#                            or hold the DM in quiet hours (see bin/discord-dm).
 #   --dry-run                print the composed spec JSON and exit without delivering
 #   --voice                  ALSO speak the message aloud. Off by default:
 #                            watchers fire unattended and a banner should not
@@ -140,12 +142,23 @@ CONSOLE_PORT="5014"
 HELPER="/Applications/MIST Notifier.app"
 HISTORY="$HOME/Library/Logs/exobrain/notifications-history.jsonl"
 
+# The launchd job this call runs in. launchd puts the label in XPC_SERVICE_NAME
+# only for the first process of a job: macOS gives each child of that process
+# XPC_SERVICE_NAME=0. A notify call is a child almost each time, so discord-dm
+# reads the label from the process tree. MIST_NOTIFY_JOB sets it with no lookup.
+if [ -n "${MIST_NOTIFY_JOB+x}" ]; then
+  JOB="$MIST_NOTIFY_JOB"
+else
+  JOB="${XPC_SERVICE_NAME:-}"
+  case "$JOB" in ""|0|application.*) JOB="$("$DIR/../bin/discord-dm" --job 2>/dev/null || true)" ;; esac
+fi
+
 # Compose the spec + history line in python so nothing needs shell-escaping.
 SPEC="$(MSG="$MSG" TITLE="$TITLE" SOUND="$SOUND" LINK="$LINK" SUBTITLE="$SUBTITLE" \
         IMAGE="$IMAGE" GROUP="$GROUP" NID="$NID" URGENCY="$URGENCY" REPLY="$REPLY" \
         REPLY_SID="$REPLY_SID" ACTIONS="$(IFS=$'\x1f'; echo "${ACTIONS[*]:-}")" \
         NOTIF_ID="$NOTIF_ID" SOURCE="$SOURCE" CONTEXT="$CONTEXT" \
-        ORIGIN="${MIST_NOTIFY_SOURCE:-}" \
+        ORIGIN="${MIST_NOTIFY_SOURCE:-}" JOB="$JOB" DISCORD="$DISCORD" \
         python3 - <<'PY'
 import json, os, re, sys
 e = os.environ.get
@@ -211,6 +224,14 @@ if ctx:
     spec["context"] = ctx[-4000:]
 if e("ORIGIN"):
     spec["origin"] = e("ORIGIN")
+# The launchd job this call runs in (found above). "0" is no job, and
+# "application.*" is an app (the Console, a terminal). The Console dashboard
+# counts the banners of each job with this field.
+job = e("JOB") or ""
+if job and job != "0" and not job.startswith("application."):
+    spec["job"] = job
+if e("DISCORD") == "1":
+    spec["discord"] = True
 for k, env in (("subtitle", "SUBTITLE"), ("image", "IMAGE"), ("group", "GROUP"),
                ("id", "NID"), ("urgency", "URGENCY")):
     if e(env):
@@ -256,7 +277,14 @@ if [ "$DISCORD" = "1" ] && [ "$DRY" != "1" ]; then
   DM="$DM
 $MSG"; [ -n "$LINK" ] && case "$LINK" in http*|obsidian:*|things:*) DM="$DM
 <$LINK>";; esac
-  ( printf '%s' "$DM" | "$DIR/../bin/discord-dm" - >/dev/null 2>>"$HOME/Library/Logs/exobrain/discord-dm.log" & ) || true
+  # discord-dm applies the notify policy (the Console dashboard's switches,
+  # mutes and quiet hours). A time-sensitive alert goes through quiet hours.
+  DM_URGENT=0; [ "$URGENCY" = "timeSensitive" ] && DM_URGENT=1
+  # The job goes with it as the source: this subshell can outlive its parents,
+  # and discord-dm then finds no job in the process tree.
+  DM_SOURCE="${DISCORD_SEND_SOURCE:-}"
+  case "$JOB" in ""|0|application.*) ;; *) [ -z "$DM_SOURCE" ] && DM_SOURCE="$JOB" ;; esac
+  ( printf '%s' "$DM" | DISCORD_URGENT="$DM_URGENT" DISCORD_SEND_SOURCE="$DM_SOURCE" "$DIR/../bin/discord-dm" - >/dev/null 2>>"$HOME/Library/Logs/exobrain/discord-dm.log" & ) || true
 fi
 
 if [ "$DRY" = "1" ]; then

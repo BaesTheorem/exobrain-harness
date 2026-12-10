@@ -203,6 +203,8 @@ def test_guard_denies_instruction_file_writes_and_allows_routine_writes():
         f"{HOME}/.zshrc",
         f"{HOME}/Documents/mist-console/run-routine.sh",
         f"{HOME}/.local/bin/claude",
+        # A third party that can mute a watcher can hide what the watcher sees.
+        f"{HOME}/Library/Application Support/exobrain/notify-policy/policy.json",
     ]
     for p in denied:
         assert _run_guard("Write", {"file_path": p, "content": "x"}) == "deny", p

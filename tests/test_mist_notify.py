@@ -12,6 +12,7 @@ NOTIFY = Path(__file__).resolve().parent.parent / "mist-voice" / "bin" / "mist-n
 
 def run(*args, sid=None, env=None):
     e = {k: v for k, v in os.environ.items() if k not in ("MIST_CONSOLE_SESSION", "MIST_NOTIFY_CONTEXT", "MIST_NOTIFY_SOURCE")}
+    e["MIST_NOTIFY_JOB"] = ""           # no launchd lookup: a test run inside a job stays the same
     if sid:
         e["MIST_CONSOLE_SESSION"] = sid
     e.update(env or {})
@@ -71,3 +72,29 @@ def test_rejected_source_is_recorded_not_opened():
     assert spec["link"].startswith("console:notif.")
     assert spec["rejected"][0]["link"] == "file:///etc/passwd"
     assert "actions" not in spec
+
+
+def test_a_launchd_job_is_named_in_the_history_line():
+    spec = run("x", "--discord", env={"MIST_NOTIFY_JOB": "com.exobrain.demo-watch"})
+    assert spec["job"] == "com.exobrain.demo-watch" and spec["discord"] is True
+    for not_a_job in ("0", "application.com.exobrain.mist-console.1.2", ""):
+        spec = run("x", env={"MIST_NOTIFY_JOB": not_a_job})
+        assert "job" not in spec and "discord" not in spec
+
+
+def test_the_job_comes_from_the_environment_or_from_the_process_tree():
+    def bare(**env):
+        e = {k: v for k, v in os.environ.items() if k not in ("MIST_NOTIFY_JOB", "XPC_SERVICE_NAME")}
+        e.update(env)
+        out = subprocess.run([str(NOTIFY), "x", "--dry-run"], capture_output=True, text=True, env=e, check=True)
+        return json.loads(out.stdout.strip().splitlines()[-1]), e
+    # The first process of a job has the label in its environment.
+    spec, _ = bare(XPC_SERVICE_NAME="com.exobrain.demo-watch")
+    assert spec["job"] == "com.exobrain.demo-watch"
+    # A child has "0" there, so the script asks discord-dm, which reads the
+    # process tree. The answer depends on where the tests run (none in a chat,
+    # a label inside a job), so the check is that the two agree.
+    spec, e = bare(XPC_SERVICE_NAME="0")
+    tree = subprocess.run([str(NOTIFY.parent.parent.parent / "bin" / "discord-dm"), "--job"],
+                          capture_output=True, text=True, env=e, check=True).stdout.strip()
+    assert spec.get("job", "") == tree

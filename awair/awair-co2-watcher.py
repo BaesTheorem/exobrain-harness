@@ -10,7 +10,7 @@ alerts for HYSTERESIS_MIN minutes. Persists state in awair/state.json.
 
 Config:
   - harness .env (AWAIR_HOST, DISCORD_NOTIFY_CHAT_ID)
-  - ~/.claude/channels/discord/.env (DISCORD_BOT_TOKEN)
+  - the DM goes out through bin/discord-dm (token, notify policy, send log)
 Tunable constants below.
 
 INVARIANTS (do not break these in an edit):
@@ -34,8 +34,6 @@ HARNESS_DIR = Path(__file__).resolve().parent.parent
 STATE_FILE = Path(__file__).resolve().parent / "state.json"
 AIR_CSV = Path(__file__).resolve().parent / "air-log.csv"
 LOG_FILE = Path.home() / ".claude" / "channels" / "awair" / "co2-watcher.log"
-DISCORD_ENV = Path.home() / ".claude" / "channels" / "discord" / ".env"
-DISCORD_API = "https://discord.com/api/v10"
 
 CO2_WARN = 1000
 CO2_URGENT = 1500
@@ -198,48 +196,26 @@ def check_stale(now, state):
     save_state(state)
 
 
-def load_discord_token():
-    if not DISCORD_ENV.exists():
-        return None
-    for line in DISCORD_ENV.read_text().splitlines():
-        if line.startswith("DISCORD_BOT_TOKEN="):
-            return line.split("=", 1)[1].strip()
-    return None
-
-
 def notify_discord(channel_id, message):
-    """Send a DM to Alex via the bot. Best-effort: log and return on failure."""
-    token = load_discord_token()
-    if not token or not channel_id:
-        log("discord skip: missing token or DISCORD_NOTIFY_CHAT_ID")
+    """Send a DM to Alex through bin/discord-dm. That one sender applies the
+    notify policy (the switches, mutes and quiet hours of the MIST Console
+    dashboard) and copies the message into the bot's conversation log.
+    Shelled out, not imported: top-level dirs are islands.
+    Best-effort: log and return on failure."""
+    if not channel_id:
+        log("discord skip: missing DISCORD_NOTIFY_CHAT_ID")
         return
-    url = f"{DISCORD_API}/channels/{channel_id}/messages"
-    body = json.dumps({"content": message}).encode()
-    req = urllib.request.Request(
-        url,
-        data=body,
-        method="POST",
-        headers={
-            "Authorization": f"Bot {token}",
-            "Content-Type": "application/json",
-            "User-Agent": "DiscordBot (https://exobrain.local, 1.0)",
-        },
-    )
     try:
-        with urllib.request.urlopen(req, timeout=8) as r:
-            sent = json.load(r)
-    except Exception as e:
+        r = subprocess.run([str(HARNESS_DIR / "bin" / "discord-dm"), "-"], input=message, text=True,
+                           capture_output=True, timeout=30)
+    except Exception as e:  # noqa: BLE001 -- an alert must never stop the logger
         log(f"discord send failed: {e}")
         return
-    # Copy into the bot's conversation log (claude-bot/bin/discord-record).
-    # Shelled out, not imported: top-level dirs are islands. Best effort.
-    try:
-        record = Path(__file__).resolve().parents[1] / "claude-bot" / "bin" / "discord-record"
-        subprocess.run([str(record), "--channel", str(channel_id), "--message-id",
-                        str(sent.get("id") or 0), "--source", "awair-co2-watcher", "--notify"],
-                       input=message, text=True, capture_output=True, timeout=15)
-    except Exception:  # noqa: BLE001 -- the log must never fail a send
-        pass
+    note = (r.stderr or "").strip()[-200:]
+    if r.returncode != 0:
+        log(f"discord send failed: {note or r.returncode}")
+    elif note:
+        log(note)   # the policy dropped or held it, and says why
 
 
 def in_active_hours(now):

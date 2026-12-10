@@ -1,17 +1,51 @@
 #!/usr/bin/env python3
-"""Send Alex a Discord DM through the MIST bot.
+"""Send Alex a Discord DM through the MIST bot, subject to the notify policy.
 
     discord-dm "message"            # text from the argument
     echo "message" | discord-dm -   # text from stdin
     discord-dm --check              # exit 0 if the token and channel are set
+    discord-dm --source             # print the source this call is counted as
+    discord-dm --job                # print the launchd label this call runs in, if any
+    discord-dm --decide             # print what the policy does with it now
+    echo "message" | discord-dm --gate
+                                    # for a sender that posts to Discord itself:
+                                    # exit 0 = send it, exit 3 = the policy took it
+    discord-dm --flush              # send the DMs held in quiet hours, as one digest
+    discord-dm --flush-now          # the same, but do not wait for quiet hours to end
+    discord-dm --discard-held       # drop the held DMs; the ledger keeps the count
+    discord-dm --help               # this text; an unknown --option sends nothing
 
 Token: DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env. Channel:
 DISCORD_NOTIFY_CHAT_ID in the harness .env. Discord caps a message at 2000
-characters, so longer text is cut. Exit 0 on send, 1 on any failure (logged to
-stderr), so a caller can treat it as best effort.
+characters, so longer text is cut. Exit 0 on send and when the policy drops or
+holds the message, 1 on a failed send (logged to stderr), so a caller can treat
+it as best effort.
 
 Do not read either .env to confirm the setup before a send: run --check. The
 unattended guard blocks any command that names a .env file.
+
+THE POLICY. Every notification DM goes through this file, so this is where the
+switches of the MIST Console dashboard take effect. The policy is
+~/Library/Application Support/exobrain/notify-policy/policy.json:
+
+    {"discord": {"enabled": true,
+                 "quiet": {"enabled": false, "start": "23:00", "end": "07:00"},
+                 "sources": {"com.exobrain.some-watch": {"send": false},
+                             "com.exobrain.other": {"mute_until": 1797000000}}}}
+
+A source is the launchd label of the job that sent the DM, "console" for a
+Console chat, or "shell". DISCORD_SEND_SOURCE overrides it. The label comes
+from the process tree and not from the environment: launchd puts the label in
+XPC_SERVICE_NAME for the process it starts, but macOS gives each child of that
+process XPC_SERVICE_NAME=0 (measured 2026-12-10). In quiet hours a DM is held
+and goes out in one digest when they end; DISCORD_URGENT=1 (mist-notify sets
+it for --urgency timeSensitive) sends at once. Each decision is one line in
+~/Library/Logs/exobrain/discord-dm.jsonl.
+
+INVARIANTS (do not break these in an edit):
+  - The policy fails open. A missing or broken policy file sends the DM.
+  - A held DM leaves the queue only after Discord accepts the digest.
+  - Standard library only: launchd jobs run this under several Pythons.
 """
 from __future__ import annotations
 
@@ -19,12 +53,21 @@ import json
 import os
 import subprocess
 import sys
+import time
 import urllib.request
+from collections.abc import Mapping
 from pathlib import Path
 
 HARNESS = Path(__file__).resolve().parent.parent
 BOT_ENV = Path.home() / ".claude/channels/discord/.env"
 RECORD = HARNESS / "claude-bot" / "bin" / "discord-record"
+POLICY_DIR = Path(os.environ.get(
+    "MIST_NOTIFY_POLICY_DIR", Path.home() / "Library/Application Support/exobrain/notify-policy"))
+POLICY = POLICY_DIR / "policy.json"
+HELD = POLICY_DIR / "held.jsonl"
+LEDGER = Path(os.environ.get("DISCORD_DM_LEDGER", Path.home() / "Library/Logs/exobrain/discord-dm.jsonl"))
+LEDGER_MAX = 4 * 1024 * 1024
+GATE_TAKEN = 3
 
 
 def env_value(path: Path, key: str) -> str | None:
@@ -44,19 +87,191 @@ def config() -> tuple[str | None, str | None]:
     return token, chan
 
 
-def record(channel_id, text, message_id=None, notify=False) -> None:
+# ---- who is sending ---------------------------------------------------------
+def _tool(argv: list[str]) -> str:
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=5, check=False).stdout
+    except Exception:  # noqa: BLE001  no answer = no job found; the caller falls back
+        return ""
+
+
+def _is_job(label: str) -> bool:
+    # "0" is a process launchd did not start as a job; "application.*" is an
+    # app LaunchServices started (the Console, a terminal).
+    return bool(label) and label != "0" and not label.startswith("application.")
+
+
+def launchd_job(env: Mapping[str, str] | None = None, pid: int | None = None, tool=_tool) -> str:
+    """The label of the launchd job this process runs in, or "".
+
+    The environment names the job only for the first process of the job (see
+    the module docstring). For each other process the record is the process
+    tree: the nearest ancestor whose pid `launchctl list` shows for a job."""
+    e: Mapping[str, str] = os.environ if env is None else env
+    own = (e.get("XPC_SERVICE_NAME") or "").strip()
+    if _is_job(own):
+        return own[:120]
+    parent: dict[str, str] = {}
+    for line in tool(["/bin/ps", "-axo", "pid=,ppid="]).splitlines():
+        a = line.split()
+        if len(a) == 2:
+            parent[a[0]] = a[1]
+    jobs: dict[str, str] = {}
+    for line in tool(["/bin/launchctl", "list"]).splitlines():
+        a = line.split("\t")
+        if len(a) == 3 and a[0].isdigit():
+            jobs[a[0]] = a[2]
+    p = str(pid or os.getpid())
+    for _ in range(64):                 # a process tree is not this deep; a loop in bad data ends here
+        label = jobs.get(p, "")
+        if label:
+            # The nearest launchd ancestor decides. If it is an app (the
+            # Console, a terminal), the call does not belong to a job.
+            return label[:120] if _is_job(label) else ""
+        p = parent.get(p, "")
+        if not p or p in ("0", "1"):
+            return ""
+    return ""
+
+
+def source_id(env: Mapping[str, str] | None = None, tool=_tool) -> str:
+    """The name this call is counted under in the policy and the ledger."""
+    e: Mapping[str, str] = os.environ if env is None else env
+    explicit = (e.get("DISCORD_SEND_SOURCE") or "").strip()
+    if explicit:
+        return explicit[:120]
+    job = launchd_job(e, tool=tool)
+    if job:
+        return job
+    if e.get("MIST_CONSOLE_SESSION"):
+        return "console"
+    return "shell"
+
+
+# ---- the policy -------------------------------------------------------------
+def load_policy(path: Path | None = None) -> dict:
+    try:
+        data = json.loads(Path(path or POLICY).read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _minutes(hhmm: object) -> int | None:
+    try:
+        h, m = str(hhmm).split(":")
+        h, m = int(h), int(m)
+    except ValueError:
+        return None
+    return h * 60 + m if 0 <= h < 24 and 0 <= m < 60 else None
+
+
+def in_quiet(quiet: dict, now: float) -> bool:
+    if not isinstance(quiet, dict) or not quiet.get("enabled"):
+        return False
+    start, end = _minutes(quiet.get("start")), _minutes(quiet.get("end"))
+    if start is None or end is None or start == end:
+        return False
+    lt = time.localtime(now)
+    t = lt.tm_hour * 60 + lt.tm_min
+    return start <= t < end if start < end else (t >= start or t < end)
+
+
+def decide(policy: dict, source: str, now: float | None = None, urgent: bool = False) -> tuple[str, str]:
+    """("send" | "off" | "muted" | "hold", reason)."""
+    now = time.time() if now is None else now
+    d = policy.get("discord")
+    if not isinstance(d, dict):
+        return "send", ""
+    if d.get("enabled") is False:
+        return "off", "Discord DMs are off for every source"
+    src = (d.get("sources") or {}).get(source)
+    if isinstance(src, dict):
+        if src.get("send") is False:
+            return "off", "this source is off"
+        try:
+            until = float(src.get("mute_until") or 0)
+        except (TypeError, ValueError):
+            until = 0
+        if until > now:
+            return "muted", "muted until " + time.strftime("%Y-%m-%d %H:%M", time.localtime(until))
+    if not urgent and in_quiet(d.get("quiet") or {}, now):
+        return "hold", "quiet hours"
+    return "send", ""
+
+
+# ---- the ledger and the held queue ------------------------------------------
+def ledger(action: str, source: str, text: str, **extra: object) -> None:
+    """One line for each decision. Best effort: a full disk must not stop a DM."""
+    try:
+        LEDGER.parent.mkdir(parents=True, exist_ok=True)
+        if LEDGER.exists() and LEDGER.stat().st_size > LEDGER_MAX:
+            lines = LEDGER.read_text(errors="replace").splitlines(keepends=True)
+            tmp = LEDGER.with_suffix(".tmp")
+            tmp.write_text("".join(lines[len(lines) // 2:]))
+            tmp.replace(LEDGER)
+        row = {"ts": time.time(), "source": source, "action": action, "chars": len(text),
+               "text": text[:600]}
+        sid = os.environ.get("MIST_CONSOLE_SESSION")
+        if sid:
+            row["sid"] = sid
+        origin = os.environ.get("MIST_NOTIFY_SOURCE")
+        if origin:
+            row["origin"] = origin[:120]
+        row.update({k: v for k, v in extra.items() if v not in (None, "")})
+        with open(LEDGER, "a") as f:
+            f.write(json.dumps(row) + "\n")
+    except OSError:
+        pass
+
+
+def hold(source: str, text: str) -> None:
+    POLICY_DIR.mkdir(parents=True, exist_ok=True)
+    with open(HELD, "a") as f:
+        f.write(json.dumps({"ts": time.time(), "source": source, "text": text}) + "\n")
+
+
+def read_held(path: Path | None = None) -> list[dict]:
+    out = []
+    try:
+        for line in Path(path or HELD).read_text().splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("text"):
+                out.append(row)
+    except OSError:
+        pass
+    return out
+
+
+def digest(rows: list[dict]) -> str:
+    """One DM that covers every held one. The first line of each, with its time."""
+    if len(rows) == 1:
+        at = time.strftime("%H:%M", time.localtime(rows[0].get("ts") or 0))
+        return f"(held in quiet hours since {at})\n{rows[0]['text']}"
+    first = time.strftime("%H:%M", time.localtime(min(r.get("ts") or 0 for r in rows)))
+    last = time.strftime("%H:%M", time.localtime(max(r.get("ts") or 0 for r in rows)))
+    head = f"**Held in quiet hours**: {len(rows)} alerts, {first} to {last}"
+    lines, used = [head], len(head)
+    for i, r in enumerate(rows):
+        parts = [p.strip() for p in str(r["text"]).splitlines() if p.strip()]
+        summary = " ".join(parts[:2])[:170]
+        entry = "`" + time.strftime("%H:%M", time.localtime(r.get("ts") or 0)) + "` " + summary
+        if used + len(entry) + 1 > 1800:
+            lines.append(f"and {len(rows) - i} more. The MIST Console dashboard has all of them.")
+            break
+        lines.append(entry)
+        used += len(entry) + 1
+    return "\n".join(lines)
+
+
+# ---- sending ----------------------------------------------------------------
+def record(channel_id, text, message_id=None, notify=False, source="shell") -> None:
     """Copy a sent message into the bot's conversation log (best effort).
     Shelled out, not imported: top-level dirs are islands."""
     try:
-        ppid = os.getppid()
-        parent = subprocess.run(["ps", "-o", "command=", "-p", str(ppid)],
-                                capture_output=True, text=True, timeout=5).stdout.split()
-        # The calling script, skipping the shell or interpreter that runs it.
-        skip = {"bash", "zsh", "sh", "env", "mist-launch"}
-        source = os.environ.get("DISCORD_SEND_SOURCE") or next(
-            (os.path.basename(w) for w in parent if "/" in w
-             and os.path.basename(w) not in skip
-             and not os.path.basename(w).lower().startswith("python")), "shell")
         cmd = [str(RECORD), "--channel", str(channel_id), "--source", source]
         if message_id:
             cmd += ["--message-id", str(message_id)]
@@ -67,13 +282,16 @@ def record(channel_id, text, message_id=None, notify=False) -> None:
         pass
 
 
-def send(text: str) -> bool:
+def post(text: str, source: str) -> str | None:
+    """Send to Discord. Returns the message id, or None on any failure."""
     token, chan = config()
     if not (token and chan):
         print("discord-dm: missing bot token or DISCORD_NOTIFY_CHAT_ID", file=sys.stderr)
-        return False
+        return None
     if len(text) > 2000:
         text = text[:1990] + "\n[...]"
+    if os.environ.get("DISCORD_DM_DRY_RUN"):       # tests: everything but the request
+        return "dry-run"
     req = urllib.request.Request(
         f"https://discord.com/api/v10/channels/{chan}/messages", method="POST",
         data=json.dumps({"content": text, "allowed_mentions": {"parse": []}}).encode(),
@@ -84,18 +302,121 @@ def send(text: str) -> bool:
             sent = json.load(resp)
     except Exception as e:  # noqa: BLE001  best effort: report and exit non-zero
         print(f"discord-dm: send failed: {e}", file=sys.stderr)
+        return None
+    record(chan, text, sent.get("id"), notify=True, source=source)
+    return str(sent.get("id") or "sent")
+
+
+def discard_held() -> int:
+    """Drop the held DMs without a send. The ledger keeps the count."""
+    rows = read_held()
+    if not rows:
+        return 0
+    HELD.unlink(missing_ok=True)
+    ledger("discarded", "discord-dm digest", digest(rows), count=len(rows))
+    return len(rows)
+
+
+def flush(now: float | None = None, force: bool = False) -> bool:
+    """Send the held DMs as one digest when quiet hours are over, or now when
+    `force` is set. True unless a send failed (the queue then stays as it was)."""
+    now = time.time() if now is None else now
+    rows = read_held()
+    if not rows:
+        return True
+    policy = load_policy()
+    found = policy.get("discord")
+    d: dict = found if isinstance(found, dict) else {}
+    if in_quiet(d.get("quiet") or {}, now) and not force:
+        return True
+    if d.get("enabled") is False:
+        return True                     # the master switch is off: keep them queued
+    # Take the queue first, so a DM that arrives during the send starts a new one.
+    taking = HELD.with_suffix(".sending")
+    try:
+        HELD.replace(taking)
+    except OSError:
+        return True
+    rows = read_held(taking)
+    mid = post(digest(rows), "discord-dm digest")
+    if not mid:
+        # Put them back in front of anything that arrived in the meantime.
+        later = HELD.read_text() if HELD.exists() else ""
+        tmp = HELD.with_suffix(".tmp")
+        tmp.write_text(taking.read_text() + later)
+        tmp.replace(HELD)
+        taking.unlink(missing_ok=True)
         return False
-    record(chan, text, sent.get("id"), notify=True)
+    taking.unlink(missing_ok=True)
+    ledger("digest", "discord-dm digest", digest(rows), count=len(rows), message_id=mid)
     return True
 
 
-if __name__ == "__main__":
-    if len(sys.argv) < 2:
+def send(text: str, gate_only: bool = False) -> int:
+    """Apply the policy, then send. Exit code for the process."""
+    source = source_id()
+    urgent = os.environ.get("DISCORD_URGENT") == "1"
+    action, why = decide(load_policy(), source, urgent=urgent)
+    if action in ("off", "muted"):
+        ledger(action, source, text, reason=why)
+        print(f"discord-dm: not sent ({why}; source {source})", file=sys.stderr)
+        return GATE_TAKEN if gate_only else 0
+    if action == "hold":
+        hold(source, text)
+        ledger("held", source, text, reason=why)
+        print(f"discord-dm: held ({why}; source {source})", file=sys.stderr)
+        return GATE_TAKEN if gate_only else 0
+    flush()                             # anything held goes out before the new DM
+    if gate_only:
+        ledger("passed", source, text)  # the caller sends it with its own request
+        return 0
+    mid = post(text, source)
+    ledger("sent" if mid else "failed", source, text, message_id=mid, urgent=urgent or None)
+    return 0 if mid else 1
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2:
         print(__doc__)
-        sys.exit(2)
-    if sys.argv[1] == "--check":
+        return 2
+    cmd = argv[1]
+    if cmd == "--check":
         token, chan = config()
         print(f"token: {'set' if token else 'MISSING'}, channel: {'set' if chan else 'MISSING'}")
-        sys.exit(0 if token and chan else 1)
-    msg = sys.stdin.read() if sys.argv[1] == "-" else " ".join(sys.argv[1:])
-    sys.exit(0 if msg.strip() and send(msg.strip()) else 1)
+        return 0 if token and chan else 1
+    if cmd == "--source":
+        print(source_id())
+        return 0
+    if cmd == "--job":                  # mist-notify records this with each banner
+        print(launchd_job())
+        return 0
+    if cmd == "--decide":
+        action, why = decide(load_policy(), source_id(), urgent=os.environ.get("DISCORD_URGENT") == "1")
+        print(action + (f" ({why})" if why else ""))
+        return 0
+    if cmd == "--flush":
+        return 0 if flush() else 1
+    if cmd == "--flush-now":            # the dashboard's "send now": quiet hours do not hold it
+        return 0 if flush(force=True) else 1
+    if cmd == "--discard-held":
+        print(f"discarded {discard_held()} held message(s)")
+        return 0
+    if cmd == "--gate":
+        msg = sys.stdin.read().strip()
+        return send(msg, gate_only=True) if msg else 0
+    if cmd in ("--help", "-h"):
+        print(__doc__)
+        return 0
+    # A lone word that has the form of an option is never a message. Before
+    # 2026-12-10 `discord-dm --help` sent the text "--help" as a DM.
+    if len(argv) == 2 and cmd.startswith("--") and cmd[2:].replace("-", "").isalpha() and cmd == cmd.lower():
+        print(f"discord-dm: unknown option {cmd}. Nothing was sent.", file=sys.stderr)
+        return 2
+    msg = sys.stdin.read() if cmd == "-" else " ".join(argv[1:])
+    if not msg.strip():
+        return 1
+    return send(msg.strip())
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
