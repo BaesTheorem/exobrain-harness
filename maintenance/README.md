@@ -380,3 +380,50 @@ drive path, RunAtLoad). The log is `~/Library/Logs/exobrain/plex-guard.log`.
 cp maintenance/com.alexhedtke.plex.plist ~/Library/LaunchAgents/
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.alexhedtke.plex.plist
 ```
+
+## ops-tick.sh (run history for launchd jobs, and the held Discord DMs)
+
+The background tick of the operations dashboard in the MIST Console. It does
+two steps, and each step is safe to repeat.
+
+1. `bin/launchd-history ingest` copies new job runs out of launchd's own log
+   into `~/Library/Application Support/exobrain/launchd-history/runs.db`.
+   launchd keeps no run history: `launchctl print` gives a run count and the
+   last exit code. But launchd writes one line when a job starts and one when
+   it ends, with the exit code, and the log holds approximately 9 hours. The
+   store keeps 35 days.
+2. `bin/discord-dm --flush` sends the DMs that quiet hours held, as one digest,
+   when quiet hours are over.
+
+A missed tick loses nothing. The ingest reads from the high-water mark in the
+store, and the held DMs stay in a file until Discord accepts the digest. With
+no network the digest waits for the next tick, and the script exits 0.
+
+```bash
+bin/launchd-history status                  # where the store is and what it holds
+bin/launchd-history runs com.exobrain.ops-tick --limit 20
+bin/launchd-history bins --hours 24 --bins 48   # the strips the dashboard draws
+```
+
+A run has one class:
+
+| Class | Definition |
+| --- | --- |
+| `ok` | exit 0 |
+| `defer` | exit 75: the job postponed itself |
+| `fail` | a different exit code |
+| `kill` | a signal or the system ended it |
+| `term` | stopped on request |
+| `run` | not ended |
+| `gone` | the process is not there and the log has no end line |
+
+### Run by
+
+`~/Library/LaunchAgents/com.exobrain.ops-tick.plist`, every 15 minutes and at
+load. The log is `~/Library/Logs/exobrain/ops-tick.log`, and it gets a line
+only when a step fails.
+
+```bash
+cp maintenance/com.exobrain.ops-tick.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.exobrain.ops-tick.plist
+```
