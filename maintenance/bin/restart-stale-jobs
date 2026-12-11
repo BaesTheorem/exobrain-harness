@@ -16,6 +16,11 @@
 # duel in progress). While busy they are reported and held. When idle (no
 # scene playing, no duel log write for 30 min) they restart like the others.
 #
+# Table Conductor: live.playing stays true after the stage page closes, so the
+# stage heartbeat decides. No heartbeat for 30 min means no page plays audio
+# (2026-12-11: a 4.5-day-old heartbeat held the job past the 24 h alert). The
+# restart resets the live selection, so it is read before and replayed after.
+#
 # Output, one line per stale job:
 #   restarted <label> (<deleted path>)
 #   held <label> (<deleted path>)
@@ -33,6 +38,11 @@ busy() {
     com.exobrain.table-conductor)
       curl -s -m 5 http://127.0.0.1:5040/api/state 2>/dev/null \
         | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["live"]["playing"] is False else 1)' \
+        && return 1
+      # Idle also when the stage page sent no heartbeat for 30 min, or none
+      # since the server started.
+      curl -s -m 5 http://127.0.0.1:5040/api/stage 2>/dev/null \
+        | python3 -c 'import json,sys; sys.exit(0 if (lambda a: a is None or a > 1800)(json.load(sys.stdin).get("age")) else 1)' \
         && return 1 ;;
     com.exobrain.mist-duel-brain)
       # Idle = no pending decision and no duel log write for 30 min.
@@ -42,6 +52,29 @@ busy() {
       [ "$pending" = "0" ] && [ -z "$recent" ] && return 1 ;;
   esac
   return 0
+}
+
+# Put Table Conductor's live selection back after a restart. Order matters:
+# scene, then music (it sets playing), then intensity, shuffle, and play.
+replay_tc() {
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    curl -s -m 2 http://127.0.0.1:5040/api/state >/dev/null 2>&1 && break
+    sleep 1
+  done
+  python3 -c '
+import json, sys
+live = json.loads(sys.argv[1])
+cmds = [{"type": "scene", "id": live.get("scene")},
+        {"type": "music", "state": live.get("music")},
+        {"type": "intensity", "value": live.get("intensity", 1)},
+        {"type": "shuffle", "on": bool(live.get("shuffle"))},
+        {"type": "play", "playing": bool(live.get("playing"))}]
+for c in cmds:
+    print(json.dumps(c))' "$1" | while IFS= read -r c; do
+    curl -s -m 5 -X POST -H 'Content-Type: application/json' -d "$c" \
+      http://127.0.0.1:5040/api/cmd >/dev/null 2>&1
+  done
 }
 
 for p in "$HOME"/Library/LaunchAgents/com.exobrain.*.plist "$HOME"/Library/LaunchAgents/com.mist.*.plist; do
@@ -62,6 +95,15 @@ for p in "$HOME"/Library/LaunchAgents/com.exobrain.*.plist "$HOME"/Library/Launc
     echo "held $label ($short)"
   elif [ "$DRY" -eq 1 ]; then
     echo "would restart $label ($short)"
+  elif [ "$label" = com.exobrain.table-conductor ]; then
+    live=$(curl -s -m 5 http://127.0.0.1:5040/api/state 2>/dev/null \
+      | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["live"]))' 2>/dev/null)
+    if launchctl kickstart -k "gui/$UID_N/$label" 2>/dev/null; then
+      [ -n "$live" ] && replay_tc "$live"
+      echo "restarted $label ($short)"
+    else
+      echo "FAILED $label ($short)"
+    fi
   elif launchctl kickstart -k "gui/$UID_N/$label" 2>/dev/null; then
     echo "restarted $label ($short)"
   else
