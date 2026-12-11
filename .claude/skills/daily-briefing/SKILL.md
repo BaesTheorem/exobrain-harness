@@ -68,18 +68,28 @@ Discovery lanes belong to the 09:00 `com.exobrain.job-scan` job (`job-search/run
 Follow the `/crm` skill's **Network scan** mode (mode 8). Create Things 3 tasks for overdue contacts. Do NOT list overdue contacts in the briefing -- Things 3 tasks are sufficient. Only mention a contact if you have new context from email/transcript/calendar.
 
 ### 11. News
-**Run the full `/news-briefing` skill, all phases, every time this briefing runs.** That means all 4 gathering subagents (global+interest, DC policy, KC local, prediction markets) plus Lead Editor synthesis. It is roughly 3 minutes of wall clock and ~150k tokens, and that is the cost of the briefing, not an optional extra.
+The news briefing is its own routine (`com.mist.routine.news-briefing`, 07:30, with retry slots). A full run takes approximately 10 minutes. It writes `News Briefings/YYYY-MM-DD.md` and sends it through `news-gate` before this briefing runs. This step reads that note. It runs the pipeline itself only when the routine left no note.
 
-Three things that are **not** reasons to skip it, because each has been tried:
-- Today's `News Briefings/YYYY-MM-DD.md` already exists. Run anyway and overwrite it; take the `tldr:` from the note you just wrote, not the old one.
-- Context or token pressure. If context is genuinely tight, the news run stays and something else gives.
-- It's a scheduled 8 AM launchd run rather than Alex asking. Same skill either way.
+From the harness root:
 
-The only acceptable degradation is a substantive one: if a gathering agent comes back empty (search down, source unreachable), write the sections you do have and say plainly in the note which beat failed.
+1. Run `news/bin/news-gate status` and act on the state it prints.
+   - `FRESH`: today's note exists and has its gate stamp. Go to 2.
+   - `RUNNING`: the routine is at work. Do the other steps of this briefing first, then run `news/bin/news-gate status --wait 540`. If the state is still `RUNNING`, do not start a second run: two runs write one note and cost two times. Write this line under the `#### News` heading and go on: `*The news briefing is still in progress. Its block comes at the end of this note when the note passes its checks.*` The `news-gate deliver` script appends the block.
+   - `UNVERIFIED`: a note exists with no gate stamp. Run `news/bin/news-gate check --fix` and repair what it reports, as Step 4 of the `/news-briefing` skill says.
+   - `STALE`: today's note is from before 04:00 (a manual run in the night), so it holds the news of the night before. Do as for `MISSING`, and write over the note.
+   - `MISSING`: no note and no run in progress. Invoke `/news-briefing` **directly in this session** with the Skill tool and run all of its steps. Do NOT wrap it in a general-purpose subagent: the skill starts its own gathering subagents, and a subagent of a subagent cannot address its parent, so the run deadlocks and never writes the note.
+2. Run `news/bin/news-gate summary`. It prints the `#### News` block: a link to the full note and its five summary lines, each with a source link. Paste the block into the briefing as printed. Do not rewrite the lines, and do not add news from memory or from a search.
+3. If today's daily note already has a `[[News Briefings/YYYY-MM-DD` link, the `news-gate deliver` script put the block at the end of the note because this briefing ran late. Do not write a second block.
 
-Invoke `/news-briefing` **directly in this session** via the Skill tool. Do NOT wrap it in a general-purpose subagent -- the skill spawns its own gathering subagents, and grandchildren can't address a wrapper parent, so the run deadlocks and never writes the note.
+The wait is 540 seconds because a foreground command stops at 600.
 
-Use 3-5 bullets drawn from the fresh briefing's `tldr:` and Washington section as the daily note's `#### News` content.
+When the state is `MISSING` or `STALE`, these are **not** reasons to skip the inline run, because each has been tried: context or token pressure (the news run stays and something else gives), and the fact that this is a scheduled launchd run and not a request from Alex. A note from an earlier day is never a substitute for today's.
+
+The only permitted degradation is a substantive one: if a gathering agent comes back empty (a source does not answer), the note says plainly which beat failed.
+
+*Superseded on 2026-12-11:* until then this step ran the full pipeline inline on every briefing run, with 4 gathering subagents, and wrote over a note that already existed. That rule came from runs that skipped the news to save tokens. It tied the news to the Calendar and Gmail preflight of this briefing, and a connector outage or a stopped run meant no news that day (3 of 60 days). The routine and the `MISSING` rule above replace it. One part of that rule stays as the `STALE` state: on 2026-08-14 the summary of an early manual run stood in the daily note all day, so a note from before 04:00 is written again.
+
+*Superseded on 2026-12-11, the same day:* the first form of this step ran the pipeline inline when the state was still `RUNNING` after 480 seconds. The pipeline then got its second readers and a full run went from 5 minutes to approximately 10, so that rule started a second run next to a healthy first one. Now a `RUNNING` state never starts a run, and `news-gate deliver` brings the block.
 
 ### 11b. Fantasy roster (deterministic, ~20 seconds)
 Run `python3 "/Users/alexhedtke/Documents/Exobrain harness/fantasy/bin/roster-news" --hours 36 --watch` and paste its
@@ -147,13 +157,7 @@ Weather goes FIRST (outside the briefing heading), then content under `### Morni
 - ...
 (Only list tasks created during this briefing run. Omit section if none.)
 
-#### News
-*Full briefing: [[News Briefings/YYYY-MM-DD|Today's news briefing]]*
-- [Top headline -- 1 sentence]
-- [Second headline -- 1 sentence]
-- [Washington: what moved and what stage it's at -- 1 sentence. Omit if nothing binding moved.]
-- [Interest area highlight -- 1 sentence]
-(3-5 lines max.)
+[the output of `news/bin/news-gate summary`, pasted as printed: the `#### News` header, the link to the full note, and five lines (Top, Washington, Kansas City, Orbit, Blind spot or Market), each with its source link]
 
 #### Fantasy
 [roster-news output: one bullet per player with news, or the italic no-news line]
