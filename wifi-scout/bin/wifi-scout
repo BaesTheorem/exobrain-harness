@@ -1,0 +1,15 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["duckdb>=1.1"]
+# ///
+"""wifi-scout: forecast the Wi-Fi speed and reliability of a venue with no visit. See ../README.md."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from wscout_cli import main  # noqa: E402 - the path line above must run first
+
+if __name__ == "__main__":
+    sys.exit(main())

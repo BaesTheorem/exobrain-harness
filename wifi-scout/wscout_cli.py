@@ -1,0 +1,526 @@
+"""wifi-scout: forecast the Wi-Fi speed and reliability of a venue with no visit.
+
+    wifi-scout discover              find venues around the configured center (OpenStreetMap + Overture Maps)
+    wifi-scout add NAME --address A  put one venue in by hand
+    wifi-scout pull                  download the Ookla speed-test tiles for the region (one time for each quarter)
+    wifi-scout scan [QUERY]          collect evidence for venues that have none yet (--all to do them again)
+    wifi-scout testimony --refresh   fetch Reddit threads again (slow: the archive paces each search)
+    wifi-scout rank                  the venues in order of the chance of a good session
+    wifi-scout show QUERY            one venue: forecast, what each source adds, the evidence, the quotes
+    wifi-scout measure QUERY         on site: measure the network and keep the result as ground truth
+    wifi-scout validate              forecasts against measurements, and blind line guesses against contracts
+    wifi-scout probe QUERY           ping the venue's own address from here, when a public record leaks one
+    wifi-scout sources               each source: what it gives, how fresh it is, what is blocked
+    wifi-scout config                show or change the center, the radius and the definition of a good session
+
+A good session: Wi-Fi exists, download and upload are at or above the needed
+speeds (25 and 5 Mbps by default), and the session has no dropout.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import Any
+
+import wscout_atlas
+import wscout_evidence as E
+import wscout_measure
+import wscout_model as M
+import wscout_ookla
+import wscout_oui
+import wscout_reviews
+import wscout_venues as V
+import wscout_whois
+from wscout_geo import haversine_m
+from wscout_paths import DAY, cache_dir, now, parse_iso, state_dir
+
+
+def _need(cfg: dict) -> dict[str, float]:
+    return {"down": float(cfg["need"]["down"]), "up": float(cfg["need"]["up"])}
+
+
+def _origin(cfg: dict) -> tuple[tuple[float, float], str]:
+    h = V.home()
+    return (h, "home") if h else ((cfg["center"][0], cfg["center"][1]), cfg["center_name"])
+
+
+def _select(venues: dict[str, dict], query: str | None, kind: str | None) -> list[dict]:
+    pick = V.find(query, venues) if query else list(venues.values())
+    return [v for v in pick if not kind or v["kind"] == kind]
+
+
+def _one(venues: dict[str, dict], query: str) -> dict | None:
+    hits = V.find(query, venues)
+    if len(hits) == 1:
+        return hits[0]
+    if not hits:
+        print(f"No venue matches '{query}'. Run `wifi-scout add` to put it in.")
+    else:
+        print(f"{len(hits)} venues match '{query}'. Use an id:")
+        for v in hits[:12]:
+            print(f"  {v['id']:46} {V.label(v)}")
+    return None
+
+
+def _atlas_scale(cfg: dict) -> dict[str, float]:
+    return M.trouble_scale_from_atlas(wscout_atlas.metro(cfg["center"][0], cfg["center"][1], fetch=False))
+
+
+def cmd_discover(a: argparse.Namespace) -> int:
+    if a.center:
+        lat, lon = (float(x) for x in a.center.split(","))
+        V.set_config(center=[lat, lon], center_name=a.name or "custom center")
+    if a.radius_km:
+        V.set_config(radius_m=a.radius_km * 1000.0)
+    cfg = V.config()
+    lat, lon, radius = cfg["center"][0], cfg["center"][1], cfg["radius_m"]
+    print(f"Center: {cfg['center_name']} ({lat:.4f}, {lon:.4f}), radius {radius / 1000:g} km")
+    venues = V.load()
+    found, where = V.discover(lat, lon, radius)
+    if found is None:
+        print(f"OpenStreetMap: no answer ({where})")
+    else:
+        venues, n = V.merge(venues, found)
+        print(f"OpenStreetMap: {len(found)} places, {n} new")
+    if not a.no_overture:
+        print("Overture Maps: reading the places files (approximately 80 s) ...", flush=True)
+        found, where = V.discover_overture(lat, lon, radius)
+        if found is None:
+            print(f"Overture Maps: no answer ({where})")
+        else:
+            venues, n = V.merge(venues, found)
+            print(f"Overture Maps release {where}: {len(found)} places, {n} new")
+    V.save(venues)
+    kinds: dict[str, int] = {}
+    for v in venues.values():
+        kinds[v["kind"]] = kinds.get(v["kind"], 0) + 1
+    print(f"{len(venues)} venues: " + ", ".join(f"{k} {n}" for k, n in sorted(kinds.items(), key=lambda kv: -kv[1])))
+    return 0
+
+
+def cmd_add(a: argparse.Namespace) -> int:
+    v = V.add_manual(a.name, a.address, a.kind, a.website or "")
+    if not v:
+        print(f"The geocoder did not find '{a.address}'.")
+        return 1
+    print(f"Added {v['id']}: {V.label(v)} ({v['lat']}, {v['lon']}). Next: wifi-scout scan {v['id']}")
+    return 0
+
+
+def cmd_pull(_: argparse.Namespace) -> int:
+    cfg = V.config()
+    added = wscout_ookla.pull_region(cfg["center"][0], cfg["center"][1], cfg["radius_m"] + 6000.0, log=print)
+    print(f"Ookla tiles added: {added}")
+    return 0
+
+
+def cmd_scan(a: argparse.Namespace) -> int:
+    cfg = V.config()
+    venues = V.load()
+    pick = _select(venues, a.query, a.kind)
+    if not (a.all or a.refresh or a.query):
+        pick = [v for v in pick if not E.path(v["id"]).exists()]
+    lat, lon = cfg["center"]
+    pick.sort(key=lambda v: haversine_m(lat, lon, v["lat"], v["lon"]))
+    if a.limit:
+        pick = pick[:a.limit]
+    if not pick:
+        print("Nothing to scan: every selected venue has evidence. Use --all to collect it again.")
+        return 0
+    if not wscout_ookla.tile_stats(lat, lon).get("covered"):
+        print("Note: no Ookla tiles for this region yet. Run `wifi-scout pull` and the speed-test source joins in.")
+    wscout_oui.registry()     # one download, before the workers start
+    states = tuple(cfg["states"])
+    done = failed = 0
+    with ThreadPoolExecutor(max_workers=max(1, a.workers)) as pool:
+        jobs = {pool.submit(E.gather, v, states, a.refresh, a.deep): v for v in pick}
+        for job in as_completed(jobs):
+            v = jobs[job]
+            done += 1
+            try:
+                ev = job.result()
+            except Exception as e:     # noqa: BLE001 - one venue must not stop the scan; the error is shown
+                failed += 1
+                print(f"{100 * done // len(pick):3d}% [{done}/{len(pick)}] {V.label(v)[:60]}: FAILED {type(e).__name__}: {e}")
+                continue
+            rf = ev.get("rf") or {}
+            got = [k for k in ("rf", "fcc", "erate", "leak") if ev.get(k)]
+            print(f"{100 * done // len(pick):3d}% [{done}/{len(pick)}] {V.label(v)[:60]}: "
+                  f"{rf.get('boxes_at', '?')} access points, sources {'+'.join(got) or 'none'}", flush=True)
+    wscout_atlas.metro(lat, lon)     # the provider record for the metro, one time each week
+    print(f"Scanned {done - failed} venues" + (f", {failed} failed" if failed else "") + ". Next: wifi-scout rank")
+    return 1 if failed and failed == done else 0
+
+
+def _forecasts(cfg: dict, venues: dict[str, dict], n: int, only_scanned: bool = True) -> list[dict]:
+    testimony = E.testimony_all(venues, cfg["laptopfriendly_city"], cfg["states"][0])
+    scale = _atlas_scale(cfg)
+    (olat, olon), _ = _origin(cfg)
+    measured = wscout_measure.summary(wscout_measure.load())
+    doubts = V.doubts(venues)
+    rows = []
+    for v in venues.values():
+        ev = E.bundle(v, testimony, doubts)
+        if only_scanned and not ev["scanned"]:
+            continue
+        fc = M.forecast(ev, _need(cfg), n=n, trouble_scale=scale)
+        rows.append({"venue": v, "ev": ev, "fc": fc, "km": round(haversine_m(olat, olon, v["lat"], v["lon"]) / 1000.0, 1),
+                     "measured": measured.get(v["id"])})
+    rows.sort(key=lambda r: (-r["fc"]["p_good"], -r["fc"]["down"]["p10"]))
+    return rows
+
+
+def cmd_rank(a: argparse.Namespace) -> int:
+    cfg = V.config()
+    venues = V.load()
+    rows = _forecasts(cfg, venues, n=1500)
+    if not rows:
+        print("No scanned venues. Run `wifi-scout discover`, then `wifi-scout scan`.")
+        return 1
+    total = len(rows)
+    if a.kind:
+        rows = [r for r in rows if r["venue"]["kind"] == a.kind]
+    if a.within:
+        rows = [r for r in rows if r["km"] <= a.within]
+    if a.min_confidence:
+        rows = [r for r in rows if r["fc"]["confidence"] >= a.min_confidence]
+    if a.no_chains:
+        chains = wscout_reviews.chain_names(venues)
+        rows = [r for r in rows if not wscout_reviews.is_chain(r["venue"], chains)]
+    rows = rows[:a.top] if a.top else rows
+    _, origin = _origin(cfg)
+    if a.json:
+        print(json.dumps([{"id": r["venue"]["id"], "name": r["venue"]["name"], "address": r["venue"].get("address", ""),
+                           "kind": r["venue"]["kind"], "km": r["km"], "measured": r["measured"],
+                           "lines": [f"{k}: {t}" for k, t in E.describe(r["ev"])], **r["fc"]} for r in rows], indent=1))
+        return 0
+    need = _need(cfg)
+    print(f"{len(rows)} of {total} scanned venues. Good session: {need['down']:g} Mbps down, {need['up']:g} up, no dropout. "
+          f"Distance from {origin}.")
+    print(f"{'#':>3} {'good':>5} {'conf':6} {'down p10/p50/p90':>18} {'up p50':>7} {'km':>5}  {'kind':9} venue")
+    for i, r in enumerate(rows, 1):
+        fc, v = r["fc"], r["venue"]
+        d = fc["down"]
+        seen = f"   measured {r['measured']['down']:g}/{r['measured']['up']} (n={r['measured']['n']})" if r["measured"] else ""
+        mark = " (closed?)" if fc["p_open"] < 1 else ""
+        print(f"{i:3d} {fc['p_good']:5.0%} {M.confidence_word(fc['confidence']):6} {d['p10']:5.0f}/{d['p50']:4.0f}/{d['p90']:5.0f}"
+              f"  {fc['up']['p50']:7.0f} {r['km']:5.1f}  {v['kind']:9} {V.label(v)[:64]}{mark}{seen}")
+    if any(r["fc"]["p_open"] < 1 for r in rows):
+        print("(closed?): the venue list has a different name at the same address. `wifi-scout show` names it.")
+    return 0
+
+
+def cmd_show(a: argparse.Namespace) -> int:
+    cfg = V.config()
+    venues = V.load()
+    v = _one(venues, a.query)
+    if not v:
+        return 1
+    testimony = E.testimony_all(venues, cfg["laptopfriendly_city"], cfg["states"][0])
+    ev = E.bundle(v, testimony, V.doubts(venues))
+    fc = M.forecast(ev, _need(cfg), drivers=True, trouble_scale=_atlas_scale(cfg))
+    if a.json:
+        print(json.dumps({"venue": v, "forecast": fc, "evidence": {k: ev.get(k) for k in ("rf", "fcc", "ookla", "erate", "leak",
+                                                                                        "testimony", "survey", "at")}}, indent=1))
+        return 0
+    (olat, olon), origin = _origin(cfg)
+    print(f"{V.label(v)}  [{v['kind']}]  {haversine_m(olat, olon, v['lat'], v['lon']) / 1000:.1f} km from {origin}")
+    if v.get("website"):
+        print(f"  {v['website']}")
+    hours = (v.get("tags") or {}).get("opening_hours")
+    if hours:
+        print(f"  Hours (OpenStreetMap): {hours}")
+    if not ev["scanned"]:
+        print("  No evidence collected yet: this forecast is the prior for the kind of venue. Run `wifi-scout scan`.")
+    need = _need(cfg)
+    print(f"\nChance of a good session: {fc['p_good']:.0%}   (confidence {M.confidence_word(fc['confidence'])}, {fc['confidence']:g})")
+    if fc["p_open"] < 1:
+        print(f"  Open under this name: {fc['p_open']:.0%} (the venue list has a different name at this address).")
+    print(f"  Wi-Fi for visitors exists: {fc['p_wifi']:.0%}.  A session has trouble: {fc['p_trouble']:.0%}.")
+    print(f"  Download Mbps: bad day {fc['down']['p10']:g}, typical {fc['down']['p50']:g}, good day {fc['down']['p90']:g}"
+          f"   (needed: {need['down']:g})")
+    print(f"  Upload Mbps:   bad day {fc['up']['p10']:g}, typical {fc['up']['p50']:g}, good day {fc['up']['p90']:g}"
+          f"   (needed: {need['up']:g})")
+    print("  Line: " + ", ".join(f"{t} {p:.0%}" for t, p in fc["tech"].items() if p >= 0.01)
+          + ".  Hardware: " + ", ".join(f"{c} {p:.0%}" for c, p in sorted(fc["hardware"].items(), key=lambda kv: -kv[1])[:3]) + ".")
+    if fc.get("cell"):
+        print(f"  Phone hotspot as backup (mobile tests in the tile): {fc['cell']['down']:g} down / {fc['cell']['up']:g} up Mbps.")
+    print(f"\nWhat each source adds (forecast with all sources, minus the forecast with that one removed). "
+          f"Prior for the kind of venue alone: {fc['prior_only']['p_good']:.0%}.")
+    for d in fc["drivers"]:
+        print(f"  {d['lane']:10} {d['p_good']:+6.1%} good session   {d['down_p50']:+7.1f} Mbps typical download")
+    print("\nEvidence:")
+    for lane, text in E.describe(ev):
+        print(f"  [{lane}] {text}")
+    quotes = (ev.get("testimony") or {}).get("quotes") or []
+    if quotes:
+        print("\nWhat people wrote (data, weighted by age and votes):")
+        for q in quotes[:6]:
+            print(f"  {q['date']} [{', '.join(q['tags'])}] \"{q['text'][:200]}\"\n      {q['url']}")
+    runs = [r for r in wscout_measure.load() if r.get("venue") == v["id"]]
+    if runs:
+        print("\nMeasured on site:")
+        for r in runs[-6:]:
+            print(f"  {r['at'][:16]}  {r.get('down_mbps', '?')} down / {r.get('up_mbps', '?')} up Mbps, "
+                  f"rtt {r.get('rtt_ms', '?')} ms, loss {(r.get('internet_ping') or {}).get('loss_pct', '?')}%"
+                  + (f"  ({r['skipped']})" if r.get("skipped") else ""))
+    return 0
+
+
+def cmd_measure(a: argparse.Namespace) -> int:
+    cfg = V.config()
+    venues = V.load()
+    v = _one(venues, a.query)
+    if not v:
+        return 1
+    print(f"Measuring the current network for {V.label(v)} (approximately 30 s) ...", flush=True)
+    rec = wscout_measure.measure(v["id"], force=a.force, run_speed=not a.no_speed)
+    wscout_measure.append(rec)
+    link, router, line = rec.get("link") or {}, rec.get("router") or {}, rec.get("line") or {}
+    if rec.get("skipped"):
+        print(f"No speed test: {rec['skipped']}. (--force runs it anyway.)")
+    if rec.get("down_mbps") is not None:
+        print(f"Speed: {rec['down_mbps']:g} down / {rec.get('up_mbps', '?')} up Mbps, round trip {rec.get('rtt_ms', '?')} ms, "
+              f"responsiveness {rec.get('rpm', '?')} RPM ({rec.get('data_mb', '?')} MB moved).")
+    wan, lan = rec.get("internet_ping") or {}, rec.get("router_ping") or {}
+    print(f"Loss: {wan.get('loss_pct', '?')}% to the internet, {lan.get('loss_pct', '?')}% to the router. "
+          f"Round-trip spread: {wan.get('stddev_ms', '?')} ms.")
+    if link:
+        print(f"Link: {link.get('phy', '?')}, channel {link.get('channel', '?')} ({link.get('band_ghz', '?')} GHz, "
+              f"{link.get('width_mhz', '?')} MHz), signal {link.get('rssi_dbm', '?')} dBm, noise {link.get('noise_dbm', '?')} dBm, "
+              f"link rate {link.get('rate_mbps', '?')} Mbps.")
+    print(f"Router: {router.get('vendor', '?')} ({router.get('cls', '?')}).  Line: {line.get('provider') or '?'}.")
+    if rec.get("down_mbps") is not None:
+        testimony = E.testimony_all(venues, cfg["laptopfriendly_city"], cfg["states"][0])
+        fc = M.forecast(E.bundle(v, testimony, V.doubts(venues)), _need(cfg), trouble_scale=_atlas_scale(cfg))
+        lo, hi = fc["down"]["p10"], fc["down"]["p90"]
+        where = "inside" if lo <= rec["down_mbps"] <= hi else "outside"
+        print(f"Forecast for download was {lo:g} to {hi:g} Mbps (typical {fc['down']['p50']:g}): the measurement is {where} that range.")
+    return 0
+
+
+def cmd_validate(_: argparse.Namespace) -> int:
+    cfg = V.config()
+    venues = V.load()
+    rows = _forecasts(cfg, venues, n=2000, only_scanned=False)
+    by_id = {r["venue"]["id"]: r for r in rows}
+    seen = wscout_measure.summary(wscout_measure.load())
+    print("1. Forecast against on-site measurements")
+    pairs = [(by_id[vid], m) for vid, m in seen.items() if vid in by_id]
+    if not pairs:
+        print("   No measurement yet. Each `wifi-scout measure <venue>` on site adds one. Until then the forecast is not checked.")
+    else:
+        inside = 0
+        for r, m in pairs:
+            d = r["fc"]["down"]
+            ok = d["p10"] <= m["down"] <= d["p90"]
+            inside += ok
+            print(f"   {V.label(r['venue'])[:48]:48} forecast {d['p10']:g}/{d['p50']:g}/{d['p90']:g}  measured {m['down']:g} (n={m['n']})"
+                  f"  {'inside' if ok else 'OUTSIDE'}")
+        print(f"   {inside} of {len(pairs)} measured venues are inside the 10% to 90% range (a calibrated forecast gets 8 of 10).")
+        rho = M.spearman([r["fc"]["down"]["p50"] for r, _ in pairs], [m["down"] for _, m in pairs])
+        print(f"   Rank correlation of typical download, forecast against measured: {rho if rho is not None else 'needs 3 venues'}")
+    print("\n2. Line guess with the contract hidden (libraries with an E-Rate contract on record)")
+    known = [r for r in rows if (r["ev"].get("erate") or {}).get("best")]
+    if not known:
+        print("   No venue with a contract on record in the scanned list.")
+    else:
+        blind = []
+        for r in known:
+            use = M.lanes_present(r["ev"]) - {"erate", "leak"}
+            p = M.tech_weights(r["ev"], use)["fiber"]
+            blind.append(p)
+            best = r["ev"]["erate"]["best"]
+            print(f"   {V.label(r['venue'])[:48]:48} contract {best['down_mbps']:g} Mbps {str(best.get('product'))[:18]:18}"
+                  f"  blind P(fiber) {p:.0%}")
+        others = [M.tech_weights(r["ev"], M.lanes_present(r["ev"]) - {"erate", "leak"})["fiber"]
+                  for r in rows if r["ev"]["scanned"] and r not in known]
+        print(f"   Mean blind P(fiber) for these {len(blind)} fiber lines: {sum(blind) / len(blind):.0%}."
+              + (f" For the {len(others)} other venues: {sum(others) / len(others):.0%}." if others else ""))
+        print("   The two numbers must differ for this check to show skill. In a city with fiber on every block they do not.")
+    return 0
+
+
+def cmd_probe(a: argparse.Namespace) -> int:
+    venues = V.load()
+    v = _one(venues, a.query)
+    if not v:
+        return 1
+    ev = E.load(v["id"]) or {}
+    hits = ev.get("leak")
+    if hits is None:
+        domain = wscout_whois.domain_of(v.get("website"))
+        hits = wscout_whois.leak(domain) if domain else None
+    if not hits:
+        print("No public record leaks an address for this venue, so there is nothing to ping.")
+        return 1
+    hit = hits[0]
+    print(f"Address from {hit['via']} on {hit['holder']}. 20 pings to it and to a control target ...", flush=True)
+    res = wscout_whois.ping_stats(hit["ip"])
+    for name in ("target", "control"):
+        r = res.get(name) or {}
+        print(f"  {name:8} loss {r.get('loss_pct', '?')}%  avg {r.get('avg_ms', '?')} ms  spread {r.get('stddev_ms', '?')} ms")
+    if (res.get("target") or {}).get("received") == 0:
+        print("  No reply from the address. Many routers ignore ping, so this is not evidence that the line is down.")
+    return 0
+
+
+def cmd_testimony(a: argparse.Namespace) -> int:
+    cfg = V.config()
+    if a.refresh:
+        wscout_reviews.reddit_refresh(cfg["subreddits"], max_age_days=0.0 if a.force else 30.0, log=print)
+    venues = V.load()
+    t = E.testimony_all(venues, cfg["laptopfriendly_city"], cfg["states"][0])
+    hit = [(vid, x) for vid, x in t.items() if x.get("weights") or x.get("laptopfriendly")]
+    docs = len(wscout_reviews.reddit_docs())
+    print(f"{docs} Reddit posts and comments on file. {len(hit)} of {len(venues)} venues have testimony.")
+    for vid, x in sorted(hit, key=lambda kv: -sum((kv[1].get("weights") or {}).values()))[:a.top]:
+        lf = x.get("laptopfriendly")
+        print(f"  {V.label(venues[vid])[:52]:52} {x.get('weights') or {}}" + (f"  directory Wi-Fi: {lf['wifi']}" if lf else ""))
+    return 0
+
+
+def _age(path: Any) -> str:
+    try:
+        return f"{(now() - path.stat().st_mtime) / DAY:.0f} d old"
+    except OSError:
+        return "not fetched"
+
+
+def cmd_sources(_: argparse.Namespace) -> int:
+    cfg = V.config()
+    venues = V.load()
+    ev_dir = state_dir() / "evidence"
+    scanned = len(list(ev_dir.glob("*.json"))) if ev_dir.is_dir() else 0
+    lat, lon = cfg["center"]
+    ook = wscout_ookla.tile_stats(lat, lon)
+    quarters = ", ".join(f"{k} {(ook.get(k) or {}).get('quarters', ['-'])[0]}" for k in ("fixed", "mobile") if ook.get(k))
+    atlas = wscout_atlas.metro(lat, lon, fetch=False)
+    folder = state_dir() / "reddit"
+    reddit = sorted(folder.glob("*.json")) if folder.is_dir() else []
+    newest = max((parse_iso(m["at"]) or 0 for m in wscout_measure.load()), default=0)
+    rows = [
+        ("Venue list", f"{len(venues)} venues (OpenStreetMap, Overture Maps), {scanned} with evidence"),
+        ("Apple Wi-Fi database", "access points at an address: vendor class, count, channels. No account."),
+        ("IEEE vendor registry", "hardware vendor of each access point, " + _age(cache_dir() / "ieee-oui.json")),
+        ("FCC broadband records", "providers and technology for the census block (public Esri copy of the FCC data)"),
+        ("Ookla open data", f"speed-test tiles: {quarters}" if ook.get("covered") else "NOT PULLED: run `wifi-scout pull`"),
+        ("USAC E-Rate", "the contract speed of a library's line"),
+        ("DNS + routing records", "the venue's own address and provider, when its mail or site runs on its line"),
+        ("RIPE Atlas", f"{len(atlas.get('asns') or {})} access providers with probes in the metro" if atlas.get("probes")
+         else "not fetched yet (a scan fetches it)"),
+        ("Reddit (Arctic Shift archive)", f"{len(reddit)} keyword files" + (f", newest {_age(max(reddit, key=lambda f: f.stat().st_mtime))}"
+                                                                           if reddit else "")),
+        ("laptopfriendly.co", f"city page '{cfg['laptopfriendly_city']}'"),
+        ("On-site measurements", f"{len(wscout_measure.load())} runs" + (f", last {(now() - newest) / DAY:.0f} d ago" if newest else "")),
+    ]
+    for name, text in rows:
+        print(f"  {name:30} {text}")
+    print("\nBlocked or not built (see README.md for how to open each one):")
+    for name, text in (
+        ("WiGLE", "network names for each access point. Needs a free account and an API token."),
+        ("M-Lab NDT (BigQuery)", "speed tests for each provider and address block. Needs membership of the M-Lab discuss group."),
+        ("FCC National Broadband Map", "provider plans for one address. Its license forbids scripted access, so it is not used."),
+        ("Google Maps reviews", "review text and busy hours. No lane yet."),
+    ):
+        print(f"  {name:30} {text}")
+    return 0
+
+
+def cmd_config(a: argparse.Namespace) -> int:
+    changes: dict[str, Any] = {}
+    cfg = V.config()
+    if a.need_down or a.need_up:
+        changes["need"] = {"down": a.need_down or cfg["need"]["down"], "up": a.need_up or cfg["need"]["up"]}
+    if a.subreddit:
+        changes["subreddits"] = a.subreddit
+    if a.states:
+        changes["states"] = [s.upper() for s in a.states]
+    if a.laptopfriendly_city is not None:
+        changes["laptopfriendly_city"] = a.laptopfriendly_city
+    cfg = V.set_config(**changes) if changes else cfg
+    print(json.dumps(cfg, indent=1))
+    print(f"State directory: {state_dir()}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="wifi-scout", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("discover", help="find venues around the center")
+    s.add_argument("--center", help="LAT,LON of a public landmark (kept in the configuration)")
+    s.add_argument("--name", help="a name for the center")
+    s.add_argument("--radius-km", type=float)
+    s.add_argument("--no-overture", action="store_true", help="skip the Overture Maps source")
+    s.set_defaults(func=cmd_discover)
+    s = sub.add_parser("add", help="put one venue in by hand")
+    s.add_argument("name")
+    s.add_argument("--address", required=True)
+    s.add_argument("--kind", default="cafe", choices=V.KINDS)
+    s.add_argument("--website")
+    s.set_defaults(func=cmd_add)
+    s = sub.add_parser("pull", help="download the Ookla tiles for the region")
+    s.set_defaults(func=cmd_pull)
+    s = sub.add_parser("scan", help="collect evidence")
+    s.add_argument("query", nargs="?")
+    s.add_argument("--kind", choices=V.KINDS)
+    s.add_argument("--limit", type=int)
+    s.add_argument("--all", action="store_true", help="also venues that have evidence (uses the caches)")
+    s.add_argument("--refresh", action="store_true", help="ignore the caches")
+    s.add_argument("--deep", action="store_true", help="run the DNS source for every kind of venue")
+    s.add_argument("--workers", type=int, default=3)
+    s.set_defaults(func=cmd_scan)
+    s = sub.add_parser("rank", help="venues in order of the chance of a good session")
+    s.add_argument("--kind", choices=V.KINDS)
+    s.add_argument("--top", type=int, default=25)
+    s.add_argument("--within", type=float, help="km from home (or from the center when home is not known)")
+    s.add_argument("--min-confidence", type=float)
+    s.add_argument("--no-chains", action="store_true")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_rank)
+    s = sub.add_parser("show", help="one venue in full")
+    s.add_argument("query")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_show)
+    s = sub.add_parser("measure", help="on site: measure the current network for a venue")
+    s.add_argument("query")
+    s.add_argument("--force", action="store_true", help="run the speed test on a hotspot, a tunnel, or behind a login page")
+    s.add_argument("--no-speed", action="store_true", help="link, loss and router only")
+    s.set_defaults(func=cmd_measure)
+    s = sub.add_parser("validate", help="check the forecasts")
+    s.set_defaults(func=cmd_validate)
+    s = sub.add_parser("probe", help="ping a venue's leaked address")
+    s.add_argument("query")
+    s.set_defaults(func=cmd_probe)
+    s = sub.add_parser("testimony", help="what people wrote, by venue")
+    s.add_argument("--refresh", action="store_true")
+    s.add_argument("--force", action="store_true", help="with --refresh: fetch files that are less than 30 days old too")
+    s.add_argument("--top", type=int, default=25)
+    s.set_defaults(func=cmd_testimony)
+    s = sub.add_parser("sources", help="status of each source")
+    s.set_defaults(func=cmd_sources)
+    s = sub.add_parser("config", help="show or change the configuration")
+    s.add_argument("--need-down", type=float)
+    s.add_argument("--need-up", type=float)
+    s.add_argument("--subreddit", action="append")
+    s.add_argument("--states", nargs="+")
+    s.add_argument("--laptopfriendly-city")
+    s.set_defaults(func=cmd_config)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return int(args.func(args) or 0)
+    except KeyboardInterrupt:
+        return 130
+    except BrokenPipeError:
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
