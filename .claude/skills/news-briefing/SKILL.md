@@ -360,6 +360,7 @@ A quoted headline is the page's headline when the gate can read the page, and th
 - **WARN name-not-found**: a capitalized word of the item is on no page that the item links. Open the page with `news-fetch`. Use the page's word, or link the page that has the name. Keep the name only when the page states it in a form that the gate cannot match.
 - **WARN live-page-source**: the item cites a live page. Cite an article page or the official record for the claim when one exists (`news-feeds find`, `news-feeds links <id>`). When none exists, the warning stays.
 - **WARN budget**: move words between sections when the note is far from the budgets.
+- **WARN no-second-reader**: Step 5 has not run for this note. The warning goes when you record the replies of the readers.
 
 Run the gate again after your edits. Two rounds is normal and three is the limit. A FAIL that survives three rounds means the item goes: remove it and run the gate one more time. `GATE DEFERRED` means the network dropped: wait one minute and run the gate again.
 
@@ -399,7 +400,7 @@ A script can test a link, a figure and a name. It cannot tell that "no alert cam
    Never correct a sentence from memory. Never dismiss a finding without the words of the page. A finding with the verdict NOT CHECKABLE needs no action: a page did not load for the reader.
 5. Run the gate again. The note is done when the gate prints `GATE PASS` with no `claim-unsupported` warning. The footer then says how many claims the readers tested and how many were corrected.
 
-One round of readers for each note: do not launch them a second time after your corrections. When a reader fails or its reply has no CLAIMS line, record the reply that you have and go on. When no reader replied, go on without them and say so in your last line. The footer then has no sentence about a second reader, which is the true state.
+One round of readers for each note: do not launch them a second time after your corrections. When a reader fails or its reply has no CLAIMS line, record the reply that you have and go on. When no reader replied, go on without them and say so in your last line. The `no-second-reader` warning then stays, and the footer tells the reader of the note that no second reader tested the prose. That is the true state, and it stops no note.
 
 ## Integration
 

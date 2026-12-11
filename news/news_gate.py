@@ -1016,6 +1016,13 @@ class Gate:
         """Show each finding of the second reader that is still open. The reader is a model: the editor reads the page again."""
         rv = nc.review(self.day, self.lines)
         if rv is None:
+            # The first note of this pipeline passed each script test with 5 sentences that its pages did not
+            # support. So a note that no reader tested says so: the editor sees it here, the reader in the footer.
+            self.rep.counts["claims_ran"] = False
+            self.rep.add("WARN", "no-second-reader", -1,
+                         "No second reader tested the prose against the cited pages. Do Step 5 of the skill "
+                         "(`news/bin/news-gate claims --prompt 1` and `--prompt 2`, then `claims --record`). "
+                         "When no reader replied, go on: the footer says that no reader tested the note.")
             return
         for f in rv["open"]:
             at = f["line"] if f["line"] is not None else -1
@@ -1088,6 +1095,8 @@ class Gate:
         if c.get("claims_ran"):
             bits.append(f"A second reader (a model) tested {c.get('claims', 0)} claims against the cited pages: {c.get('claims_corrected', 0)} corrected, "
                         f"{c.get('claims_dismissed', 0)} dismissed after a second look, {c.get('claims_open', 0)} open")
+        elif c.get("claims_ran") is False:
+            bits.append("No second reader tested the prose against the cited pages")
         line = f"*Verification: {'. '.join(bits)}. " + ("No open finding. " if not fails else f"{fails} finding(s) still open. ") + f"news-gate, {when}.*"
         self.mark_protected()
         for i in range(len(self.lines) - 1, max(-1, len(self.lines) - 12), -1):

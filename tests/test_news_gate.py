@@ -641,9 +641,23 @@ def test_second_reader_findings_are_warnings_until_the_sentence_changes(world2):
     assert "tested 40 claims against the cited pages: 1 corrected, 1 dismissed after a second look, 0 open" in world2.read_text()
 
 
-def test_no_reader_record_means_no_word_about_claims(world2):
-    ng.Gate(world2, fix=True).run()
-    assert "second reader" not in world2.read_text()
+def footer_of(note):
+    return next(ln for ln in reversed(note.read_text().splitlines()) if ln.startswith("*Verification:"))
+
+
+def test_a_note_that_no_reader_tested_says_so(world2):
+    rep = ng.Gate(world2, fix=True).run()
+    assert len(found(rep, "WARN", "no-second-reader")) == 1
+    assert not found(rep, "FAIL", "no-second-reader"), "a warning: it stops no note"
+    assert "No second reader tested the prose against the cited pages. " in footer_of(world2)
+    assert "A second reader" not in footer_of(world2)
+
+    # the readers reply: the warning goes, and the footer gives their counts
+    ng.nc.record(DAY, "CLAIMS: 40\nSUPPORTED: 40\n", world2.read_text().splitlines())
+    rep = ng.Gate(world2, fix=True).run()
+    assert not found(rep, "WARN", "no-second-reader")
+    assert "A second reader (a model) tested 40 claims against the cited pages: 0 corrected" in footer_of(world2)
+    assert "No second reader" not in footer_of(world2)
 
 
 def test_summary_block_is_the_note_s_own_lines(world2, monkeypatch):

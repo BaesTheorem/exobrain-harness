@@ -68,6 +68,8 @@ The gate has three levels. FIXED is a repair that needs no judgment, done only w
 
 A script can find a number or a name on a page. It cannot tell that a sentence gives two events in the incorrect sequence. `news-gate claims --prompt 1` and `--prompt 2` print the instructions for two readers (models). Each one reads half of the note and each page that its items cite, and reports each statement that the pages do not support. `claims --record` stores the two replies. The gate then shows each open finding as a WARN with the words of the page.
 
+When no reader tested a note, the gate prints the WARN `no-second-reader` and the footer of the note says so. The warning does not stop the note, because the script tests still apply to it.
+
 Each finding goes to the editor. The editor reads the page first, and then does one of these actions:
 
 - Correct the sentence.
