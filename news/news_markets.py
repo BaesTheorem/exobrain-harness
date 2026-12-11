@@ -505,15 +505,22 @@ def table_row(q: dict, story: str = "") -> str:
             f"{q['source']} ({depth}{thin}) | {story or ''} |")
 
 
+def _points(shown: str) -> str:
+    """The unit word for a printed change: '+1' and '-1' take "point"."""
+    return "point" if shown.lstrip("+-") == "1" else "points"
+
+
 def context_line(q: dict) -> str:
     """The "Prediction market context" line under a story."""
     name = md_cell(q["question"])
     side = "" if q["outcome"].lower() == "yes" else f" ({md_cell(q['outcome'])})"
     bits = []
     if q["d1"] is not None:
-        bits.append(f"{pts(q['d1'])} points in 24 h")
+        d1 = pts(q["d1"])
+        bits.append(f"{d1} {_points(d1)} in 24 h")
     if q["d7"] is not None:
-        bits.append(f"{pts(q['d7'])} {'in' if bits else 'points in'} 7 d")
+        d7 = pts(q["d7"])
+        bits.append(f"{d7} {'in' if bits else _points(d7) + ' in'} 7 d")
     change = ", ".join(bits) or "a new market: no change data yet"
     thin = " Thin market." if q.get("thin") else ""
     return f"**Prediction market context:** [{name}]({q['url']}){side} on {q['source']}: {pct(q['price'])} ({change}).{thin}"

@@ -654,6 +654,15 @@ def test_context_line_has_no_placeholder_for_a_change_that_the_api_does_not_give
     assert "(+5 points in 7 d)" in nm.context_line(nm.pm_quote(_gamma_market("week", "Week only?", 0.4, d7=0.05), SOLO))
 
 
+def test_context_line_writes_point_for_a_change_of_one():
+    """12-11: the public page showed "+1 points in 24 h"."""
+    one = nm.context_line(nm.pm_quote(_gamma_market("one", "One point?", 0.4, d1=0.01, d7=-0.01), SOLO))
+    assert "(+1 point in 24 h, -1 in 7 d)" in one
+    assert "(-1 point in 7 d)" in nm.context_line(nm.pm_quote(_gamma_market("week-one", "Week of one?", 0.4, d7=-0.01), SOLO))
+    assert "(+1.5 points in 24 h, 0 in 7 d)" in nm.context_line(nm.pm_quote(_gamma_market("more", "More?", 0.4, d1=0.015, d7=0.0), SOLO))
+    assert "(0 points in 24 h" in nm.context_line(nm.pm_quote(_gamma_market("flat", "Flat?", 0.4, d1=0.0, d7=0.02), SOLO))
+
+
 # ---------------------------------------------------------------- the second reader
 
 nc = ng.nc
