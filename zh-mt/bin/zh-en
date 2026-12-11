@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Offline Chinese-to-English machine translation (Argos zh-en model on CTranslate2).
+# Usage: zh-en "中文文本" | echo "中文文本" | zh-en [--log FILE.jsonl]
+# See zh-mt/README.md.
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+exec "$DIR/.venv/bin/python" -I "$DIR/zh_en.py" "$@"
