@@ -1,7 +1,8 @@
-"""Tests for news/news_share.py and news/news_page.py: the shared edition of the news note and its page.
+"""Tests for news/news_share.py and news/news_page.py: the shared edition of the news note and its pages.
 
 The note is planted text. It has lines that are for the one reader of the note (a "For you" line, lines in
-the second person, a vault link) next to lines that only quote the word "you". No test reaches the network.
+the second person, a vault link, a callout) next to lines that only quote the word "you". No test reaches
+the network.
 """
 
 import json
@@ -9,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
 import pytest
@@ -278,6 +280,66 @@ def test_personal(line, why):
     assert ns.personal(line) == why
 
 
+CALLOUT_NOTE = NOTE.replace(
+    "It is the first such vote since the midterms.\n",
+    "It is the first such vote since the midterms.\n\n> [!alex] correction\n> The count was 214, I watched it.\n> Ask the office.\n\nThe Senate has no date for it.\n",
+).replace(
+    "- **KC plans large incentive zones.**",
+    "> [!alex]\n> Call the clerk about this one.\n- **KC plans large incentive zones.**")
+
+
+def test_callout_and_its_lines_are_left_out_of_a_story_and_of_the_local_list():
+    ed = render(CALLOUT_NOTE)
+    text = flat(ed)
+    for words in ("[!alex]", "I watched it", "Ask the office", "Call the clerk"):
+        assert words not in text, words
+    assert ed.stories[1].text == ["Four Republicans voted yes. The resolution goes to the Senate.",
+                                  "It is the first such vote since the midterms.", "The Senate has no date for it."]
+    assert [it.headline for it in ed.items][1] == "KC plans large incentive zones."
+    why = {lo.text: lo.why for lo in ed.left_out}
+    assert why["> [!alex] correction"] == "is a callout" and why["> Ask the office."] == "part of a callout that was left out"
+    assert why["> [!alex]"] == "is a callout" and why["> Call the clerk about this one."] == "part of a callout that was left out"
+    assert "[!alex]" not in npg.page(ed) and "Call the clerk" not in npg.page(ed)
+
+
+def test_shared_hash_changes_with_a_shared_section_and_with_no_other_text():
+    lines = NOTE.splitlines()
+    h = ns.shared_hash(lines)
+    assert len(h) == 64 and h == ns.shared_hash([ln + "  " for ln in lines])            # space at a line end is not text
+    assert ns.shared_hash(NOTE.replace("Four Republicans voted yes", "Five Republicans voted yes").splitlines()) != h
+    assert ns.shared_hash(NOTE.replace("Kansans cannot file claims", "Kansans can file claims").splitlines()) != h
+    assert ns.shared_hash(NOTE.replace("One rule is final", "Two rules are final").splitlines()) == h      # Washington
+    assert ns.shared_hash(NOTE.replace("08:44 (pass)", "09:30 (pass)").splitlines()) == h                 # the stamp
+    assert ns.shared_lines(lines)[0] == "## Top Stories" and "## Kansas City" in ns.shared_lines(lines)
+    assert not [ln for ln in ns.shared_lines(lines) if "private item" in ln or "few outlets" in ln]
+
+
+def test_edition_data_loads_again_as_the_same_edition():
+    ed = render()
+    data = json.loads(json.dumps(ns.as_dict(ed), ensure_ascii=False))
+    assert data["schema"] == ns.SCHEMA and "left_out" not in data
+    again = ns.from_dict(data)
+    assert again.left_out == [] and ns.as_dict(again) == ns.as_dict(ed)
+    assert again.stories[1].market.percent == 68.5 and again.stories[0].sources[0] == ("AP", AP)
+    assert npg.page(again) == npg.page(ed)
+    data["later"] = 1
+    data["stories"][0]["later"] = 1
+    data["stories"][0]["frames"][0]["later"] = 1
+    assert ns.as_dict(ns.from_dict(data)) == ns.as_dict(ed)           # a key from a later version is not an error
+    for bad in ({**data, "schema": ns.SCHEMA + 1}, {"stories": []}, [], "x"):
+        with pytest.raises(ValueError):
+            ns.from_dict(bad)
+
+
+def test_private_terms_come_from_the_share_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEWS_STATE_DIR", str(tmp_path))
+    assert ns.private_terms() == ()
+    (tmp_path / "share-config.json").write_text(json.dumps({"private_terms": ["Velyka", " ", "", 12]}))
+    assert ns.private_terms() == ("Velyka", "12")
+    (tmp_path / "share-config.json").write_text("not json")
+    assert ns.private_terms() == ()
+
+
 def test_checks_read_the_gate_stamp_and_the_gate_line():
     c = render().checks
     assert (c.passed, c.at, c.dead_links, c.second_reader) == (True, "08:44", 0, True)
@@ -300,7 +362,7 @@ def test_note_with_no_shared_section_gives_an_empty_edition():
 VOID = {"meta", "link", "br", "hr", "img", "input"}
 TAGS = {"html", "head", "meta", "title", "link", "script", "body", "header", "div", "a", "svg", "path", "circle", "span",
         "button", "main", "p", "h1", "h2", "h3", "time", "nav", "ol", "ul", "li", "section", "article", "i", "strong",
-        "em", "progress", "footer"}
+        "em", "footer"}
 
 
 class Walk(HTMLParser):
@@ -374,19 +436,21 @@ def test_page_shows_the_parts_of_a_story():
     page = npg.page(render())
     assert "<title>MIST News: Friday, December 11, 2026</title>" in page
     assert '<time datetime="2026-12-11">Friday, December 11, 2026</time>' in page
-    assert page.count('<article class="story border" id="s') == 3 and page.count('<li class="item">') == 3
-    assert (page.count('class="frame l-lean-left"'), page.count('class="frame l-right"'), page.count('class="frame l-none"')) == (2, 1, 1)
-    cells = re.findall(r'<li class="(l-[a-z-]+)( empty)?"><span class="seg-name">[^<]+</span><span class="seg-n">(\d+)</span>', page)
-    assert cells == [("l-left", " empty", "0"), ("l-lean-left", "", "2"), ("l-center", " empty", "0"),
-                     ("l-lean-right", " empty", "0"), ("l-right", "", "1")]
+    assert page.count('<article class="story" id="s') == 3 and page.count('<li class="item">') == 3
+    assert page.count('<li class="frame">') == 4
+    # The lean is a position on five marks and a word. Lean Left is the second mark, Right the fifth, and no mark is set for "Not rated".
+    on = '<i class="on"></i>'
+    assert page.count(f'<span class="scale" aria-hidden="true"><i></i>{on}<i></i><i></i><i></i></span><span class="lean-name">Lean Left</span>') == 2
+    assert f'<span class="scale" aria-hidden="true"><i></i><i></i><i></i><i></i>{on}</span><span class="lean-name">Right</span>' in page
+    assert '<span class="lean"><span class="lean-name">Not rated</span></span>' in page
+    assert f'<span class="bars" aria-hidden="true">{on}{on}<i></i></span><strong class="level">Medium</strong>' in page
     assert '<span class="headline">“Portals are down”</span>' in page        # no link in the note, so none on the page
     assert f'<a class="headline" href="{AP}" rel="noopener">“Cyberattacks are affecting claims: what you need to know”</a>' in page
-    assert 'class="divergence d-medium"' in page and '<strong class="level">Medium</strong>' in page
-    assert '<span class="pct">68.5%</span><progress class="meter" value="68.5" max="100">68.5%</progress>' in page
-    assert '<span class="change">-4.5 points in 24 h, +3.5 in 7 d</span> <span class="thin">Thin market</span>' in page
+    assert '<span class="pct">68.5%</span><span class="question">' in page
+    assert '<span class="change">-4.5 points in 24\u00a0h, +3.5 in 7\u00a0d</span> <span class="thin">Thin market</span>' in page
     assert '<p class="note"><span class="label">Epistemic note</span> The outlets do not agree' in page
     assert '<a class="toc-local" href="#kc">Kansas City: 3 local stories</a>' in page
-    assert "Tested at 8:44 a.m. Central: no link is dead" in page and 'class="tested"' in page
+    assert "Tested at 8:44 a.m. Central: the link test found no dead link" in page and 'class="tested"' in page
 
 
 def test_market_line_of_another_shape_is_shown_as_the_note_has_it():
@@ -433,26 +497,131 @@ def test_link_takes_only_http_addresses_without_quotes():
         assert npg.link(bad, "t") == "t", bad
 
 
-def test_site_addresses_go_on_the_page_only_when_they_are_safe():
-    site = npg.Site(name="The Base Rate Times", motto="Update your priors.", url="https://site.example/news/2026-12-11/",
-                    counter="https://site.goatcounter.com/count", report="https://github.com/o/r/issues", archive="../")
-    page = npg.page(render(), site)
-    assert '<h1 class="nameplate">The Base Rate Times</h1>' in page and '<span class="motto">Update your priors.</span>' in page
+SITE = dict(name="The Base Rate Times", motto="Update your priors.", origin="https://site.example", base="/news/",
+            counter="https://site.goatcounter.com/count", report="https://github.com/o/r/issues", icon="/favicon.svg",
+            css_tag="abc123", noindex=True, home_name="Home Site", home="https://home.example/")
+
+
+def test_page_of_the_site_has_its_addresses_and_the_days_next_to_it():
+    page = npg.page(render(), npg.Site(**SITE), prev="2026-12-10", nxt="2026-12-12")
+    assert page.startswith("<!DOCTYPE html>\n" + npg.GENERATED + "\n")
+    assert '<h1 class="nameplate"><a href="/news/">The Base Rate Times</a></h1>' in page
+    assert '<span class="motto">Update your priors.</span>' in page
     assert '<link rel="canonical" href="https://site.example/news/2026-12-11/">' in page
+    assert '<meta property="og:url" content="https://site.example/news/2026-12-11/">' in page
+    assert '<meta property="og:title" content="The Base Rate Times: Friday, December 11, 2026">' in page
+    assert '<meta property="og:site_name" content="Home Site">' in page
+    assert '<a class="brand" href="https://home.example/"><span>Home Site</span></a>' in page
+    assert ('<p>The Base Rate Times is a public service of <a href="https://home.example/">Home Site</a>. It carries no advertising. '
+            '<a href="/news/feed.xml">Atom feed</a>.</p>') in page
+    assert '<meta name="robots" content="noindex, noarchive">' in page
+    assert '<link rel="alternate" type="application/atom+xml" title="The Base Rate Times" href="/news/feed.xml">' in page
+    assert '<link rel="icon" href="/favicon.svg">' in page and '<link rel="stylesheet" href="/news/news.css?v=abc123">' in page
     assert '<script data-goatcounter="https://site.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>' in page
     assert '<a href="https://github.com/o/r/issues" rel="noopener">Report it here</a>' in page
-    assert '<a href="../">Earlier editions</a>' in page
-    bad = npg.page(render(), npg.Site(url="javascript:x", counter='https://x.example/"><script>', report="mailto:a@b.example"))
-    assert "canonical" not in bad and "goatcounter" not in bad and "Report it here" not in bad
-    assert walk(bad).tags.count("script") == 2
+    assert '<a href="/news/archive/">Earlier editions</a>' in page and '<a href="/news/feed.xml">Atom feed</a>' in page
+    assert npg.RAIL_FIT in page and npg.RAIL_FIT not in npg.archive([render()], npg.Site(**SITE))   # only a page with a rail
+    assert ('<nav class="pager" aria-label="Other editions"><a rel="prev" href="/news/2026-12-10/">Earlier: Thursday, December 10</a>'
+            '<a href="/news/archive/">All editions</a><a rel="next" href="/news/2026-12-12/">Later: Saturday, December 12</a></nav>') in page
+    w = walk(page)
+    assert w.errors == [] and w.stack == [] and w.tags.count("script") == 3         # the two theme scripts and the counter
+    first = npg.page(render(), npg.Site(**SITE))
+    assert '<nav class="pager" aria-label="Other editions"><a href="/news/archive/">All editions</a></nav>' in first
+    assert first == npg.page(render(), npg.Site(**SITE))                           # no clock and no random value
+
+
+def test_page_that_stands_alone_has_no_address_of_a_site():
+    page = npg.page(render(), npg.Site(name="Draft"), prev="2026-12-10")
+    for words in ("canonical", "og:url", "feed.xml", "pager", "archive/", "robots", npg.GENERATED, 'rel="icon"'):
+        assert words not in page, words
+    assert '<h1 class="nameplate">Draft</h1>' in page and '<link rel="stylesheet" href="news.css">' in page
+
+
+def test_a_site_with_no_owner_names_none_and_the_mark_and_the_theme_key_come_from_the_site():
+    """12-11: the page code had one site's name and mark as its defaults."""
+    alone = npg.page(render(), npg.Site(name="Some News", mark='<svg class="brand-mark"></svg>'))
+    assert '<span class="brand"></span>' in alone and "brand-mark" not in alone          # no owner: no name and no mark
+    assert "<p>Some News carries no advertising.</p>" in alone and "public service" not in alone
+    assert '<meta property="og:site_name" content="Some News">' in alone
+    assert alone.count("localStorage.getItem('theme')") == 2 and "localStorage.setItem('theme',t)" in alone and "THEME_KEY" not in alone
+
+    owned = npg.page(render(), npg.Site(**SITE, mark='<svg class="brand-mark"><path d="M0 0"/></svg>\n', theme_key="site-theme"))
+    assert '<a class="brand" href="https://home.example/"><svg class="brand-mark"><path d="M0 0"/></svg><span>Home Site</span></a>' in owned
+    assert owned.count("'site-theme'") == 3 and "'theme'" not in owned
+    assert walk(owned).errors == []
+
+    for key in ("x');alert(1)//", "", "a b", "k" * 41):
+        text = npg.page(render(), npg.Site(**SITE, theme_key=key))
+        assert text.count("'theme'") == 3 and "alert(1)" not in text, key
+    assert "onerror" not in npg.page(render(), npg.Site(**SITE, mark="<img src=x onerror=y>"))    # a mark is SVG markup or nothing
+
+
+def test_site_addresses_go_on_the_page_only_when_they_are_safe():
+    bad = npg.Site(origin='https://x.example/"><script>', base='/news/"><script>', counter='https://x.example/"><script>',
+                   report="mailto:a@b.example", icon="//evil.example/i.svg", home="javascript:alert(1)", css_tag='1"><script>')
+    for text in (npg.page(render(), bad, prev='"><script>', nxt="2026-13-99x"), npg.archive([render()], bad)):
+        w = walk(text)
+        assert w.errors == [] and w.tags.count("script") == 2
+        for words in ("canonical", "goatcounter", "Report it here", "evil.example", "javascript:", "x.example", "pager", "?v="):
+            assert words not in text, words
+        assert '<span class="brand">' in text                                       # the home address was not safe: no link
+    assert npg.feed([render()], bad) == ""
+    # An origin with no folder, and a folder with no origin: the page says no public address
+    assert "canonical" not in npg.page(render(), npg.Site(origin="https://site.example"))
+    assert "canonical" not in npg.page(render(), npg.Site(base="/news/"))
+    assert npg.day_path(npg.Site(base="/news/"), "2026-12-11") == "/news/2026-12-11/" and npg.day_path(npg.Site(base="/news/"), "../x") == ""
+
+
+def test_archive_names_each_edition_with_the_newest_first():
+    older = render(NOTE.replace("Cyberattacks take down unemployment portals in at least 17 states", "An *older* story <b>"))
+    older.day = "2026-12-10"
+    page = npg.archive([older, render()], npg.Site(**SITE))
+    w = walk(page)
+    assert w.errors == [] and w.stack == [] and set(w.tags) <= TAGS
+    assert page.index('<a href="/news/2026-12-11/">') < page.index('<a href="/news/2026-12-10/">')
+    assert '<time datetime="2026-12-10">Thursday, December 10, 2026</time>' in page and "<span>2 editions</span>" in page
+    assert "<li>An <em>older</em> story &lt;b&gt;</li>" in page and "<li>House passes a fourth Iran war powers resolution, 213-208</li>" in page
+    assert '<link rel="canonical" href="https://site.example/news/archive/">' in page and "<title>The Base Rate Times: all editions</title>" in page
+    assert '<a href="/news/#method">How it is made</a>' in page and "Earlier editions" not in page
+    for words in PRIVATE:
+        assert words not in page, words
+    empty = npg.archive([], npg.Site(**SITE))
+    assert "No edition is out yet." in empty and "<span>0 editions</span>" in empty and walk(empty).errors == []
+
+
+def test_feed_is_well_formed_and_has_one_entry_for_each_edition():
+    summer = render()
+    summer.day, summer.checks.at = "2026-07-04", ""
+    summer.stories[1].title = '<House> & \x0b"Senate" pass'          # XML has no place for a control character
+    text = npg.feed([summer, render()], npg.Site(**SITE))
+    ns_ = {"a": "http://www.w3.org/2005/Atom"}
+    root = ET.fromstring(text)                                      # raises when the text is not well-formed XML
+    assert root.findtext("a:title", namespaces=ns_) == "The Base Rate Times"
+    assert root.findtext("a:id", namespaces=ns_) == "https://site.example/news/"
+    assert root.findtext("a:updated", namespaces=ns_) == "2026-12-11T08:44:00-06:00"
+    assert [ln.get("href") for ln in root.findall("a:link", ns_)] == ["https://site.example/news/", "https://site.example/news/feed.xml"]
+    entries = root.findall("a:entry", ns_)
+    assert [e.findtext("a:id", namespaces=ns_) for e in entries] == ["https://site.example/news/2026-12-11/", "https://site.example/news/2026-07-04/"]
+    assert [e.findtext("a:updated", namespaces=ns_) for e in entries] == ["2026-12-11T08:44:00-06:00", "2026-07-04T12:00:00-05:00"]
+    assert entries[0].findtext("a:title", namespaces=ns_) == "Friday, December 11, 2026"
+    assert (entries[1].findtext("a:summary", namespaces=ns_) or "").startswith('Cyberattacks take down unemployment portals in at least 17 states; <House> & "Senate" pass;')
+    for words in PRIVATE:
+        assert words not in text, words
+    assert text == npg.feed([render(), summer], npg.Site(**SITE))                  # the order of the input does not matter
+    many = []
+    for k in range(40):
+        ed = render()
+        ed.day = f"2026-{1 + k // 28:02d}-{1 + k % 28:02d}"
+        many.append(ed)
+    assert len(ET.fromstring(npg.feed(many, npg.Site(**SITE))).findall("a:entry", ns_)) == npg.FEED_DAYS
 
 
 @pytest.mark.parametrize("checks, words", [
     (dict(passed=True, at="08:44", dead_links=0, second_reader=True),
-     "Tested at 8:44 a.m. Central: no link is dead, each quoted headline was compared with the outlet's page or feed, "
+     "Tested at 8:44 a.m. Central: the link test found no dead link, each quoted headline was compared with the outlet's page or feed, "
      "and a second model compared each statement with the pages that it cites."),
     (dict(passed=True, at="13:05", dead_links=0, second_reader=False),
-     "Tested at 1:05 p.m. Central: no link is dead, and each quoted headline was compared with the outlet's page or feed. "
+     "Tested at 1:05 p.m. Central: the link test found no dead link, and each quoted headline was compared with the outlet's page or feed. "
      "No second model read the text today."),
     (dict(passed=True, at="00:07", dead_links=None, second_reader=None),
      "Tested at 12:07 a.m. Central: each quoted headline was compared with the outlet's page or feed."),
@@ -468,9 +637,10 @@ def test_page_of_a_note_that_did_not_pass_says_so():
 
 
 def test_small_helpers():
-    assert [npg.lean_class(x) for x in ("Left", "Lean Left", "Center", "Lean Right", "Right", "Not rated", "")] == [
-        "l-left", "l-lean-left", "l-center", "l-lean-right", "l-right", "l-none", "l-none"]
-    assert npg.long_date("2026-12-01") == "Tuesday, December 1, 2026"
+    assert npg.long_date("2026-12-01") == "Tuesday, December 1, 2026" and npg.short_date("2026-12-01") == "Tuesday, December 1"
+    assert npg.summary(render()).startswith("Cyberattacks take down") and len(npg.summary(render())) <= 280
+    long = render(NOTE.replace("Car bomb in central Kyiv kills at least four", "Word " * 80))
+    assert len(npg.summary(long)) <= 280 and npg.summary(long).endswith("...")
     assert npg.clock("12:00") == "12:00 p.m." and npg.clock("soon") == "soon"
     assert npg.plain("**Bold** and [a link](https://a.example/x) and *more*") == "Bold and a link and more"
     assert npg.inline("**Bold** <b> [a *link*](https://a.example/x)") == (
@@ -504,7 +674,7 @@ def test_command_render_json_is_the_edition_as_data(notes):
     data = json.loads(r.stdout)
     assert data["day"] == DAY and [st["n"] for st in data["stories"]] == [1, 2, 3]
     assert data["stories"][1]["market"]["percent"] == 68.5 and data["checks"]["passed"] is True
-    assert "left_out" not in data and len(data["items"]) == 3
+    assert "left_out" not in data and len(data["items"]) == 3 and data["schema"] == 1
     for words in PRIVATE:
         assert words not in r.stdout, words
 

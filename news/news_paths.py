@@ -40,6 +40,11 @@ def note_path(day: str | None = None) -> Path:
     return notes_dir() / f"{day or today()}.md"
 
 
+def share_config_path() -> Path:
+    """The private settings of the public page (news/share-config.example.json shows its form)."""
+    return state_dir() / "share-config.json"
+
+
 def today() -> str:
     return datetime.now().strftime("%Y-%m-%d")
 

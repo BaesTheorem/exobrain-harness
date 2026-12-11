@@ -1,0 +1,28 @@
+{
+ "publish": false,
+ "site": {
+  "name": "The Base Rate Times",
+  "motto": "Update your priors.",
+  "origin": "https://example.github.io",
+  "base": "/news/",
+  "home_name": "Example Site",
+  "home": "https://example.github.io/",
+  "icon": "/favicon.svg",
+  "report": "https://github.com/example/news/issues",
+  "counter": "",
+  "noindex": true,
+  "theme_key": "theme",
+  "source": ""
+ },
+ "repo": {
+  "remote": "https://github.com/example/news.git",
+  "clone": "",
+  "branch": "main",
+  "folder": ""
+ },
+ "commit": {"name": "news-publish", "email": "news-publish@localhost.invalid"},
+ "discord": {"enabled": false, "channel": "<channel id>", "silent": true, "until_hour": 21},
+ "private_terms": ["<a name>", "<a street address>"],
+ "backfill_days": 2,
+ "alert_after_min": 180
+}

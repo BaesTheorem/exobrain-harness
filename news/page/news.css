@@ -1,0 +1,180 @@
+/* The Base Rate Times: the look of the news pages. A newspaper front page: white paper, black serif type,
+   hairline rules, one spot color. The rules of the look are in news/DESIGN.md of the exobrain-harness repository.
+   On the site this file is a copy: the publish step writes it again from news/page/news.css. */
+@font-face{font-family:"Libre Franklin";font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/libre-franklin-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:"Libre Franklin";font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/libre-franklin-latin.woff2) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:"Newsreader";font-style:italic;font-weight:400 600;font-display:swap;src:url(fonts/newsreader-italic-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:"Newsreader";font-style:italic;font-weight:400 600;font-display:swap;src:url(fonts/newsreader-italic-latin.woff2) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:"Newsreader";font-style:normal;font-weight:300 800;font-display:swap;src:url(fonts/newsreader-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:"Newsreader";font-style:normal;font-weight:300 800;font-display:swap;src:url(fonts/newsreader-latin.woff2) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+:root{
+  /* the palette: five tokens */
+  --paper:#FFFFFF;--ink:#121212;--soft:#595959;--hair:#D6D6D6;--accent:#0B6E6E;
+  --wash:color-mix(in srgb,var(--ink) 5%,var(--paper));   /* a tint of ink on paper, not a sixth color */
+  /* spacing: steps of 8 px, and one half step */
+  --s1:4px;--s2:8px;--s3:16px;--s4:24px;--s5:32px;--s6:48px;
+  --serif:"Newsreader",Georgia,"Times New Roman",serif;--sans:"Libre Franklin","Franklin Gothic Medium","Helvetica Neue",Arial,sans-serif;
+}
+html{color-scheme:light}
+html[data-theme="dark"]{color-scheme:dark;--paper:#0C0C0D;--ink:#ECECEA;--soft:#A6A6A3;--hair:#303032;--accent:#5CC6BF}
+/* with scripts off no theme is set: then the device decides */
+@media(prefers-color-scheme:dark){html:not([data-theme]){color-scheme:dark;--paper:#0C0C0D;--ink:#ECECEA;--soft:#A6A6A3;--hair:#303032;--accent:#5CC6BF}}
+*{box-sizing:border-box;border-radius:0}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--serif);font-size:1.0625rem;line-height:1.55;-webkit-font-smoothing:antialiased;font-optical-sizing:auto}
+h1,h2,h3{font-family:var(--serif);font-weight:700;line-height:1.1;letter-spacing:-.012em;margin:0}
+a{color:inherit;text-decoration:underline;text-decoration-color:var(--hair);text-decoration-thickness:1px;text-underline-offset:3px}
+a:hover{text-decoration-color:var(--accent);color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer;padding:0}
+ul,ol{margin:0;padding:0;list-style:none}
+.label,.kicker,.dateline,.bar,.tested,.lean,.market-meta,.sources,.toc-local,.foot,.about,.pager{font-family:var(--sans)}
+.skip{position:absolute;left:-999px;top:var(--s2);padding:var(--s2) var(--s3);background:var(--paper);font-family:var(--sans);font-size:.8rem;z-index:2}
+.skip:focus{left:var(--s3)}
+
+/* bar */
+.bar{border-bottom:1px solid var(--hair)}
+.bar-in{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);max-width:1200px;margin:0 auto;padding:var(--s2) var(--s4);min-height:48px}
+.brand{display:flex;align-items:center;gap:var(--s2);min-height:var(--s5);font-size:.72rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none}
+.brand-mark{width:20px;height:18px}
+.brand-mark path{fill:var(--ink);stroke:var(--ink);stroke-width:9}
+.brand-mark .m2{opacity:.72}.brand-mark .m3{opacity:.46}
+.bar-links{display:flex;align-items:center;gap:var(--s3)}
+.bar-links a{display:inline-flex;align-items:center;min-height:var(--s5);font-size:.72rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;color:var(--soft)}
+.theme-toggle{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;color:var(--soft);border:1px solid var(--hair)}
+.theme-toggle:hover{color:var(--accent);border-color:var(--accent)}
+html:not([data-theme]) .theme-toggle{display:none}      /* with scripts off the control can do nothing */
+.theme-toggle .icon-sun{display:none}
+[data-theme="dark"] .theme-toggle .icon-sun{display:block}
+[data-theme="dark"] .theme-toggle .icon-moon{display:none}
+@media(max-width:520px){.bar-links a{display:none}}
+
+/* nameplate */
+main{max-width:1200px;margin:0 auto;padding:0 var(--s4)}
+.mast{text-align:center;padding:var(--s5) 0 0}
+.kicker{font-size:.7rem;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--soft);margin:0 0 var(--s2)}
+.nameplate{font-size:clamp(2.6rem,10.5vw,5.6rem);font-weight:800;letter-spacing:-.03em;line-height:.95;margin:0 0 var(--s4)}
+.nameplate a{text-decoration:none;color:inherit}
+.dateline{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--s1) var(--s4);margin:0;padding:var(--s2) 0;border-top:1px solid var(--ink);border-bottom:3px double var(--ink);
+  font-size:.72rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
+.motto{color:var(--accent)}
+@media(max-width:520px){.dateline{justify-content:center;text-align:center}}
+.promise{font-size:1.2rem;font-style:italic;line-height:1.45;max-width:44rem;margin:var(--s4) auto var(--s2)}
+.tested{font-size:.78rem;color:var(--soft);max-width:44rem;margin:0 auto;line-height:1.5}
+.tested.failed{color:var(--accent);font-weight:600}
+
+/* in this edition */
+.toc{margin:var(--s5) 0 0;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair)}
+.toc ol{counter-reset:n;display:grid;grid-template-columns:1fr}
+.toc li{counter-increment:n;border-bottom:1px solid var(--hair)}
+.toc li:last-child{border-bottom:none}
+.toc li a{display:grid;grid-template-columns:24px 1fr;gap:var(--s2);padding:var(--s2) 0;text-decoration:none;font-weight:600;line-height:1.25;font-size:1rem}
+.toc li a::before{content:counter(n);font-family:var(--sans);font-size:.72rem;font-weight:700;color:var(--accent);padding-top:3px}
+.toc-local{display:block;padding:var(--s2) 0 var(--s2) var(--s5);border-top:1px solid var(--hair);font-size:.72rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;color:var(--soft)}
+@media(min-width:900px){
+  .toc ol{grid-auto-flow:column;grid-auto-columns:1fr;grid-template-columns:none}
+  .toc li{border-bottom:none;border-right:1px solid var(--hair);padding:0 var(--s3)}
+  .toc li:first-child{padding-left:0}
+  .toc li:last-child{border-right:none;padding-right:0}
+  .toc li a{grid-template-columns:1fr;gap:var(--s1);padding:var(--s3) 0;font-size:.98rem}
+  .toc-local{padding-left:0}
+}
+
+/* stories */
+.label{font-size:.7rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--soft)}
+.story{padding:var(--s5) 0;border-bottom:1px solid var(--hair)}
+.story:last-child{border-bottom:none}
+.story-head .num{display:block;font-family:var(--sans);font-size:.72rem;font-weight:700;letter-spacing:.16em;color:var(--accent);margin-bottom:var(--s2)}
+.story-head .num::before{content:"No. "}
+.story h2{font-size:1.7rem}
+.story:first-child h2{font-size:clamp(2rem,6vw,3rem);letter-spacing:-.02em}
+.story-text p{margin:var(--s3) 0 0;font-size:1.1rem}
+.story:first-child .story-text p{font-size:1.2rem}
+
+.framing{margin:var(--s4) 0 0}
+.framing h3.label{font-family:var(--sans);margin:0;padding:var(--s2) 0;border-top:2px solid var(--ink);border-bottom:1px solid var(--hair);letter-spacing:.16em}
+.frame{display:grid;grid-template-columns:1fr auto;gap:var(--s1) var(--s3);align-items:baseline;padding:var(--s3) 0;border-bottom:1px solid var(--hair)}
+.frame .outlet{font-family:var(--sans);font-size:.8rem;font-weight:700}
+.frame .lean{display:inline-flex;align-items:center;gap:var(--s2);font-size:.7rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--soft);white-space:nowrap}
+/* the lean of an outlet is a position on five marks and a word. It has no color of its own */
+.scale{display:inline-flex;gap:2px}
+.scale i{display:block;width:8px;height:8px;border:1px solid var(--soft)}
+.scale i.on{background:var(--ink);border-color:var(--ink)}
+.frame .headline{grid-column:1/-1;text-decoration:none;font-size:1.05rem;line-height:1.35}
+.frame a.headline:hover{text-decoration:underline;text-decoration-color:var(--accent)}
+
+.divergence{margin:var(--s3) 0 0;padding:var(--s3);background:var(--wash);font-size:1.02rem}
+.divergence .label{display:block;margin-bottom:var(--s2)}
+.divergence .level{font-style:italic;font-weight:700;margin-right:var(--s1)}
+.bars{display:inline-flex;gap:3px;align-items:flex-end;margin-right:var(--s2)}
+.bars i{display:block;width:5px;background:var(--hair)}
+.bars i:nth-child(1){height:6px}.bars i:nth-child(2){height:10px}.bars i:nth-child(3){height:14px}
+.bars i.on{background:var(--ink)}
+
+.market{display:grid;grid-template-columns:auto 1fr;gap:0 var(--s3);align-items:center;margin:var(--s4) 0 0;padding:var(--s3) 0;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink)}
+.market .label{grid-column:1/-1;grid-row:1;margin-bottom:var(--s2)}
+.market .pct{grid-column:1;grid-row:2/4;font-size:2.6rem;font-weight:800;line-height:1;letter-spacing:-.03em;color:var(--accent);font-variant-numeric:lining-nums tabular-nums}
+.market .question{grid-column:2;grid-row:2;font-size:1.02rem;line-height:1.3;font-weight:600}
+.market .question a{text-decoration:none}
+.market-meta{grid-column:2;grid-row:3;font-size:.74rem;color:var(--soft)}
+.market-meta .change::before,.market-meta .thin::before{content:"\00B7  "}
+p.market.plain{display:block}
+
+.note{margin:var(--s3) 0 0;font-size:1.02rem}
+.note .label{display:block;margin-bottom:var(--s1)}
+.sources{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);align-items:baseline;margin:var(--s3) 0 0;font-size:.78rem}
+.sources ul{display:flex;flex-wrap:wrap;gap:var(--s1) 0}
+.sources li:not(:last-child)::after{content:"/";margin:0 var(--s2);color:var(--hair)}
+.sources a{color:var(--soft)}
+
+/* Kansas City */
+.local{padding:var(--s5) 0 0;border-top:3px double var(--ink)}
+.local > h2{font-family:var(--sans);font-size:.8rem;font-weight:700;letter-spacing:.18em;text-transform:uppercase;padding-bottom:var(--s2);border-bottom:1px solid var(--ink)}
+.item{padding:var(--s3) 0;border-bottom:1px solid var(--hair)}
+.item h3{font-size:1.2rem;line-height:1.2;margin:0 0 var(--s1)}
+.item p{margin:0;font-size:1rem;line-height:1.5}
+.item .sources{margin-top:var(--s2)}
+
+/* other editions */
+.pager{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--s2) var(--s4);margin:var(--s6) 0 0;padding:var(--s2) 0;border-top:1px solid var(--ink);border-bottom:1px solid var(--hair);
+  font-size:.72rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
+.pager a{display:inline-flex;align-items:center;min-height:var(--s5);text-decoration:none;color:var(--soft)}
+.pager a:hover{color:var(--accent)}
+.editions{margin:var(--s5) 0 0;border-top:3px double var(--ink)}
+.edition{display:grid;grid-template-columns:1fr;gap:var(--s2) var(--s5);padding:var(--s4) 0;border-bottom:1px solid var(--hair)}
+.edition h2{font-size:1.3rem}
+.edition h2 a{text-decoration:none}
+.edition li{margin:var(--s1) 0;line-height:1.35}
+@media(min-width:900px){.edition{grid-template-columns:1fr 2fr}}
+
+/* method */
+.about{margin:var(--s6) 0 0;padding:var(--s4) 0 0;border-top:1px solid var(--ink);font-size:.84rem;line-height:1.55;color:var(--soft)}
+.pager + .about{margin-top:var(--s5);border-top:none}
+.about h2{font-family:var(--sans);font-size:.8rem;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--ink);margin:0 0 var(--s2)}
+.about p,.about li{margin:var(--s2) 0}
+.about li strong{color:var(--ink)}
+.about .credits{font-size:.74rem}
+.foot{margin-top:var(--s5);border-top:1px solid var(--hair);font-size:.74rem;color:var(--soft)}
+.foot-in{max-width:1200px;margin:0 auto;padding:var(--s3) var(--s4) var(--s6)}
+.foot p{margin:0}
+
+/* the front page on a wide screen: stories at the left, the local rail at the right */
+@media(min-width:1000px){
+  .front{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);column-gap:var(--s5)}
+  .stories{grid-column:1;padding-right:var(--s5);border-right:1px solid var(--hair)}
+  /* the rail is shorter than the stories: it moves with the page, then stays at the bottom edge of the window */
+  .local{grid-column:2;border-top:none;align-self:end;position:sticky;bottom:var(--s3)}
+  /* a script puts "short" on a rail that fits in the window: that rail stays at the top edge */
+  .local.short{align-self:start;top:var(--s3);bottom:auto}
+  .story:has(.framing){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:var(--s5);align-items:start}
+  .story:has(.framing) > *{grid-column:1}
+  .story:has(.framing) > .story-head{grid-column:1/-1}
+  .story:has(.framing) > .framing{grid-column:2;grid-row:2 / span 6;margin-top:var(--s3)}
+  .about{display:grid;grid-template-columns:1fr 2fr;column-gap:var(--s5)}
+  .about h2{grid-row:1 / span 5}
+  .about > *:not(h2){grid-column:2}
+}
+@media print{
+  .bar,.toc,.pager,.skip,.theme-toggle{display:none}
+  .local{position:static}
+  a{text-decoration:none}
+}

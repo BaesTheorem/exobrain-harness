@@ -1,0 +1,14 @@
+Fonts of the news pages
+
+Newsreader
+  Files: newsreader-latin.woff2, newsreader-latin-ext.woff2, newsreader-italic-latin.woff2, newsreader-italic-latin-ext.woff2
+  Copyright 2020 The Newsreader Project Authors (http://github.com/productiontype/Newsreader)
+  License: SIL Open Font License, Version 1.1 (OFL-newsreader.txt)
+
+Libre Franklin
+  Files: libre-franklin-latin.woff2, libre-franklin-latin-ext.woff2
+  Copyright 2020 The Libre Franklin Project Authors (https://github.com/googlefonts/Libre-Franklin)
+  License: SIL Open Font License, Version 1.1 (OFL-librefranklin.txt)
+
+The files are the variable-font subsets that Google Fonts serves (fonts.gstatic.com), downloaded on 2026-12-11.
+The pages load them from this folder, so a reader's browser makes no request to another host for a font.

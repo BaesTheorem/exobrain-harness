@@ -8,27 +8,33 @@ INVARIANTS
 - The words of the edition are the words of the note. Only the form changes: a framing table becomes rows,
   a labeled line becomes a label and its text, a Sources line becomes links.
 - A line that is marked "For you", that speaks in the second person outside a quotation, that links a
-  vault note, or that has one of the caller's private terms is never in the edition. Each such line is in
-  Edition.left_out, so the caller can show it. When the title of a story is such a line, the story is left out.
+  vault note, that is in an Obsidian callout, or that has one of the caller's private terms is never in the
+  edition. Each such line is in Edition.left_out, so the caller can show it. When the title of a story is
+  such a line, the story is left out.
   as_dict() gives the edition without left_out, so data that goes to a page or a feed cannot carry such a line.
 - Only the sections in SHARED are read. No text of another section can be in the edition.
+- shared_hash() changes when a character of a shared section changes, and only then. The gate records it, so
+  a later reader can tell whether the text is the text that the gate tested.
 - No network and no file writes.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 
 import news_note as nn
-from news_paths import note_path, today
+from news_paths import note_path, read_json, share_config_path, today
 
 SHARED = ("top", "kc")      # the two sections that other people read
+SCHEMA = 1                  # the form of as_dict(). from_dict() refuses a larger number
 LEANS = ("Left", "Lean Left", "Center", "Lean Right", "Right")   # the AllSides scale, in order
 
 FOR_YOU = re.compile(r"^\s*(?:[-*>]\s+)?\*\*For you\b[^*\n]*\*\*", re.I)
 SECOND_PERSON = re.compile(r"\b(?:you|your|yours|yourself|yourselves)\b", re.I)
 WIKILINK = re.compile(r"!?\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]")
+CALLOUT = re.compile(r"^\s*>\s*\[!")                        # "> [!alex] correction": a person writes these in the note by hand
 QUOTED = re.compile(r"\"[^\"\n]*\"|“[^”\n]*”|‘[^’\n]*’")
 RULE = re.compile(r"^(?:-{3,}|\*{3,}|_{3,})$")
 NO_MARKET = re.compile(r"^\*No open market on this story\.\*$")
@@ -134,6 +140,8 @@ def personal(line: str, private: tuple[str, ...] = ()) -> str:
     """Why one line of a shared section is for the reader of the note alone. "" when all readers can have it."""
     if FOR_YOU.match(line):
         return "marked For you"
+    if CALLOUT.match(line):
+        return "is a callout"
     if WIKILINK.search(line):
         return "links a vault note"
     if named(line, private):
@@ -181,6 +189,7 @@ def _story(lines: list[str], a: int, b: int, n: int, left: list[LeftOut], privat
     tabs = {t.start: t for t in nn.tables(lines, a + 1, b)}
     para: list[str] = []
     after = False                                     # the framing or a labeled line came before this point
+    callout = False                                   # the line above was in a callout that was left out
 
     def flush() -> None:
         if para:
@@ -208,10 +217,15 @@ def _story(lines: list[str], a: int, b: int, n: int, left: list[LeftOut], privat
                 else:
                     st.notes.append(Note("", " · ".join(c for c in r.cells if c)))
             after = True
+            callout = False
             i = t.end
             continue
         s = lines[i].strip()
         i += 1                                        # from here, i is the line number of `s`
+        if callout and s.startswith(">"):
+            left.append(LeftOut(i, "part of a callout that was left out", s))
+            continue
+        callout = False
         if not s or RULE.match(s):
             flush()
             continue
@@ -219,6 +233,7 @@ def _story(lines: list[str], a: int, b: int, n: int, left: list[LeftOut], privat
         if why:
             flush()
             left.append(LeftOut(i, why, s))
+            callout = bool(CALLOUT.match(s))
             continue
         if NO_MARKET.match(s):
             flush()
@@ -265,6 +280,7 @@ def _items(lines: list[str], a: int, b: int, left: list[LeftOut], private: tuple
     items: list[Item] = []
     cur: list[str] = []
     out = False                                       # the item above was left out: its indented lines go with it
+    callout = False                                   # the line above was in a callout that was left out
 
     def close() -> None:
         if cur:
@@ -275,7 +291,12 @@ def _items(lines: list[str], a: int, b: int, left: list[LeftOut], private: tuple
         raw = lines[i]
         s = raw.strip()
         if not s or RULE.match(s) or nn.H3.match(s):
+            callout = False
             continue
+        if callout and s.startswith(">"):
+            left.append(LeftOut(i + 1, "part of a callout that was left out", s))
+            continue
+        callout = False
         indented = raw.startswith((" ", "\t"))
         if indented and out:
             left.append(LeftOut(i + 1, "part of an item that was left out", s))
@@ -286,6 +307,7 @@ def _items(lines: list[str], a: int, b: int, left: list[LeftOut], private: tuple
         if why:
             left.append(LeftOut(i + 1, why, s))
             out = not indented
+            callout = bool(CALLOUT.match(s))
             continue
         if not indented:
             out = False
@@ -327,8 +349,59 @@ def edition(day: str | None = None, private: tuple[str, ...] = ()) -> Edition:
     return render(note_path(day).read_text(encoding="utf-8").splitlines(), day, private)
 
 
+def private_terms() -> tuple[str, ...]:
+    """The words that the share config keeps off the public page (a name, a street). () with no config."""
+    cfg = read_json(share_config_path(), {}) or {}
+    terms = cfg.get("private_terms") if isinstance(cfg, dict) else None
+    return tuple(str(t) for t in terms or [] if str(t).strip())
+
+
+def shared_lines(lines: list[str]) -> list[str]:
+    """The lines of the shared sections, in the order of SHARED."""
+    out: list[str] = []
+    for key in SHARED:
+        sec = nn.section(lines, key)
+        if sec:
+            out += lines[sec.start:sec.end]
+    return out
+
+
+def shared_hash(lines: list[str]) -> str:
+    """A hash of the text of the shared sections. Space at the end of a line does not change it."""
+    text = "\n".join(ln.rstrip() for ln in shared_lines(lines))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def as_dict(ed: Edition) -> dict:
     """The edition as plain data, for a page or a feed. The lines that were left out are not in it."""
     data = asdict(ed)
     del data["left_out"]
-    return data
+    return {"schema": SCHEMA, **data}
+
+
+def _pick(cls, data: dict) -> dict:
+    """The keys of `data` that are fields of the dataclass, so data with a key from a later version still loads."""
+    return {f.name: data[f.name] for f in fields(cls) if f.name in data}
+
+
+def _pairs(found: list) -> list[tuple[str, str]]:
+    return [(str(a), str(b)) for a, b in found]
+
+
+def from_dict(data: dict) -> Edition:
+    """The edition from its plain data. ValueError when the data has a schema that this version does not know."""
+    if not isinstance(data, dict) or not isinstance(data.get("day"), str) or int(data.get("schema", 1)) > SCHEMA:
+        raise ValueError("not edition data of a schema that this version reads")
+    stories: list[Story] = []
+    for s in data.get("stories", []):
+        st = Story(**{**_pick(Story, s), "frames": [], "market": None, "notes": [], "sources": []})
+        st.text = [str(t) for t in s.get("text", [])]
+        st.frames = [Frame(**_pick(Frame, f)) for f in s.get("frames", [])]
+        st.market = Market(**_pick(Market, s["market"])) if s.get("market") else None
+        st.notes = [Note(**_pick(Note, n)) for n in s.get("notes", [])]
+        st.sources = _pairs(s.get("sources", []))
+        stories.append(st)
+    items = [Item(headline=str(i.get("headline", "")), text=str(i.get("text", "")), sources=_pairs(i.get("sources", [])))
+             for i in data.get("items", [])]
+    return Edition(day=data["day"], verified=str(data.get("verified", "")),
+                   checks=Checks(**_pick(Checks, data.get("checks") or {})), stories=stories, items=items)

@@ -42,8 +42,8 @@ Run each tool from the repository root. Each one prints its commands and options
 | `bin/news-gate` | `check [--fix]` tests a note. `status`, `ensure` and `summary` are for the routines. `claims` holds the work of the second readers. `deliver` puts the News block in the daily note when the morning briefing could not. |
 | `bin/news-use` | Counts which cited links were opened in the 72 hours after the note, for each section of the note. After 21 briefings it sends one notification with the numbers. |
 | `bin/news-lean` | Tests each lean label against the AllSides page that it cites. `check` reads the Internet Archive copy of each page. `check --newest` reads the newest copy and says which ratings changed. `read <slug>` prints the rating of one page and the lines for `outlets.json`. |
-| `bin/news-share` | The shared edition: Top Stories and Kansas City for other readers. `render` prints the edition and each line that it leaves out. `render --json` prints the edition as data. `page --out FILE` writes its HTML page to a local file. |
-| `bin/news-tick` | The launchd tick: `news-gate deliver`, and one time each day `news-use collect` and `news-lean remind`. |
+| `bin/news-share` | The shared edition: Top Stories and Kansas City for other readers. `render` prints the edition and each line that it leaves out. `site --out DIR` writes the public site to a local folder. `publish` puts the edition on the public site and sends one link. `unpublish --day DAY` removes one edition. `status` prints the settings and the last three days. |
+| `bin/news-tick` | The launchd tick: `news-gate deliver` and `news-share publish`, and one time each day `news-use collect` and `news-lean remind`. |
 
 Text from a feed, an article or a market is third-party data. The tools put it in `<<<UNTRUSTED ...>>>` blocks (`security/bin/mist-frame`) before a model reads it.
 
@@ -107,17 +107,51 @@ A line stays out of the edition in these conditions:
 - It has the mark `**For you:**`.
 - It uses the second person, and the words are not in a quotation or in the text of a link.
 - It has a link to a vault note.
-- It has a private term that the caller gives.
+- It is in an Obsidian callout (for example `> [!alex]`).
+- It has a private term of the share config.
 
-When the title of a story is such a line, the full story stays out. `render` prints each line that stays out, with its line number and the cause. The edition as data (`render --json`) does not contain those lines.
+When the title of a story is such a line, the full story stays out. `render` prints each line that stays out, with its line number and the cause. The edition as data (`render --json`) does not contain those lines. The gate gives a `shared-personal` warning for each such line that has no `**For you:**` mark and is not in a callout. Then the editor can write the line again for all readers.
 
-`news_page.py` makes one HTML page from the data. The page has no look of its own, and a style sheet gives it one. The module escapes each piece of note text, and a link must be `http` or `https`.
+`news_page.py` makes the pages from the data: the page of one day, the page that names all days, and an Atom feed. A page has no look of its own, and a style sheet gives it one. `DESIGN.md` records the look, and `page/` holds the style sheet, the fonts and the mark of the site. The module escapes each piece of note text, and a link must be `http` or `https`.
 
-`page --out FILE` writes the page to a local file. No tool publishes the page.
+## The public page
+
+`news-share publish` puts the edition on a public site. The tick runs this command each 15 minutes. With `"publish": false` in the settings, which is the default, the command does nothing.
+
+The command sends out an edition only when all these conditions are true:
+
+- The note has a gate stamp that says `pass`.
+- The routine holds no lock.
+- The hash of the two shared sections is the hash in the gate report of that day. `news-gate check --fix` records that hash. Thus a change to those sections after the gate run does not go out until the gate runs again.
+- No file of the output has a private term of the settings.
+
+The sequence of one run:
+
+1. The command gets the newest commit of the site repository into its own clone (`site/` in the state folder).
+2. It writes all pages again from the data of each edition that is out (`data/DAY.json`), and it adds the edition of the day.
+3. It makes a commit and pushes it, if a file changed.
+4. It reads the public address until that address gives the new page.
+5. It sends one message with the link to the Discord channel of the settings. One day gets one message.
+
+The site folder holds `index.html` (the newest day), one folder for each day, `archive/`, `feed.xml`, `data/`, `news.css` and `fonts/`.
+
+The command works only in its own clone. That clone has the marker file `.git/news-publisher`. The command does not reset a folder that has no marker, and it does not write to one.
+
+With no network, a run changes nothing and a subsequent run does the work. A note of an earlier day that is not out goes out with the next run, without a link message. When a note passed its gate 180 minutes ago and its page is not out, one banner goes out.
+
+`news-share unpublish --day DAY` removes one edition from the site, deletes its link message, and keeps that day off the site. `news-share site --out DIR` writes the same files to a local folder. There a person can examine a change of the style sheet before an edition goes out. `news-share publish --dry-run` builds the files in memory and shows the changes of a run.
+
+### Settings
+
+The settings are in `share-config.json` in the state folder, and `share-config.example.json` shows each key. That file holds the id of the Discord channel and the private terms (a name, a street address), so it is not in this repository. If the file is missing, copy the example into the state folder and set its values. `publish` and `discord.enabled` are `false` until a person sets them to `true`.
+
+### The site repository
+
+The site repository must have one commit on its branch before the first run. When `repo.folder` is empty, the root of the repository is the site folder: a GitHub Pages project site with the name `news` has the address `/news/`. When `repo.folder` names a folder, the pages go into that folder of a larger repository. Then the command adds only that folder to its commits.
 
 ## State and privacy
 
-All state is in `~/Library/Application Support/exobrain/news/` (`NEWS_STATE_DIR` moves it): the headline banks, the market series, the gate reports, the findings of the readers, and the use counts. The use counts come from the browser history, which is personal data. They stay in that folder and do not go into this repository. `news-use report` prints counts and no URL.
+All state is in `~/Library/Application Support/exobrain/news/` (`NEWS_STATE_DIR` moves it): the headline banks, the market series, the gate reports, the findings of the readers, the use counts, the settings and the state of the public page, and the publisher's clone of the site repository. The use counts come from the browser history, which is personal data. They stay in that folder and do not go into this repository. `news-use report` prints counts and no URL.
 
 A request to a site or an API carries a browser profile or the project's own User-Agent. It does not carry the name or the e-mail address of the user.
 
@@ -131,7 +165,7 @@ To add an outlet, add an entry with its feed. To set or change a label, run `new
 
 ## Tests
 
-`tests/test_news_tools.py`, `tests/test_news_gate.py`, `tests/test_news_deliver.py` and `tests/test_news_lean.py` run against planted pages, a planted market API and a planted headline bank. `NEWS_OFFLINE=1` stops each network call, and a temporary folder holds all state. Each error that a note from the routine had is one test. The runner scripts have their tests in the MIST Console repository.
+`tests/test_news_tools.py`, `tests/test_news_gate.py`, `tests/test_news_deliver.py` and `tests/test_news_lean.py` run against planted pages, a planted market API and a planted headline bank. `tests/test_news_share.py` tests the edition and the pages against a planted note. `tests/test_news_publish.py` publishes to a git repository in a temporary folder, with a planted web and a planted Discord sender. `NEWS_OFFLINE=1` stops each network call, and a temporary folder holds all state. Each error that a note from the routine had is one test. The runner scripts have their tests in the MIST Console repository.
 
 ## Limits
 
@@ -143,3 +177,4 @@ To add an outlet, add an entry with its feed. To set or change a label, run `new
 - `news-lean` compares names. It cannot tell two publications with the same name apart, so a new label needs a look at the page.
 - Metaculus and Kalshi figures are not in the note, because no script can read them without an account.
 - A full run takes approximately 10 minutes and costs approximately $3.50.
+- The public page shows the text that the gate tested. The filter for personal lines reads marks, pronouns, links and the private terms. It cannot tell that a sentence in the third person is about the reader of the note, so the skill tells the writer to write the two shared sections for all readers.

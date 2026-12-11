@@ -228,6 +228,8 @@ news/bin/news-markets table pm:slug-a=#1 pm:slug-b=#2 pme:event-c   # the Market
 news/bin/news-markets line pm:slug-a              # the market line under one story
 ```
 
+**Top Stories and Kansas City are public.** `news-share` puts these two sections on a public web page, and people who are not Alex read them there. Write the two sections for a general reader: no "you" and no "your" in your own voice, no `[[wikilink]]`, and nothing about his plans, his claims, his street or the people he knows. When a line in one of these two sections is for him alone, start it with `**For you:**`. The page leaves that line out. The other sections are his alone: write them for him.
+
 Section budgets, in words. Top Stories is the section his own feeds already carry, so it is the short one.
 
 | Section | Budget | Content |
@@ -360,6 +362,7 @@ A quoted headline is the page's headline when the gate can read the page, and th
 - **WARN name-not-found**: a capitalized word of the item is on no page that the item links. Open the page with `news-fetch`. Use the page's word, or link the page that has the name. Keep the name only when the page states it in a form that the gate cannot match.
 - **WARN live-page-source**: the item cites a live page. Cite an article page or the official record for the claim when one exists (`news-feeds find`, `news-feeds links <id>`). When none exists, the warning stays.
 - **WARN budget**: move words between sections when the note is far from the budgets.
+- **WARN shared-personal**: a line of Top Stories or Kansas City speaks to Alex, links a vault note or has a private term, so the public page leaves it out. Write the line for all readers, or start it with `**For you:**` when it is for him alone.
 - **WARN no-second-reader**: Step 5 has not run for this note. The warning goes when you record the replies of the readers.
 
 Run the gate again after your edits. Two rounds is normal and three is the limit. A FAIL that survives three rounds means the item goes: remove it and run the gate one more time. `GATE DEFERRED` means the network dropped: wait one minute and run the gate again.
@@ -398,7 +401,7 @@ A script can test a link, a figure and a name. It cannot tell that "no alert cam
    - The page does state the claim: `news/bin/news-gate claims --dismiss N --why "the page says: <its words>"`.
 
    Never correct a sentence from memory. Never dismiss a finding without the words of the page. A finding with the verdict NOT CHECKABLE needs no action: a page did not load for the reader.
-5. Run the gate again. The note is done when the gate prints `GATE PASS` with no `claim-unsupported` warning. The footer then says how many claims the readers tested and how many were corrected.
+5. Run the gate again. The note is done when the gate prints `GATE PASS` with no `claim-unsupported` warning. The footer then says how many claims the readers tested and how many were corrected. This gate run must be your last change to the note: the public page takes only the text of Top Stories and Kansas City that the last gate run recorded.
 
 One round of readers for each note: do not launch them a second time after your corrections. When a reader fails or its reply has no CLAIMS line, record the reply that you have and go on. When no reader replied, go on without them and say so in your last line. The `no-second-reader` warning then stays, and the footer tells the reader of the note that no second reader tested the prose. That is the true state, and it stops no note.
 

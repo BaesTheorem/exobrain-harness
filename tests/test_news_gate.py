@@ -780,3 +780,40 @@ def test_a_plain_check_writes_no_headline_store(world2, monkeypatch):
     assert not ng.page_heads_path(DAY).exists()
     ng.Gate(world2, fix=True).run()
     assert ng.read_json(ng.page_heads_path(DAY)) == {ABC_URL: ABC_PAGE}
+
+
+# ---------------------------------------------------------------- the two sections that go to the public page
+
+def test_personal_line_in_a_shared_section_gets_a_warning_and_a_marked_line_gets_none(world2, tmp_path):
+    text = world2.read_text()
+    text = text.replace(f"The Senate passed the bill. [NPR]({NPR_URL})\n",
+                        f"The Senate passed the bill. [NPR]({NPR_URL})\n\n**For you:** Your filing is due on Friday.\n\n"
+                        "See [[Shutdown log]] for the dates.\n\n> [!alex] correction\n> You were at the vote.\n")
+    text = text.replace("- **A strike.** Moscow hit Kyiv.", "- **A strike near your street.** Moscow hit Kyiv.")
+    text = text.replace("- **A roster note.** A player is out this week.", "- **A roster note.** Your player is out this week.")
+    world2.write_text(text)
+    (tmp_path / "state").mkdir(exist_ok=True)
+    (tmp_path / "state" / "share-config.json").write_text(json.dumps({"private_terms": ["Kansas Department of Labor"]}))
+    rep = ng.Gate(world2, fix=True).run()
+    lines = world2.read_text().splitlines()
+    got = sorted((lines[f.line - 1][:34], f.msg.split(",")[0]) for f in found(rep, "WARN", "shared-personal"))
+    assert got == [
+        ("- **A strike near your street.** M", "This line speaks to the reader"),
+        ("- **The portal is down.** The Kans", "This line has a private term"),
+        ("See [[Shutdown log]] for the dates", "This line links a vault note"),
+    ]
+    # The marked line, the callout and the line of another section are left out of the page or are not in it, with no warning.
+    assert rep.counts["shared_left_out"] == 6
+    assert "Kansas Department of Labor" not in " ".join(f.msg for f in found(rep, "WARN", "shared-personal"))
+    assert "> [!alex] correction" in lines and "> You were at the vote." in lines          # a callout is never changed
+
+
+def test_fix_records_the_hash_of_the_shared_sections_and_a_plain_check_records_nothing(world2):
+    rep = ng.Gate(world2, fix=False).run()
+    assert "shared_sha" not in rep.counts and not ng.report_path(DAY).exists()
+    rep = ng.Gate(world2, fix=True).run()
+    lines = world2.read_text().splitlines()
+    assert rep.counts["shared_sha"] == ng.ns.shared_hash(lines) and len(rep.counts["shared_sha"]) == 64
+    assert json.loads(ng.report_path(DAY).read_text())["counts"]["shared_sha"] == rep.counts["shared_sha"]
+    world2.write_text(world2.read_text().replace("The Senate passed the bill.", "The Senate passed the bill on Friday."))
+    assert ng.ns.shared_hash(world2.read_text().splitlines()) != rep.counts["shared_sha"]

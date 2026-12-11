@@ -5,23 +5,36 @@
         Print the edition: its stories and local items, and each line of the note that the edition leaves out
         because it speaks to the one reader of the note. --json prints the edition as data, without those lines.
   news-share page --out FILE [--day YYYY-MM-DD] [--css HREF] [--name NAME] [--motto TEXT]
-        Write the HTML page of the edition to FILE. The page gets its look from the style sheet at HREF
-        (default news.css, next to the page). This command publishes nothing: FILE is a local file.
+        Write one HTML page of the edition to FILE. The page gets its look from the style sheet at HREF
+        (default news.css, next to the page). FILE is a local file.
+  news-share site --out DIR [--day YYYY-MM-DD] [--days N]
+        Write the files of the public site to DIR, as the publish step makes them, from the notes of the N days
+        that end at --day (default 1 day, today). DIR is a local folder. This command tests no gate stamp.
+  news-share publish [--day YYYY-MM-DD] [--dry-run] [--no-link]
+        Put the edition of a note that passed the gate on the public site, wait until its page is live, then
+        send one link to the Discord channel of the share config. With `publish: false` in the config this does
+        nothing. --dry-run builds the files in memory and says what a run would change. --no-link sends no message.
+  news-share unpublish --day YYYY-MM-DD
+        Take one edition off the public site, delete its link message, and keep that day off the site.
+  news-share status
+        The settings, and what the last three days are: ready, out, live, linked.
 
-Exit 0, or 1 when the day has no note. No network. `page` writes FILE through a temporary file.
-Standard library only.
+The settings are in share-config.json in the state folder (news/share-config.example.json shows the form).
+Exit 0, or 1 when the day has no note or a step failed. `render`, `page`, `site` and `publish --dry-run` reach
+no network. NEWS_OFFLINE=1 stops each network call of the other commands.
 """
 
 import argparse
 import json
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import news_page as npg  # noqa: E402  (path set above)
 import news_share as ns  # noqa: E402
-from news_paths import write_atomic  # noqa: E402
+from news_paths import note_path, today, write_atomic  # noqa: E402
 
 
 def show(ed: ns.Edition) -> str:
@@ -46,6 +59,35 @@ def show(ed: ns.Edition) -> str:
     return "\n".join(out)
 
 
+def site(args: argparse.Namespace) -> int:
+    import news_publish as npub     # here, because it loads the gate and the network modules
+
+    cfg = npub.config()
+    private = tuple(cfg["private_terms"])
+    last = datetime.strptime(args.day or today(), "%Y-%m-%d")
+    editions = {}
+    for k in range(max(1, args.days)):
+        day = (last - timedelta(days=k)).strftime("%Y-%m-%d")
+        if note_path(day).exists():
+            ed = ns.edition(day, private)
+            if ed.stories:
+                editions[day] = ed
+    if not editions:
+        print(f"no news note with a story in the {args.days} day(s) that end at {last:%Y-%m-%d}", file=sys.stderr)
+        return 1
+    files = npub.tree(cfg, editions)
+    bad = npub.leaks(files, private)
+    if bad:
+        print("STOP, nothing was written: " + "; ".join(bad), file=sys.stderr)
+        return 1
+    base = npub.site_of(cfg).base
+    dest = Path(args.out) / base.strip("/") if npg.BASE.match(base) else Path(args.out)
+    n = npub.write_tree(dest, files)
+    print(f"{dest}: {len(editions)} edition(s) ({', '.join(sorted(editions))}), {len(files)} files, {n} written. "
+          f"No file has one of the {len(private)} private terms. Nothing was published.")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -58,22 +100,45 @@ def main() -> int:
     p.add_argument("--css", default="news.css")
     p.add_argument("--name")
     p.add_argument("--motto")
+    s = sub.add_parser("site")
+    s.add_argument("--day")
+    s.add_argument("--out", required=True)
+    s.add_argument("--days", type=int, default=1)
+    pub = sub.add_parser("publish")
+    pub.add_argument("--day")
+    pub.add_argument("--dry-run", action="store_true")
+    pub.add_argument("--no-link", action="store_true")
+    un = sub.add_parser("unpublish")
+    un.add_argument("--day", required=True)
+    sub.add_parser("status")
     args = ap.parse_args()
 
+    if args.cmd in ("publish", "unpublish", "status"):
+        import news_publish as npub
+
+        if args.cmd == "status":
+            print(npub.status_text())
+            return 0
+        out = npub.publish(args.day, dry=args.dry_run, no_link=args.no_link) if args.cmd == "publish" else npub.unpublish(args.day)
+        print(out.line)
+        return out.code
+    if args.cmd == "site":
+        return site(args)
+
     try:
-        ed = ns.edition(args.day)
+        ed = ns.edition(args.day, ns.private_terms())
     except FileNotFoundError:
         print(f"no news note for {args.day or ns.today()}", file=sys.stderr)
         return 1
     if args.cmd == "render":
         print(json.dumps(ns.as_dict(ed), ensure_ascii=False, indent=1) if args.json else show(ed))
         return 0
-    site = npg.Site(css=args.css)
+    one = npg.Site(css=args.css)
     if args.name:
-        site.name = args.name
+        one.name = args.name
     if args.motto:
-        site.motto = args.motto
-    write_atomic(Path(args.out), npg.page(ed, site))
+        one.motto = args.motto
+    write_atomic(Path(args.out), npg.page(ed, one))
     print(f"{args.out}: {len(ed.stories)} stories, {len(ed.items)} local items, {len(ed.left_out)} lines of the note left out")
     return 0
 

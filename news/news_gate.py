@@ -28,6 +28,8 @@ INVARIANTS
 - With no network the gate stamps nothing and returns 75 (a deferral).
 - A repair is recorded in the report with the text it replaced.
 - A finding names its line in the note as it is written, after every repair and the stamp.
+- With --fix the report holds the hash of the two sections that go to the public page (counts.shared_sha),
+  taken from the note as the gate wrote it. The publisher sends out only text with that hash.
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ import news_markets as nm
 import news_net as net
 import news_note as nn
 import news_outlets as reg
+import news_share as ns
 from news_paths import note_path, read_json, state_dir, today, write_atomic, write_json
 
 ROUTINE_LOCK = Path.home() / ".mist" / "routine-markers" / "news-briefing.lock"
@@ -1055,6 +1058,24 @@ class Gate:
             if low and n < low:
                 self.rep.add("WARN", "budget", -1, f"{nn.SECTIONS[key]} has {n} words. Its budget is {low} or more.")
 
+    # ---- the public page
+
+    def check_shared(self) -> None:
+        """Name each line of a shared section that the public page leaves out, when the note does not mark it for that.
+
+        Top Stories and Kansas City go to a public page (news_share). A line there that speaks to the one reader
+        of the note stays off the page, so the page loses it without a word. The editor sees each such line here.
+        A line that starts with "**For you:**" is left out by design, and a callout is never judged.
+        """
+        ed = ns.render(self.lines, self.day, ns.private_terms())
+        for lo in ed.left_out:
+            if lo.why.startswith(("marked For you", "is a callout", "part of")):
+                continue
+            self.rep.add("WARN", "shared-personal", lo.line - 1,
+                         f"This line {lo.why}, so the public page leaves it out. Write it for all readers, or start it "
+                         "with **For you:** when it is for the one reader of the note.")
+        self.rep.counts["shared_left_out"] = len(ed.left_out)
+
     # ---- result
 
     def stamp(self) -> None:
@@ -1125,12 +1146,14 @@ class Gate:
             self.check_figures()
         self.check_claims()
         self.check_budget()
+        self.check_shared()
         self.recount_links()
         rep.result = "fail" if rep.n("FAIL") else "pass"
         if not self.fix:
             return rep                  # a plain check reads; it changes no file and no store
         self.stamp()
         self.settle()
+        rep.counts["shared_sha"] = ns.shared_hash(self.lines)      # the text that this run tested, for the publisher
         if self.lines != self.orig:
             write_atomic(self.path, "\n".join(self.lines) + "\n")
             rep.changed = True
