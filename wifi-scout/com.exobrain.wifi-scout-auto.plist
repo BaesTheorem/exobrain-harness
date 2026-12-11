@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>com.exobrain.mist-console</string>
+	</array>
+	<key>Label</key>
+	<string>com.exobrain.wifi-scout-auto</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/alexhedtke/.local/bin/mist-launch</string>
+		<string>/Users/alexhedtke/.local/bin/uv</string>
+		<string>run</string>
+		<string>--quiet</string>
+		<string>--script</string>
+		<string>/Users/alexhedtke/Documents/Exobrain harness/wifi-scout/bin/wifi-scout</string>
+		<string>auto</string>
+		<string>--quiet</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/Users/alexhedtke/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<!-- The resolver file changes when the computer joins a network. The interval is for a login page that the
+	     user passes later, and for a run that the first trigger missed. -->
+	<key>WatchPaths</key>
+	<array>
+		<string>/var/run/resolv.conf</string>
+	</array>
+	<key>StartInterval</key>
+	<integer>900</integer>
+	<key>ThrottleInterval</key>
+	<integer>60</integer>
+	<key>StandardErrorPath</key>
+	<string>/Users/alexhedtke/Library/Logs/exobrain/wifi-scout-auto.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/alexhedtke/Library/Logs/exobrain/wifi-scout-auto.log</string>
+	<key>WorkingDirectory</key>
+	<string>/Users/alexhedtke/Documents/Exobrain harness/wifi-scout</string>
+</dict>
+</plist>

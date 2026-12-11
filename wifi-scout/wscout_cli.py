@@ -6,6 +6,9 @@
     wifi-scout scan [QUERY]          collect evidence for venues that have none yet (--all to do them again)
     wifi-scout status [QUERY]        is each venue open under its name (the place search of Apple Maps)
     wifi-scout status QUERY --closed HOW   record that a venue is closed, with how you know it (--not-closed removes it)
+    wifi-scout wigle [QUERY]         ask WiGLE which access points carry a venue's network name (a small number each day)
+    wifi-scout auto                  measure the current network when it is new (a launchd job runs this)
+    wifi-scout auto --assign KEY VENUE   say which venue a measured network belongs to
     wifi-scout testimony --refresh   fetch Reddit threads again (slow: the archive paces each search)
     wifi-scout rank                  the venues in order of the chance of a good session
     wifi-scout show QUERY            one venue: forecast, what each source adds, the evidence, the quotes
@@ -28,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 import wscout_atlas
+import wscout_auto
 import wscout_evidence as E
 import wscout_measure
 import wscout_model as M
@@ -37,8 +41,10 @@ import wscout_places
 import wscout_reviews
 import wscout_venues as V
 import wscout_whois
+import wscout_wigle
 from wscout_geo import haversine_m
 from wscout_paths import DAY, cache_dir, now, parse_iso, state_dir
+from wscout_paths import iso as paths_iso
 
 
 def _need(cfg: dict) -> dict[str, float]:
@@ -255,7 +261,7 @@ def cmd_show(a: argparse.Namespace) -> int:
     need = _need(cfg)
     print(f"\nChance of a good session: {fc['p_good']:.0%}   (confidence {M.confidence_word(fc['confidence'])}, {fc['confidence']:g})")
     if fc["p_open"] < 1:
-        why = "you recorded it as closed" if v.get("closed") else "from the venue list and the place search of Apple Maps"
+        why = "you recorded it as closed" if v.get("closed") else "from the venue list, the place search of Apple Maps and WiGLE"
         print(f"  Open under this name: {fc['p_open']:.0%} ({why}).")
     print(f"  Wi-Fi for visitors exists: {fc['p_wifi']:.0%}.  A session has trouble: {fc['p_trouble']:.0%}.")
     print(f"  Download Mbps: bad day {fc['down']['p10']:g}, typical {fc['down']['p50']:g}, good day {fc['down']['p90']:g}"
@@ -423,6 +429,89 @@ def cmd_status(a: argparse.Namespace) -> int:
     return 0
 
 
+WIGLE_NEAR_KM = 6.0
+WIGLE_DAILY = 5      # venues for each daily run of the job: WiGLE gives a new account a small number of queries
+
+
+def _wigle_pass(cfg: dict, venues: dict[str, dict], pick: list[dict] | None, limit: int, again: bool, log: Any) -> tuple[int, str]:
+    """Ask WiGLE for the venues that are due: the selected ones, or the best of the ranking first."""
+    if pick is None:
+        rows = [r for r in _forecasts(cfg, venues, n=600) if r["fc"]["p_open"] >= CLOSED_MARK]
+        pick = [r["venue"] for r in sorted(rows, key=lambda r: r["km"] > WIGLE_NEAR_KM)]     # near venues first, each in rank order
+    return wscout_wigle.refresh(pick, limit, again, log)
+
+
+def cmd_wigle(a: argparse.Namespace) -> int:
+    cfg, venues = V.config(), V.load()
+    if not wscout_wigle.credentials():
+        print("No WiGLE account: put WIGLE_API_NAME and WIGLE_API_TOKEN in the environment or in the harness .env file.")
+        return 1
+    wscout_wigle.rebuild(venues)
+    pick = _select(venues, a.query, a.kind) if (a.query or a.kind) else None
+    done, why = _wigle_pass(cfg, venues, pick, a.limit, a.refresh, print)
+    store = wscout_wigle.load()
+    named = sum(1 for e in store.values() if e.get("boxes"))
+    print(f"WiGLE: {done} new answers. In the store: {len(store)} venues, {named} with the venue's network name."
+          + (" WiGLE gives no more answers today." if why == "quota" else f" Stopped: {why}." if why else ""))
+    return 0
+
+
+def _is_mac(text: str) -> bool:
+    parts = text.split(":")
+    return len(parts) == 6 and all(len(x) in (1, 2) and all(c in "0123456789abcdefABCDEF" for c in x) for x in parts)
+
+
+def cmd_auto(a: argparse.Namespace) -> int:
+    venues = V.load()
+    if a.home or a.home_mac:
+        mac = a.home_mac or wscout_measure.gateway().get("mac")
+        if not mac or not _is_mac(mac):
+            print("No router address: connect to the home network, or give --home-mac AA:BB:CC:DD:EE:FF.")
+            return 1
+        print(f"Home network recorded ({wscout_auto.set_home(mac)}). The job does not measure it.")
+        return 0
+    if a.ignore:
+        wscout_auto.ignore(a.ignore)
+        print(f"Network {a.ignore}: not a venue. The job does not measure it again.")
+        return 0
+    if a.assign:
+        v = _one(venues, a.assign[1])
+        if not v:
+            return 1
+        n = wscout_auto.assign(a.assign[0], v["id"])
+        print(f"Network {a.assign[0]} is {V.label(v)}. {n} measurement{'' if n == 1 else 's'} got the venue.")
+        return 0
+    if a.list:
+        st = wscout_auto.load()
+        print(f"Home networks: {len(st['home'])}. Other networks: {len(st['nets'])}.")
+        for key, net in st["nets"].items():
+            v = venues.get(net.get("venue") or "")
+            what = V.label(v) if v else "not a venue" if net.get("ignore") else "no venue yet"
+            print(f"  {key}  {(net.get('speed_at') or net.get('light_at') or '')[:16]:16}  {what}  "
+                  f"(router {net.get('router') or '?'}, line {net.get('line') or '?'})")
+        return 0
+    result = wscout_auto.run(print)
+    if not a.quiet or result == "measured":
+        print(f"{paths_iso()} auto: {result}")
+    if result not in ("offline", "no-network", "hotspot", "tunnel", "login-page"):
+        _daily_wigle(venues)
+    return 0
+
+
+def _daily_wigle(venues: dict[str, dict]) -> None:
+    """One time each day: WiGLE answers for the next venues of the ranking. The mark is written after the pass."""
+    st = wscout_auto.load()
+    last = parse_iso(st.get("wigle_at") or "")
+    if (last and now() - last < DAY) or not wscout_wigle.credentials():
+        return
+    done, why = _wigle_pass(V.config(), venues, None, WIGLE_DAILY, False, print)
+    if done or why in ("", "quota"):
+        st = wscout_auto.load()
+        st["wigle_at"] = paths_iso()
+        wscout_auto.save(st)
+        print(f"{paths_iso()} WiGLE: {done} new answers" + (f" ({why})" if why else ""))
+
+
 def cmd_probe(a: argparse.Namespace) -> int:
     venues = V.load()
     v = _one(venues, a.query)
@@ -497,13 +586,15 @@ def cmd_sources(_: argparse.Namespace) -> int:
         ("Reddit (Arctic Shift archive)", f"{len(reddit)} keyword files" + (f", newest {_age(max(reddit, key=lambda f: f.stat().st_mtime))}"
                                                                            if reddit else "")),
         ("laptopfriendly.co", f"city page '{cfg['laptopfriendly_city']}'"),
+        ("WiGLE", (f"the venue's own access points by network name: {len(wscout_wigle.load())} venues asked, "
+                   f"{sum(1 for e in wscout_wigle.load().values() if e.get('boxes'))} with the venue's name"
+                   if wscout_wigle.credentials() else "needs a free account: WIGLE_API_NAME and WIGLE_API_TOKEN")),
         ("On-site measurements", f"{len(wscout_measure.load())} runs" + (f", last {(now() - newest) / DAY:.0f} d ago" if newest else "")),
     ]
     for name, text in rows:
         print(f"  {name:30} {text}")
     print("\nBlocked or not built (see README.md for how to open each one):")
     for name, text in (
-        ("WiGLE", "network names for each access point. Needs a free account and an API token."),
         ("M-Lab NDT (BigQuery)", "speed tests for each provider and address block. Needs membership of the M-Lab discuss group."),
         ("FCC National Broadband Map", "provider plans for one address. Its license forbids scripted access, so it is not used."),
         ("Google Maps reviews", "review text and busy hours. No lane yet."),
@@ -580,6 +671,20 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--force", action="store_true", help="run the speed test on a hotspot, a tunnel, or behind a login page")
     s.add_argument("--no-speed", action="store_true", help="link, loss and router only")
     s.set_defaults(func=cmd_measure)
+    s = sub.add_parser("wigle", help="ask WiGLE for the venue's own access points")
+    s.add_argument("query", nargs="?")
+    s.add_argument("--kind", choices=V.KINDS)
+    s.add_argument("--limit", type=int, default=WIGLE_DAILY, help="venues to ask in this run")
+    s.add_argument("--refresh", action="store_true", help="ask again for venues that have an answer")
+    s.set_defaults(func=cmd_wigle)
+    s = sub.add_parser("auto", help="measure the current network when it is new")
+    s.add_argument("--home", action="store_true", help="record the current network as the home network")
+    s.add_argument("--home-mac", metavar="MAC", help="record a router address as the home network")
+    s.add_argument("--assign", nargs=2, metavar=("KEY", "VENUE"), help="the venue of a measured network")
+    s.add_argument("--ignore", metavar="KEY", help="a measured network that is not a venue")
+    s.add_argument("--list", action="store_true", help="the networks that the job knows")
+    s.add_argument("--quiet", action="store_true", help="print only when a measurement ran")
+    s.set_defaults(func=cmd_auto)
     s = sub.add_parser("validate", help="check the forecasts")
     s.set_defaults(func=cmd_validate)
     s = sub.add_parser("probe", help="ping a venue's leaked address")

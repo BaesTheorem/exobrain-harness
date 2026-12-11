@@ -47,7 +47,7 @@ import random
 from typing import Any
 
 N_SAMPLES = 3000
-LANES = ("erate", "leak", "rf", "fcc", "ookla", "testimony", "osm")
+LANES = ("erate", "leak", "rf", "wigle", "fcc", "ookla", "testimony", "osm")
 CLASSES = ("enterprise", "managed", "mesh", "isp_gateway", "consumer", "cellular", "unknown")
 TECHS = ("fiber", "cable", "fwa", "dsl")
 
@@ -127,6 +127,12 @@ PRIORS: dict[str, Any] = {
     "maps_agree": 0.95,
     # The user recorded that the venue is closed (`wifi-scout status NAME --closed HOW`). Not 0: a venue can open again.
     "closed_record": 0.02,
+    # WiGLE has access points that carry the venue's name (`wscout_wigle`). Their class replaces this share of the
+    # guess from position, which cannot say whose hardware it is.
+    "wigle_share": 0.9,
+    # The venue's network name was on the air in the last year: the venue operates. Not 1: a name can stay on the
+    # air for some weeks after a venue closes.
+    "wigle_recent": 0.97,
 }
 PROVIDER_TECH = (("google fiber", "fiber"), ("research and education", "fiber"), ("morenet", "fiber"), ("kanren", "fiber"),
                  ("everfast", "fiber"), ("consolidated", "fiber"), ("unite private", "fiber"), ("zayo", "fiber"),
@@ -202,8 +208,8 @@ def tech_weights(ev: dict, use: set[str]) -> dict[str, float]:
     return _normalize(w)
 
 
-def class_weights(ev: dict, use: set[str]) -> dict[str, float]:
-    """Probability of each hardware class for the venue's access point."""
+def _class_guess(ev: dict, use: set[str]) -> dict[str, float]:
+    """Probability of each hardware class from the kind of venue and the access points near its position."""
     kind = ev["venue"].get("kind", "other")
     prior = {c: PRIORS["class_by_kind"].get(kind, PRIORS["class_by_kind"]["other"]).get(c, 0.0) for c in CLASSES}
     rf = ev.get("rf") if "rf" in use else None
@@ -221,12 +227,29 @@ def class_weights(ev: dict, use: set[str]) -> dict[str, float]:
     return _normalize({c: (1 - s) * prior[c] + s * seen.get(c, 0.0) / total for c in CLASSES})
 
 
+def class_weights(ev: dict, use: set[str]) -> dict[str, float]:
+    """Probability of each hardware class for the venue's access point. Access points that carry the venue's network
+    name (WiGLE) go before the guess from position."""
+    base = _class_guess(ev, use)
+    named = {c: float(n) for c, n in ((_wigle(ev, use) or {}).get("classes") or {}).items() if c in CLASSES}
+    if not named:
+        return base
+    total, s = sum(named.values()), PRIORS["wigle_share"]
+    return _normalize({c: (1 - s) * base[c] + s * named.get(c, 0.0) / total for c in CLASSES})
+
+
+def _wigle(ev: dict, use: set[str]) -> dict | None:
+    w = ev.get("wigle") if "wigle" in use else None
+    return w if w and w.get("boxes") else None
+
+
 def access_points(ev: dict, use: set[str]) -> int:
     """How many access points serve the venue: the count of the largest vendor at the address, at least 1."""
     rf = ev.get("rf") if "rf" in use else None
+    named = int((_wigle(ev, use) or {}).get("boxes") or 0)
     if not rf:
-        return {"library": 6, "hotel": 6, "coworking": 3}.get(ev["venue"].get("kind", ""), 1)
-    return max(1, int(rf.get("top_vendor_boxes") or 1))
+        return max(named, {"library": 6, "hotel": 6, "coworking": 3}.get(ev["venue"].get("kind", ""), 1))
+    return max(1, named, int(rf.get("top_vendor_boxes") or 1))
 
 
 def testimony_counts(ev: dict, use: set[str]) -> tuple[float, float, float, float]:
@@ -255,19 +278,21 @@ def is_public_library(ev: dict) -> bool:
 def p_open(ev: dict) -> float:
     """The chance that the venue is open under this name, from the venue list and the place search of Apple Maps.
     1 when the search has no answer and the venue list shows no second name at the address. A record from the user
-    that the venue is closed (`wifi-scout status NAME --closed HOW`) goes before the two sources."""
+    that the venue is closed (`wifi-scout status NAME --closed HOW`) goes before the two sources. A network with the
+    venue's name that WiGLE saw in the last year is evidence that the venue operates."""
     if (ev.get("venue") or {}).get("closed"):
         return PRIORS["closed_record"]
     venue = ev.get("venue") or {}
+    on_air = PRIORS["wigle_recent"] if (ev.get("wigle") or {}).get("recent") else 0.0
     listing = ev.get("listing") or {}
     level, status = listing.get("level"), (ev.get("maps") or {}).get("status")
     pair = PRIORS["maps_open"].get(status)
     # When the search has both names at the address, it cannot say which one is open: the venue list decides.
     if pair and not (status == "open" and level and listing.get("other_status") == "open"):
         if status == "open" and not level and sum(1 for src in ("osm", "overture") if venue.get(src)) != 1:
-            return PRIORS["maps_agree"]
-        return pair[1] if level else pair[0]
-    return PRIORS["open"].get(level, 1.0)
+            return max(on_air, PRIORS["maps_agree"])
+        return max(on_air, pair[1] if level else pair[0])
+    return max(on_air, PRIORS["open"].get(level, 1.0)) if level else 1.0
 
 
 def p_wifi_exists(ev: dict, use: set[str]) -> float:
@@ -286,6 +311,8 @@ def p_wifi_exists(ev: dict, use: set[str]) -> float:
     rf = ev.get("rf") if "rf" in use else None
     if rf and rf.get("boxes_at") == 0 and (rf.get("boxes_surveyed") or 0) >= 30:
         p *= 0.85     # the sample shows the area and shows no access point at the address
+    if _wigle(ev, use):
+        p = max(p, 0.97)     # a network with the venue's name is on record
     return min(0.995, max(0.005, p))
 
 
@@ -386,6 +413,8 @@ def lanes_present(ev: dict) -> set[str]:
         out.add("leak")
     if ev.get("rf") and ev["rf"].get("boxes_surveyed"):
         out.add("rf")
+    if (ev.get("wigle") or {}).get("boxes"):
+        out.add("wigle")
     if ev.get("fcc"):
         out.add("fcc")
     if ookla_pick(ev.get("ookla")):
@@ -412,6 +441,8 @@ def confidence(ev: dict) -> float:
         near = rf["nearest"][0]
         clear = near["dist_m"] <= 15 and near["cls"] != "unknown" and (rf.get("boxes_near") or 0) < 15
         parts.append(0.3 if clear else 0.15)     # in a dense block the nearest access point can be a neighbor's
+    if (ev.get("wigle") or {}).get("boxes"):
+        parts.append(0.4)     # the venue's own access points, by name
     pick = ookla_pick(ev.get("ookla"))
     if pick:
         parts.append(0.15 if pick["scope"] == "tile" and pick["tests"] >= 30 else 0.07)

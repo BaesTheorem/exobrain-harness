@@ -18,10 +18,10 @@ from conftest import load_script
 # So only the command-line module goes through load_script. It imports the other modules under their own names,
 # and the tests take those same module objects from sys.modules.
 cli = load_script("wifi-scout/wscout_cli.py")
-paths, net, geo, oui, apple, rf, fcc, erate, venues, reviews, model, measure, whois, evidence, places = (
+paths, net, geo, oui, apple, rf, fcc, erate, venues, reviews, model, measure, whois, evidence, places, wigle, auto = (
     sys.modules["wscout_" + name] for name in (
         "paths", "net", "geo", "oui", "apple", "rf", "fcc", "erate", "venues", "reviews", "model", "measure", "whois", "evidence",
-        "places"))
+        "places", "wigle", "auto"))
 
 REGISTRY = {"a8469d": "Cisco Meraki", "802aa8": "Ubiquiti Inc", "f4f26d": "TP-LINK TECHNOLOGIES CO.,LTD.",
             "001122": "Sagemcom Broadband SAS", "3c5a37": "Samsung Electronics Co.,Ltd", "24a43c": "Ubiquiti Inc",
@@ -35,6 +35,9 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setenv("WIFI_SCOUT_OFFLINE", "1")
     monkeypatch.setenv("WIFI_SCOUT_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("WIFI_SCOUT_HOME", "39.1000,-94.5800")
+    monkeypatch.delenv("WIGLE_API_NAME", raising=False)
+    monkeypatch.delenv("WIGLE_API_TOKEN", raising=False)
+    monkeypatch.setattr(wigle, "HARNESS", tmp_path)              # no account from the real .env file
     oui.load_registry(REGISTRY)
     reviews.set_common_words(WORDS)
     yield
@@ -814,7 +817,7 @@ def test_status_command_reads_the_store_and_the_ranking_marks_a_closed_venue(cap
     assert out.count("(closed?)") == 2 and "Bluebird Coffee" in out.split("(closed?)")[0].splitlines()[-1]
     assert cli.main(["show", "bluebird"]) == 0
     out = capsys.readouterr().out
-    assert "Open under this name: 8%" in out and "[maps] Apple Maps answers this name with a different place" in out
+    assert "Open under this name: 8% (from the venue list, the place search of Apple Maps and WiGLE)" in out and "[maps] Apple Maps answers this name with a different place" in out
     assert cli.main(["validate"]) == 0 and "2 venues: open 1, renamed 1, moved 0, absent 0" in capsys.readouterr().out
     assert cli.main(["sources"]) == 0 and "open 1, renamed 1, moved 0, absent 0, not checked 0" in capsys.readouterr().out
 
@@ -855,3 +858,141 @@ def test_a_closed_record_from_the_user_goes_before_the_place_sources(capsys):
     assert cli.main(["status", library["id"], "--not-closed"]) == 0
     assert "closed" not in venues.load()[library["id"]]
     assert venues.set_closed("no-such-venue", "x") is None
+
+
+# ---------------------------------------------------------------- WiGLE (network names)
+
+CAFE = {"id": "msgr", "name": "Messenger Coffee Co. + Ibis Bakery", "kind": "cafe", "lat": 39.1, "lon": -94.58}
+
+
+def _net(ssid, netid="80:2a:a8:00:00:10", channel=36, last="2026-11-21T01:00:00.000Z", enc="wpa2", lat=39.1, lon=-94.58):
+    return {"netid": netid, "ssid": ssid, "channel": channel, "encryption": enc, "lastupdt": last, "trilat": lat, "trilong": lon}
+
+
+def test_a_network_name_matches_the_venue_by_word_short_form_or_initials():
+    assert wigle.ssid_matches(CAFE["name"], "mssngr-ibis-coffee") and wigle.ssid_matches(CAFE["name"], "Messenger Coffee Guest")
+    assert not wigle.ssid_matches(CAFE["name"], "PoS_Network") and not wigle.ssid_matches(CAFE["name"], None)
+    assert wigle.ssid_matches("Kansas City Public Library - Westport Branch", "KCPL-Public")
+    assert wigle.ssid_matches("Kansas City Public Library - Westport Branch", "Library WiFi")
+    assert wigle.ssid_matches("Broadway Cafe", "BroadwayCafe-Guest")
+    assert not wigle.ssid_matches("Broadway Cafe", "Broadway Dental")           # a street name alone names no venue
+    assert not wigle.ssid_matches("Plaza Coffee", "PlazaDental")
+    assert wigle.ssid_matches("Hi Hat Coffee", "HiHat_5G")
+
+
+def test_wigle_answer_counts_the_venues_own_access_points():
+    data = {"totalResults": 493, "results": [
+        _net("mssngr-ibis-coffee"), _net("mssngr-ibis-coffee", netid="82:2a:a8:00:00:10", channel=6),     # one box, two names
+        _net("Messenger Coffee Guest", netid="80:2a:a8:00:00:40", channel=149, enc="none", last="2026-12-10T01:00:00.000Z"),
+        _net("PoS_Network", netid="80:2a:a8:00:00:90"), _net("Messenger Coffee Guest", netid="3c:5a:37:00:00:01"),  # a phone
+        _net("messenger-other-town", netid="80:2a:a8:00:00:70", lat=39.2)]}
+    got = wigle.parse(data, CAFE)
+    assert got["boxes"] == 2 and got["classes"] == {"managed": 2} and got["vendors"] == {"Ubiquiti Inc": 2}
+    assert got["bands"] == ["2.4", "5"] and got["last_seen"] == "2026-12-10" and got["open_network"] is True
+    assert got["ssids"] == ["Messenger Coffee Guest", "mssngr-ibis-coffee"] and got["total"] == 493 and got["seen"] == 6
+    assert wigle.parse({"results": [_net("PoS_Network")]}, CAFE)["boxes"] == 0
+
+
+def test_wigle_asks_one_time_stops_at_the_quota_and_makes_no_query_offline(monkeypatch):
+    monkeypatch.setenv("WIGLE_API_NAME", "name")
+    monkeypatch.setenv("WIGLE_API_TOKEN", "token")
+    assert wigle.credentials() == ("name", "token")
+    assert wigle.fetch(CAFE) == (None, "offline")
+    asked = []
+
+    def fake(v):
+        asked.append(v["id"])
+        return (None, "quota") if len(asked) == 3 else (wigle.parse({"results": [_net("mssngr-ibis-coffee")]}, v), "")
+    monkeypatch.setattr(wigle, "fetch", fake)
+    many = [{**CAFE, "id": f"v{i}"} for i in range(5)]
+    assert wigle.refresh(many, limit=5) == (2, "quota") and asked == ["v0", "v1", "v2"]
+    assert sorted(wigle.load()) == ["v0", "v1"]
+    assert wigle.refresh(many, limit=1) == (1, "") and asked[-1] == "v2"          # the answers on file are not asked again
+    assert wigle.recent(wigle.load()["v0"]) and not wigle.recent({"boxes": 1, "last_seen": "2023-01-01"})
+    # A change to the name rules: the rows on file make the answer again, with no query.
+    paths.write_json(wigle.raw_path("v4"), {"at": "2026-12-11T10:00:00Z", "results": [_net("Messenger Coffee Guest")]})
+    assert wigle.rebuild({v["id"]: v for v in many}) == 1 and wigle.load()["v4"]["boxes"] == 1
+
+
+def test_named_access_points_go_before_the_guess_from_position():
+    ev = _ev("cafe", fcc=FIBER_BLOCK, rf=_rf("consumer"))
+    named = {"boxes": 3, "classes": {"enterprise": 3}, "vendors": {"Ruckus Wireless": 3}, "bands": ["5"], "ssids": ["x"],
+             "last_seen": "2026-11-21", "recent": True}
+    with_names = {**ev, "wigle": named}
+    assert "wigle" in model.lanes_present(with_names) and "wigle" not in model.lanes_present({**ev, "wigle": {"boxes": 0}})
+    use = model.lanes_present(with_names)
+    assert model.class_weights(with_names, use)["enterprise"] > 0.85 > model.class_weights(ev, model.lanes_present(ev))["enterprise"]
+    assert model.class_weights(with_names, use - {"wigle"}) == model.class_weights(ev, model.lanes_present(ev))
+    assert model.access_points(with_names, use) >= 3 and model.p_wifi_exists(with_names, use) >= 0.97
+    assert model.confidence(with_names) > model.confidence(ev)
+    assert model.forecast(with_names, n=800)["p_good"] > model.forecast(ev, n=800)["p_good"]
+    # The venue's network was on the air this year: the venue operates, whatever the place search says.
+    assert model.p_open({**with_names, "maps": {"status": "absent"}}) == model.PRIORS["wigle_recent"]
+    assert model.p_open({**with_names, "wigle": {**named, "recent": False}, "maps": {"status": "absent"}}) < 0.5
+    assert model.p_open({**with_names, "venue": {**ev["venue"], "closed": {"at": "2026-12-11", "how": "x"}}}) < 0.05
+    lines = dict(evidence.describe(with_names))
+    assert "3 access points carry the venue's network name" in lines["wigle"] and "Ruckus Wireless x3" in lines["wigle"]
+
+
+# ---------------------------------------------------------------- the automatic measurement
+
+GW = {"ip": "10.0.0.1", "mac": "aa:bb:cc:1:2:3", "interface": "en0", "hotspot": False, "tunnel": False}
+
+
+def _measured(down=120.0, **more):
+    def run(venue_id, spare_cellular=False):
+        rec = {"at": paths.iso(), "venue": venue_id, "link": {"channel": 36}, "captive": False,
+               "router": {"vendor": "Ubiquiti Inc"}, "line": {"provider": "Google Fiber"}, "spare": spare_cellular, **more}
+        if down is not None and "skipped" not in more:
+            rec.update(down_mbps=down, up_mbps=30.0)
+        return rec
+    return run
+
+
+def test_the_job_measures_a_new_network_one_time_and_asks_for_its_venue_one_time():
+    st, asked = auto.load(), []
+    key = auto.net_key(GW["mac"])
+    assert key == auto.net_key("AA:BB:CC:01:02:03") and len(key) == 10
+    note = lambda k, rec, net: asked.append(k)     # noqa: E731
+    quiet = lambda text: None                        # noqa: E731
+    assert auto.step(st, {}, _measured(), note, quiet) == "no-network"
+    assert auto.step(st, {**GW, "hotspot": True}, _measured(), note, quiet) == "hotspot"
+    assert auto.step(st, {**GW, "tunnel": True}, _measured(), note, quiet) == "tunnel"
+    assert auto.step(st, GW, _measured(captive=True), note, quiet) == "login-page"
+    assert auto.step(st, GW, _measured(link={}), note, quiet) == "not-wifi"
+    assert st["nets"] == {} and measure.load() == [] and asked == []                 # no state from a run that cannot measure
+    assert auto.step(st, GW, _measured(), note, quiet) == "measured"
+    rec = measure.load()[0]
+    assert rec["net"] == key and rec["venue"] == "" and rec["spare"] is True and asked == [key]
+    assert st["nets"][key]["speed_at"] and st["nets"][key]["asked"]
+    assert auto.step(st, GW, _measured(), note, quiet) == "fresh" and len(measure.load()) == 1
+    st["nets"][key]["speed_at"] = "2026-01-01T00:00:00Z"                              # more than a week: measure again
+    assert auto.step(st, GW, _measured(), note, quiet) == "measured" and asked == [key]   # and do not ask again
+    st["home"].append(key)
+    assert auto.step(st, GW, _measured(), note, quiet) == "home"
+    assert "Which venue is this?" in auto.message(key, rec) and key in auto.message(key, rec)
+
+
+def test_a_mobile_carrier_line_gets_no_speed_test_before_the_network_has_a_venue(capsys):
+    assert measure.cellular_line({"provider": "CELLCO - Verizon Wireless"}) and not measure.cellular_line({"provider": "Google Fiber"})
+    merged, _ = venues.merge({}, venues.parse_overpass(OVERPASS))
+    venues.save(merged)
+    cafe = next(v for v in merged.values() if v["kind"] == "cafe")
+    st, key = auto.load(), auto.net_key(GW["mac"])
+    spared = _measured(skipped="the line is a mobile carrier, so the data can be a phone plan")
+    assert auto.step(st, GW, spared, lambda *a: None, lambda t: None) == "measured"
+    auto.save(st)
+    assert "light_at" in st["nets"][key] and "speed_at" not in st["nets"][key]
+    assert cli.main(["auto", "--assign", key, "bluebird"]) == 0 and "1 measurement got the venue" in capsys.readouterr().out
+    assert measure.load()[0]["venue"] == cafe["id"]
+    st = auto.load()
+    assert st["nets"][key]["venue"] == cafe["id"] and "light_at" not in st["nets"][key]
+    assert auto.step(st, GW, _measured(), lambda *a: 1 / 0, lambda t: None) == "measured"      # a venue: no question
+    assert measure.load()[1]["venue"] == cafe["id"] and measure.load()[1]["spare"] is False
+    assert cli.main(["auto", "--list"]) == 0 and "Bluebird Coffee" in capsys.readouterr().out
+    assert cli.main(["auto", "--ignore", "abc"]) == 0 and auto.load()["nets"]["abc"]["ignore"] is True
+    assert auto.step(auto.load(), {**GW, "mac": "1:1:1:1:1:1"}, _measured(), lambda *a: None, lambda t: None) == "measured"
+    assert cli.main(["auto", "--home-mac", "AA:BB:CC:01:02:03"]) == 0 and key in auto.load()["home"]
+    assert cli.main(["auto", "--home-mac", "not-a-mac"]) == 1
+    assert cli.main(["auto", "--quiet"]) == 0 and auto.run() == "offline"            # the tests are offline: no measurement, no banner
+    assert cli.main(["wigle"]) == 1                                                   # no account in the test environment

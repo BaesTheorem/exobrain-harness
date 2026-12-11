@@ -26,6 +26,7 @@ import wscout_places
 import wscout_reviews
 import wscout_rf
 import wscout_venues
+import wscout_wigle
 import wscout_whois
 from wscout_geo import haversine_m
 from wscout_paths import iso, read_json, state_dir, write_json
@@ -117,6 +118,8 @@ def bundle(venue: dict, testimony: dict[str, dict] | None = None, doubts: dict[s
     ev["testimony"] = (testimony or {}).get(venue["id"])
     ev["listing"] = (doubts or {}).get(venue["id"])
     ev["maps"] = wscout_places.status_of(venue, (places or {}).get(venue["id"]))
+    named = wscout_wigle.load().get(venue["id"])
+    ev["wigle"] = {**named, "recent": wscout_wigle.recent(named)} if named else None
     return ev
 
 
@@ -137,6 +140,16 @@ def describe(ev: dict) -> list[tuple[str, str]]:
         why = ("Two sources have that name and one has this name, so this venue is probably closed."
                if listing["level"] == "replaced" else "One source has each name, so one of the two can be closed.")
         out.append(("list", f"The venue list has a different name at this address: {listing['other']}. {why}"))
+    named = ev.get("wigle")
+    if named and named.get("boxes"):
+        makers = ", ".join(f"{v} x{n}" for v, n in sorted(named["vendors"].items(), key=lambda kv: -kv[1]))
+        out.append(("wigle", f"WiGLE: {named['boxes']} access points carry the venue's network name "
+                             f"({', '.join(named['ssids'])}): {makers}. Bands: {' and '.join(named['bands']) or '?'} GHz. "
+                             f"Last on the air {named['last_seen']}."
+                             + (" One of the networks has no password." if named.get("open_network") else "")))
+    elif named:
+        out.append(("wigle", f"WiGLE: no network with the venue's name in {named.get('seen', 0)} networks near the address"
+                             + (f" (it has {named['total']} there, and one answer shows 100)." if (named.get("total") or 0) > 100 else ".")))
     maps = ev.get("maps")
     if maps:
         day = f" (checked {maps['at'][:10]})" if maps.get("at") else ""

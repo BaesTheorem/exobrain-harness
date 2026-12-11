@@ -12,6 +12,8 @@ bin/wifi-scout rank --within 5     # best chance of a good session, 5 km from ho
 bin/wifi-scout show "messenger"    # one venue: forecast, what each source adds, quotes
 bin/wifi-scout measure "messenger" # on site: measure the network, keep the result as ground truth
 bin/wifi-scout validate            # forecasts against the measurements
+bin/wifi-scout wigle               # the venue's own access points by network name (WiGLE, a small number each day)
+bin/wifi-scout auto                # measure the current network when it is new (the launchd job runs this)
 ```
 
 `bin/wifi-scout` is a `uv` script. It needs `uv` on the PATH. The first run installs `duckdb` into a cache. `measure` needs macOS (`networkQuality`, `system_profiler`). `status` needs macOS with the Xcode command line tools, because the place search is a Swift program that the tool compiles one time. The Reddit source needs `reddit/bin/reddit-search` from this repo.
@@ -48,6 +50,7 @@ A good session has three conditions:
 | Reddit (Arctic Shift archive) | What visitors wrote about the Wi-Fi | Through `reddit/bin/reddit-search` |
 | laptopfriendly.co | A crowd rating of Wi-Fi, sockets, quiet and calls for work spots | One page for each city |
 | OpenStreetMap, Overture Maps | The venue list, `internet_access` tags, opening hours | Overpass API. Overture files on S3 |
+| WiGLE | The access points that carry the venue's network name: the venue's own hardware, its bands, and a recent date on the air | `api.wigle.net`. Free account, `WIGLE_API_NAME` and `WIGLE_API_TOKEN` in the environment or in the harness `.env` |
 | Apple Maps place search | If a venue is open under its name at its address | MapKit, through `wscout_poi.swift`. No account |
 | Your own measurements | Ground truth: speed, loss, link, router vendor, provider | `wifi-scout measure` on site |
 
@@ -56,6 +59,8 @@ The model reads the sources as follows.
 - The FCC records say which technologies are available at the address. The ratio of upload to download in the Ookla tile shows the mix of fiber and cable lines in that tile. The model takes the upload of a fiber line as near its download. For a cable line it takes approximately one fifteenth of the download.
 - The hardware class at the address sets the radio limit. Three or more access points of one managed vendor at one address are a deployment. A provider gateway at the address is a hint of the line.
 - A library's contract gives the line speed directly.
+- WiGLE has the network name of each access point. A name that contains the venue's name ("mssngr-ibis-coffee") ties those access points to the venue. Their hardware class then has 90% of the weight, and the guess from position has 10%. A venue's name on the air in the last year also sets the open factor to 97% or more.
+  - A new WiGLE account gets a small number of queries each day (4 on 2026-12-11). The tool asks one question for a venue and keeps the rows for 180 days. `wigle` with no name asks for the best venues near home first. The launchd job asks for 5 venues each day.
 - Testimony moves the bad-session rate, and a report of "no Wi-Fi" moves the chance that Wi-Fi exists at all. Each report loses half of its weight in two years.
 - The mobile tile shows what a phone hotspot gives at that position, as a fallback.
 - A place source can keep a venue after it closes. Thus the forecast has a factor for "open under this name", from two checks.
@@ -72,6 +77,19 @@ The model reads the sources as follows.
   - When the search has the two names at one address, it cannot say which one is open. The factor of the venue list then applies.
   - `rank` marks a venue with `(closed?)` when the factor is less than 75%. `show` gives the evidence, and `status` gives the answer of the search for each venue.
   - Your own record goes before the two checks. `status NAME --closed HOW` records that a venue is closed, with how you know it. The factor is then 2%, and `rank` shows `(closed)`. `--not-closed` removes the record. The record stays in the venue list through a later `discover`.
+
+## The automatic measurement
+
+`com.exobrain.wifi-scout-auto.plist` runs `wifi-scout auto` when the network changes and each 15 minutes. A run measures the current Wi-Fi network one time in a week. It does not measure the home network, a phone hotspot, a network behind a VPN tunnel or a network behind a login page.
+
+- macOS hides the network name from a program that has no location permission. Thus the job knows a network by a hash of its router's hardware address.
+- The job cannot tell which venue a new network belongs to. It sends one notification that asks. `auto --assign KEY VENUE` records the answer, and `auto --ignore KEY` marks a network that is not a venue. Each later visit to a known venue is measured with no question.
+- Before a network has a venue, a line from a mobile carrier gets no speed test, because that data can be a phone plan.
+- `auto --home` records the current network as the home network. `auto --list` shows the networks that the job knows.
+- A speed test moves 100 MB to 500 MB.
+- To install the job, copy the plist to `~/Library/LaunchAgents/` and load it with `launchctl bootstrap gui/$UID`. The paths in the plist are for one computer.
+
+A run that cannot measure changes no state, so the next run tries again. A run that the computer missed needs no catch-up: the job measures the network that the computer is on.
 
 ## Limits
 
@@ -101,19 +119,20 @@ On-site measurements are not an input to a forecast. Thus the first check compar
 - The center point of the venue list is a public landmark in `config.json`. The home coordinates stay on the computer. The tool reads them from the harness `.env` (`MYKCMO_HOME_LAT` and `MYKCMO_HOME_LON`) or from `WIFI_SCOUT_HOME`. It uses them only to calculate a distance.
 - Requests have a generic User-Agent. The two Apple calls have the User-Agent of the iOS component that they imitate.
 - The place search sends the name and the position of a venue to Apple. It does not send the home coordinates.
+- A WiGLE query sends the position of a venue with your account. It does not send the home coordinates.
+- `auto.json` and `measurements.jsonl` show where the computer was and when. They stay in the state directory.
 - The tool does not select the E-Rate contact columns (names, e-mail, phone).
 - `measurements.jsonl` records where you were and when. It stays in the state directory. It keeps the provider of a venue's line. It does not keep the public address or the network name.
 - Reddit text has no author names (the search tool does not keep them).
 
 ## State
 
-`~/Library/Application Support/exobrain/wifi-scout/` (or `WIFI_SCOUT_STATE_DIR`): `config.json`, `venues.json`, `evidence/<id>.json`, `testimony.json`, `places.json`, `measurements.jsonl`, `ookla.sqlite`, `reddit/`, `cache/`. `WIFI_SCOUT_OFFLINE=1` stops all network access. After a fetch that fails, the tool keeps the answer that it had and marks it stale. A write replaces a file in one step, so no file is left half written.
+`~/Library/Application Support/exobrain/wifi-scout/` (or `WIFI_SCOUT_STATE_DIR`): `config.json`, `venues.json`, `evidence/<id>.json`, `testimony.json`, `places.json`, `wigle.json`, `auto.json`, `measurements.jsonl`, `ookla.sqlite`, `reddit/`, `cache/`. `WIFI_SCOUT_OFFLINE=1` stops all network access. After a fetch that fails, the tool keeps the answer that it had and marks it stale. A write replaces a file in one step, so no file is left half written.
 
 ## Sources that are not open at this time
 
 | Source | What it adds | How to open it |
 | --- | --- | --- |
-| WiGLE | The network name of each access point, which ties an access point to a venue with certainty | Free account and API token |
 | M-Lab NDT on BigQuery | Each speed test with its provider and address block | Become a member of the M-Lab discuss Google Group with the Google account of the project |
 | Google Maps reviews and busy hours | Review text about Wi-Fi, and the load by hour | No lane at this time |
 | FCC National Broadband Map | Providers and plans for one address | Not used: its license forbids scripted access to the location data |
@@ -126,6 +145,8 @@ On-site measurements are not an input to a forecast. Thus the first check compar
 - the two rules for virtual hardware addresses,
 - the venue merge and the name matcher,
 - the rules of the place search, the open factor and the closed record,
+- the WiGLE name match and its effect on the model,
+- the automatic measurement: when it measures, when it asks, and that a run with no result changes no state,
 - the direction of the model (better hardware or a good report must increase the forecast),
 - the command line.
 
@@ -133,6 +154,7 @@ On-site measurements are not an input to a forecast. Thus the first check compar
 
 - Speedtest by Ookla Global Fixed and Mobile Network Performance Maps, from the AWS open data registry, CC BY-NC-SA 4.0. Personal, non-commercial use.
 - Overture Maps places, CDLA Permissive 2.0. OpenStreetMap, ODbL, © OpenStreetMap contributors.
+- WiGLE (wigle.net), with a personal account. WiGLE's terms permit personal, non-commercial use of the data.
 - Apple Maps place search through MapKit. Apple's terms for the Maps service apply. The tool keeps the answers in a local file for 30 days, for personal use.
 - The notes on Apple's wire format come from `acheong08/apple-corelocation-experiments`. The code here is new.
 - FCC Broadband Data Collection through Esri's public feature service. USAC open data. RIPE Atlas and RIPEstat. IEEE Registration Authority.

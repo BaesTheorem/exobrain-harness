@@ -34,6 +34,7 @@ from wscout_whois import network_of, ping_once
 
 HOTSPOT_NETS = ("172.20.10.", "192.168.43.", "192.168.42.")   # iPhone, Android Wi-Fi, Android USB
 SPEED_SECONDS = 15
+CELL_CARRIERS = ("verizon", "cellco", "t-mobile", "at&t mobility", "att mobility", "sprint", "us cellular", "dish wireless")
 
 
 def _run(cmd: list[str], timeout: int = 30) -> str:
@@ -58,7 +59,8 @@ def gateway() -> dict[str, Any]:
         mac = re.search(r"at ([0-9a-f:]{11,17})", arp)
         if mac:
             v = vendor(mac.group(1))
-            out.update(vendor=v.name or "unknown", cls=v.cls, mac_prefix=":".join(mac.group(1).split(":")[:3]))
+            out.update(vendor=v.name or "unknown", cls=v.cls, mac_prefix=":".join(mac.group(1).split(":")[:3]),
+                       mac=mac.group(1))
     out["hotspot"] = any(str(out.get("ip", "")).startswith(p) for p in HOTSPOT_NETS)
     out["tunnel"] = str(out.get("interface", "")).startswith(("utun", "ipsec", "ppp", "wg"))
     return out
@@ -137,8 +139,15 @@ def captive() -> bool | None:
     return "Success" not in r.text
 
 
-def measure(venue_id: str, force: bool = False, run_speed: bool = True) -> dict[str, Any]:
-    """One measurement of the current network. `skipped` in the result says why no speed test ran."""
+def cellular_line(line: dict) -> bool:
+    """The public address belongs to a mobile carrier: a phone hotspot, or a router with a cellular modem."""
+    name = str(line.get("provider") or "").lower()
+    return any(c in name for c in CELL_CARRIERS)
+
+
+def measure(venue_id: str, force: bool = False, run_speed: bool = True, spare_cellular: bool = False) -> dict[str, Any]:
+    """One measurement of the current network. `skipped` in the result says why no speed test ran.
+    `spare_cellular`: no speed test when the line is a mobile carrier (the data can be someone's phone plan)."""
     rec: dict[str, Any] = {"at": iso(), "venue": venue_id}
     if offline():
         rec["skipped"] = "offline"
@@ -159,6 +168,8 @@ def measure(venue_id: str, force: bool = False, run_speed: bool = True) -> dict[
         rec["skipped"] = "a VPN tunnel is up, so a speed test measures the tunnel"
     elif rec["captive"] and not force:
         rec["skipped"] = "a login page is in the way: sign in, then measure again"
+    elif spare_cellular and cellular_line(rec["line"]) and not force:
+        rec["skipped"] = "the line is a mobile carrier, so the data can be a phone plan"
     elif run_speed:
         rec.update(speed())
     return rec
