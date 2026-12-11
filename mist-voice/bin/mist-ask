@@ -40,6 +40,9 @@ while [ $# -gt 0 ] && [[ "$1" == *=* && "$1" != --* ]]; do
   shift
 done
 if [ "${MIST_ASK_DRYRUN:-0}" = "1" ]; then printf '%s\n' "${ARGS[@]}" "$@"; exit 0; fi
+# Tell the Console that this chat waits on Alex from the end of the turn, so its
+# rail marker calls until he answers. The Console drops the mark at his next message.
+/usr/bin/curl -sS -m 3 -o /dev/null -X POST "$MIST_CONSOLE_URL/sessions/$MIST_CONSOLE_SESSION/ask" 2>/dev/null || true
 LOG="${MIST_CONSOLE_DATA:-$HOME/Documents/mist-console/data}/$MIST_CONSOLE_SESSION.jsonl"
 if [ "${MIST_ASK_NOW:-0}" != "1" ] && [ -f "$LOG" ]; then
   python3 "$DIR/../scripts/ask_after_turn.py" --detach "$LOG" -- "$DIR/mist-notify" "${ARGS[@]}" "$@"
