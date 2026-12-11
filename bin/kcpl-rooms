@@ -15,7 +15,7 @@ kcpl.libnet.info). This tool talks to its HTTP endpoints directly, with no brows
     kcpl-rooms show REF              # one booking, looked up on the library site
     kcpl-rooms cancel REF [--yes]    # cancel a booking (without --yes, a dry run)
     kcpl-rooms whoami                # check that the stored card and PIN log in
-    kcpl-rooms prefs [--branch B] [--room R]
+    kcpl-rooms prefs [--branch B] [--room R] [--exclude R | --include R]
                                      # show or set the default branch and room
 
 D: today (default), tomorrow, a weekday name, or YYYY-MM-DD.
@@ -89,7 +89,12 @@ def _write_json(path: Path, data) -> None:
 
 
 def prefs() -> dict:
-    return {"branch": "central", "room": None, **_read_json(PREFS, {})}
+    return {"branch": "central", "room": None, "exclude": [], **_read_json(PREFS, {})}
+
+
+def excluded(room: dict) -> bool:
+    """True for a room Alex ruled out (`prefs --exclude`), for example the piano study room."""
+    return room_number(room) in prefs()["exclude"] or str(room["id"]) in prefs()["exclude"]
 
 
 def credentials() -> tuple[str, str]:
@@ -303,6 +308,8 @@ def cmd_avail(sess: Session, a) -> None:
         pref = " *" if p["room"] in (r["id"], room_number(r)) else ""
         text = ", ".join(f"{fmt(s)}-{fmt(e)}" for s, e in wins) or "nothing free"
         rule = "  (group room: 3+ people)" if required_fields(r) else ""
+        if excluded(r):
+            ok, rule = ("  excluded" if want else ""), rule + "  (excluded by prefs)"
         print(f"  {room_number(r):<5}{pref:<2} {text}{ok}{rule}")
 
 
@@ -347,10 +354,14 @@ def cmd_book(sess: Session, a) -> None:
     if end - start > MAX_BOOKING:
         raise Fail("the library allows at most two hours per booking")
     if not is_free(room, start, end):
-        alts = [room_number(r) for r in rooms if r is not room and is_free(r, start, end)]
+        alts = [room_number(r) for r in rooms
+                if r is not room and is_free(r, start, end) and not excluded(r) and not required_fields(r)]
         wins = ", ".join(f"{fmt(s)}-{fmt(e)}" for s, e in free_windows(room, day)) or "nothing"
         raise Fail(f"room {room_number(room)} is not free {fmt(start)}-{fmt(end)} (free: {wins}). "
                    + (f"Free for that time: {', '.join(alts)}." if alts else "No other study room is free then."))
+    if excluded(room):
+        raise Fail(f"room {room_number(room)} is excluded in prefs (`kcpl-rooms prefs --include {room_number(room)}` "
+                   "to allow it again)")
     if fields := required_fields(room):
         raise Fail(f"room {room_number(room)} needs a booking question that this tool does not answer: "
                    f"{fields[0]['title']!r}. Pick a room that `avail` does not mark as a group room.")
@@ -470,14 +481,18 @@ def cmd_cancel(sess: Session, a) -> None:
 
 def cmd_prefs(sess: Session, a) -> None:
     p = prefs()
-    if a.branch or a.room:
+    if a.branch or a.room or a.exclude or a.include:
+        if a.exclude:
+            p["exclude"] = sorted(set(p["exclude"]) | {a.exclude})
+        if a.include:
+            p["exclude"] = [x for x in p["exclude"] if x != a.include]
         if a.branch:
             p["branch"] = resolve_branch(sess, a.branch)["keyword"]
         if a.room:
             b = resolve_branch(sess, p["branch"])
             p["room"] = room_number(resolve_room(study_rooms(sess, b, dt.date.today()), a.room))
-        _write_json(PREFS, {"branch": p["branch"], "room": p["room"]})
-    print(f"branch={p['branch']} room={p['room']}")
+        _write_json(PREFS, {"branch": p["branch"], "room": p["room"], "exclude": p["exclude"]})
+    print(f"branch={p['branch']} room={p['room']} exclude={','.join(p['exclude']) or 'none'}")
 
 
 def main(argv: list[str]) -> int:
@@ -512,6 +527,8 @@ def main(argv: list[str]) -> int:
     s = sub.add_parser("prefs")
     s.add_argument("--branch")
     s.add_argument("--room")
+    s.add_argument("--exclude", help="room number to remove from avail and book (for example the piano room)")
+    s.add_argument("--include", help="room number to allow again")
     a = ap.parse_args(argv)
     fn = {"branches": cmd_branches, "rooms": cmd_rooms, "avail": cmd_avail, "book": cmd_book,
           "list": cmd_list, "show": cmd_show, "cancel": cmd_cancel, "whoami": cmd_whoami,
