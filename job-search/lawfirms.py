@@ -102,7 +102,9 @@ JD_REMOTE = re.compile(r"\b(fully remote|100% remote|remote position|remote role
                        r"virtual office|remote \(us|remote, us|remote within)\b", re.I)
 JD_HYBRID = re.compile(r"\bhybrid\b|in[- ]office \d|days? (?:per|a) week in", re.I)
 PAY_WINDOW = re.compile(r"(salary|pay range|compensation|hiring range|pay scale|"
-                        r"base pay|wage)[^.]{0,220}", re.I)
+                        r"base pay|wage)(?:[^.]|\.(?=\d)){0,220}", re.I)
+# The window ends at a period, but not at a decimal point: "[^.]" alone cut
+# "$28.50 to $34.00 per hour" at "$28" and read no band (found 2026-12-11).
 NO_OFFICE = re.compile(r"no specific office|multiple locations|firmwide|remote", re.I)
 
 

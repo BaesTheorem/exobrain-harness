@@ -72,6 +72,14 @@ def _session():
 
 def _get(url):
     r = _session().get(url, headers={"Referer": "https://hiringcafe.com/"}, timeout=45)
+    if r.status_code in (403, 429, 503):
+        # Since 2026-11-21 the search routes answer a Cloudflare challenge to
+        # curl_cffi (the home page still loads). A traceback hid that for 20
+        # daily runs. Say it in the lane's own words and exit non-zero, so the
+        # run record counts a failed run, not a dry one.
+        why = "Cloudflare challenge" if r.headers.get("cf-mitigated") or "Just a moment" in r.text[:400] else "refused"
+        sys.exit("== hiring.cafe NOT RUN: HTTP %d (%s) on %s -- the lane needs a browser data path"
+                 % (r.status_code, why, url.split("?")[0][:80]))
     r.raise_for_status()
     return r.text
 

@@ -107,9 +107,14 @@ def alternation(items: list[str], bounded: bool = True) -> re.Pattern[str]:
 
 @functools.lru_cache(maxsize=None)
 def title_re(kind: str) -> re.Pattern[str]:
-    """kind: keep | drop | off_lane | strong. Only `keep` is required."""
-    items = get(f"titles.{kind}") if kind == "keep" else get(f"titles.{kind}", [])
-    return alternation(list(items))
+    """kind: keep | drop | off_lane | strong. Only `keep` is required.
+
+    `keep` also takes the home-sector titles (`sector.titles`, see sector.py),
+    so a sector title that no generic word matches stays in every lane."""
+    items = list(get(f"titles.{kind}") if kind == "keep" else get(f"titles.{kind}", []))
+    if kind == "keep":
+        items += list(get("sector.titles", []))
+    return alternation(items)
 
 
 @functools.lru_cache(maxsize=1)
