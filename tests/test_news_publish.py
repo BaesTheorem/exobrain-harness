@@ -566,6 +566,26 @@ def test_one_banner_for_a_note_that_passed_long_ago_and_is_not_out(w):
     assert w.publish(now=datetime(2026, 12, 11, 12, 15)).line.startswith("publish: out.") and len(w.alerts) == 1
 
 
+def test_one_banner_when_the_last_slot_is_over_and_the_note_did_not_pass(w):
+    w.write(stamp="08:44 (fail)")
+    assert w.publish(now=datetime(2026, 12, 11, 15, 59)).line.startswith("publish: none") and w.alerts == []
+    out = w.publish(now=datetime(2026, 12, 11, 16, 5))
+    assert out.code == 0 and len(w.alerts) == 1
+    assert w.alerts[0].startswith("No news page today, and the last slot of the routine is over: ")
+    assert "did not pass the gate" in w.alerts[0] and w.alerts[0].endswith("The site keeps the last edition.")
+    assert w.publish(now=datetime(2026, 12, 11, 17, 0)).line.startswith("publish: none") and len(w.alerts) == 1
+    assert w.rec() == {"alerted": True} and w.sent == [] and w.files() == ["other.txt"]
+
+
+def test_no_banner_from_the_publisher_for_a_note_with_no_stamp_or_a_day_that_is_out(w):
+    path = w.write()
+    path.write_text(path.read_text().replace(f'verified: "{DAY} 08:44 (pass)"\n', ""))
+    assert w.publish(now=datetime(2026, 12, 11, 16, 30)).line.startswith("publish:") and w.alerts == []   # news-gate deliver sends that one
+    w.write()
+    assert w.publish(now=datetime(2026, 12, 11, 16, 45)).line.startswith("publish: out.")
+    assert w.publish(now=datetime(2026, 12, 11, 17, 0)).line.startswith("publish: done") and w.alerts == []
+
+
 def test_dry_run_says_what_a_run_would_do_and_writes_nothing(w):
     w.write()
     w.config(publish=False)

@@ -506,17 +506,28 @@ def _publish(day: str | None, now: datetime | None, dry: bool, no_link: bool, fe
         write_json(state_path(), st)
 
     def end(code: int, line: str) -> Outcome:
-        """The outcome. One banner goes out for a note that passed its gate long ago and is not on the page."""
+        """The outcome. One banner a day goes out when the edition of the day is not on the page.
+
+        It goes out for a note that passed its gate `alert_after_min` minutes ago and is not live, or after the
+        last slot of the routine (news_deliver.GIVE_UP) for a note with a gate stamp that gives no edition. A day
+        with no stamped note gets the banner of news-gate deliver at that time, so this one stays out.
+        """
         passed = r.passed_at
         on_disk = st["days"].get(target) or {}
-        if passed and now - passed >= timedelta(minutes=int(cfg["alert_after_min"])) and not rec.get("live") and not on_disk.get("alerted"):
+        if on_disk.get("alerted") or rec.get("live"):
+            return Outcome(code, line)
+        why = line.split("(", 1)[1].rsplit(")", 1)[0] if "(" in line else line
+        message = ""
+        if passed and now - passed >= timedelta(minutes=int(cfg["alert_after_min"])):
             ago = int((now - passed).total_seconds() // 60)
-            why = line.split("(", 1)[1].rsplit(")", 1)[0] if "(" in line else line
-            if alert(f"The news page of {target} is not out, {ago} minutes after the note passed its gate: {why}.",
-                     npg.public(site, site.base) or str(share_config_path().parent),
-                     f"news-share publish, {now:%Y-%m-%d %H:%M}\n{line}\nConfig: {share_config_path()}\nState: {state_path()}"):
-                st["days"][target] = {**on_disk, "alerted": True}     # only this key: `rec` can hold a step that is not done
-                write_json(state_path(), st)
+            message = f"The news page of {target} is not out, {ago} minutes after the note passed its gate: {why}."
+        elif (target == today and not rec.get("pushed") and (now.hour, now.minute) >= nd.GIVE_UP
+              and ng.status(target, now)[0] == "FRESH"):
+            message = f"No news page today, and the last slot of the routine is over: {why}. The site keeps the last edition."
+        if message and alert(message, npg.public(site, site.base) or str(share_config_path().parent),
+                             f"news-share publish, {now:%Y-%m-%d %H:%M}\n{line}\nConfig: {share_config_path()}\nState: {state_path()}"):
+            st["days"][target] = {**on_disk, "alerted": True}     # only this key: `rec` can hold a step that is not done
+            write_json(state_path(), st)
         return Outcome(code, line)
 
     commit = ""

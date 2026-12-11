@@ -139,7 +139,7 @@ The command works only in its own clone. That clone has the marker file `.git/ne
 
 One run works at a time. A lock file in the state folder (`share.lock`) lets one run work. A second `publish` stops with `publish: wait`, and `unpublish` waits for the lock. Thus the tick and a run by hand do not send two links.
 
-With no network, a run changes nothing and a subsequent run does the work. A note of an earlier day that is not out goes out with the next run, without a link message. When a note passed its gate 180 minutes ago and its page is not out, one banner goes out.
+With no network, a run changes nothing and a subsequent run does the work. A note of an earlier day that is not out goes out with the next run, without a link message. When a note passed its gate 180 minutes ago and its page is not out, one banner goes out. After 16:00, a note with a gate stamp that gives no edition (for example, a failed gate) also sends one banner. A day with no stamped note gets the banner of `news-gate deliver` at that time. Each day gets one banner at most.
 
 `news-share unpublish --day DAY` removes one edition from the site, deletes its link message, and keeps that day off the site. `news-share site --out DIR` writes the same files to a local folder. There a person can examine a change of the style sheet before an edition goes out. `news-share publish --dry-run` builds the files in memory and shows the changes of a run.
 
