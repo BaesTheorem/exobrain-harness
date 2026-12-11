@@ -51,8 +51,23 @@ GLUE = frozenset(("the", "and", "of", "at", "by", "kc", "co", "kansas", "city", 
 LIBRARY_SYSTEM = frozenset("""kansas city public library branch mid continent johnson county the of kcpl mcpl memorial
 community center centre learning resource neighborhood regional""".split())
 SMALL = frozenset(("in", "on", "de", "la", "le", "el", "a", "an", "n", "to", "for"))
-# What a venue sells is not its name: "Grand Coffee + Smoothies".
-PRODUCT = frozenset("smoothie smoothies juice juices bagel bagels donut donuts doughnuts pastries sandwiches boba wine beer".split())
+# Words too common to name a venue alone, and words that make a name the name of an institution.
+STOP = frozenset("""a about above after again all also am an and any are as at back be because been before being best
+but by came can come could day did do does done down each even every few find first for from get give go goes going good
+got great had has have he her here him his how i if in into is it its just know last let like little long look made make
+many may me might more most much must my need new next no not now of off old on one only or other our out over own part
+put right said same say see she should so some such take than that the their them then there these they thing this those
+three through time to too two under up us use very want was way we well went were what when where which while who why
+will with would you your yes yet still never always really""".split())
+EVERY_WORD = 2          # a strict rule where the generic word of the name needs a capital letter also
+PLAIN = frozenset("""black blue red green white brown golden good great best better local regular little big small new old
+first second daily fresh sweet hot iced cold free strong simple happy lucky""".split())
+INSTITUTION = frozenset("university college hospital campus school medical med center centre museum airport stadium church clinic".split())
+# What a venue sells does not name it without its generic word: "matcha" is a drink, "matcha bar" is a venue.
+PRODUCT = frozenset("""smoothie smoothies juice juices juicery bagel bagels donut donuts doughnuts pastries sandwiches boba
+matcha chai latte kava crepes waffles gelato kolache pizza tacos burger burgers sushi ramen pho bbq wine beer""".split())
+# "back when it was Thou Mayest": the writer names what the place was, not the venue that has the name now.
+FORMER = re.compile(r"(?:when it was|used to be|formerly|previously|was called|what was)\W+(?:(?:a|an|the)\W+)?$")
 # Words that do not tell one library from the others in a metro: directions and the subject of a special library.
 LIBRARY_VAGUE = frozenset("""north south east west northeast northwest southeast southwest main law medical medicine health
 science sciences museum district reference union art history pharmacy archives sound university college school missouri
@@ -124,7 +139,11 @@ def set_common_words(words: frozenset[str] | None) -> None:
 
 def is_common(token: str) -> bool:
     words = common_words()
-    return token in AMBIGUOUS or token in words or (token.endswith("s") and token[:-1] in words)
+    if token in AMBIGUOUS or token in PRODUCT or token in words:
+        return True
+    # "vested" is "vest", "roasting" is "roast": an inflected form of a dictionary word is a dictionary word.
+    return any(token.endswith(end) and len(token) - len(end) >= 3 and (token[:-len(end)] in words or token[:-len(end)] + "e" in words)
+               for end in ("s", "es", "ed", "d", "ing", "er", "ly"))
 
 
 def cased(text: str) -> str:
@@ -141,7 +160,7 @@ def _tokens(text: str) -> list[str]:
     return [t for t in re.split(r"[^a-z0-9]+", norm(text)) if t]
 
 
-def _library_rules(name: str) -> list[tuple[str, bool]]:
+def _library_rules(name: str) -> list[tuple[str, int]]:
     """Rules for a library. Its key is the last word of its own name that tells it from other libraries.
 
     "Lucile H. Bluford Branch" is "the Bluford library". A key must stand directly before "library" or "branch",
@@ -176,7 +195,7 @@ def _library_rules(name: str) -> list[tuple[str, bool]]:
     key = core[-1]
     at = len(seg) - 1 - seg[::-1].index(key)
     phrases = [re.escape(key)] + (["downtown"] if key == "central" else [])
-    rules: list[tuple[str, bool]] = []
+    rules: list[tuple[str, int]] = []
     if at > 0 and seg[at - 1] in core:       # "Linda Hall" and "Cedar Roe" are names without the word "library"
         pair = r"\W+".join(map(re.escape, (seg[at - 1], key)))
         rules.append((rf"\b{pair}\b", is_common(seg[at - 1]) and is_common(key)))
@@ -192,12 +211,12 @@ def _library_core(tokens: list[str]) -> list[str]:
     return [t for t in tokens if t not in LIBRARY_SYSTEM and t not in LIBRARY_VAGUE]
 
 
-def name_rules(venue: dict) -> list[tuple[str, bool]]:
+def name_rules(venue: dict) -> list[tuple[str, int]]:
     """(pattern, strict) pairs that name this venue in normalized text. [] = the name cannot be matched safely.
 
     A strict pattern counts only when the writer used capital letters and the thread is about places.
     """
-    rules: list[tuple[str, bool]] = []
+    rules: list[tuple[str, int]] = []
     kind = venue.get("kind")
     if kind == "library":
         return _library_rules(venue["name"])
@@ -209,20 +228,31 @@ def name_rules(venue: dict) -> list[tuple[str, bool]]:
         parts = re.split(r"\s*(?:[+&/|]|\sby\s)\s*", own)
     for part in parts:
         toks = _tokens(part)
-        core = [t for t in toks if t not in GENERIC and t not in PRODUCT][:3]
+        core = [t for t in toks if t not in GENERIC][:3]
         if not core:
             continue
         near = [g for g in toks if g in GENERIC and g not in GLUE]
         if len(core) >= 2:
-            phrase = r"\b" + r"\W+".join(re.escape(t) for t in core) + r"s?\b"
-            rules.append((phrase, len(core) == 2 and all(is_common(t) for t in core)))
+            joined = r"\W+".join(re.escape(t) for t in core)
+            if all(t in AMBIGUOUS for t in core) or any(t in INSTITUTION for t in core):
+                # "River Market Roasting", "KU Med Bookstore": a district or an institution is not the venue in it.
+                rules.extend((rf"\b{joined}\W+{re.escape(g)}\b", False) for g in near)
+            else:
+                rules.append((rf"\b{joined}s?\b", len(core) == 2 and all(is_common(t) for t in core)))
             continue
         t = core[0]
         for g in near:
             pair = (t, g) if toks.index(t) < toks.index(g) else (g, t)
-            rules.append((rf"\b{re.escape(pair[0])}s?\W+{re.escape(pair[1])}\b", False))
-        if t not in AMBIGUOUS and len(t) >= 4:
-            rules.append((rf"\b{re.escape(t)}s?\b", is_common(t)))
+            # "black coffee" is a drink: a plain adjective with a generic word needs the capital letters of a name.
+            rules.append((rf"\b{re.escape(pair[0])}s?\W+{re.escape(pair[1])}\b", EVERY_WORD if t in PLAIN or t in STOP else 0))
+        alone = t not in AMBIGUOUS and t not in PRODUCT and t not in STOP and len(t) >= 4
+        if kind == "hotel":
+            alone = alone and not is_common(t)        # "Arrowhead Inn" is not each sentence about Arrowhead
+        if alone:
+            # "The Prospect" is a venue and "Prospect" is an avenue: a common word keeps the article of the name.
+            # A common word also gets no plural: "neighborhoods" is not Neighborhood Cafe.
+            the = r"the\W+" if toks[0] == "the" and is_common(t) else ""
+            rules.append((rf"\b{the}{re.escape(t)}{'' if is_common(t) else 's?'}\b", is_common(t)))
     return list(dict.fromkeys(rules))
 
 
@@ -237,13 +267,25 @@ def classify(window: str) -> list[str]:
     return [t for t in tags if t not in QUALITY or t == quality[0]]
 
 
-def _capitalized(span: str) -> bool:
-    """Each word of the name has a capital letter. A small word does not need one: "Made in KC"."""
-    words = [w for w in re.split(r"[^A-Za-z0-9]+", span) if w and w.lower() not in GENERIC and w.lower() not in SMALL]
+def _capitalized(span: str, every: bool = False) -> bool:
+    """Each word of the name has a capital letter. A small word does not need one: "Made in KC".
+
+    With `every`, the generic word needs one also: "Black Coffee" is a name, and "Black coffee" starts a sentence.
+    """
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", span) if w and w.lower() not in SMALL and (every or w.lower() not in GENERIC)]
     return bool(words) and all(w[0].isupper() for w in words)
 
 
-def find_mentions(doc: dict, rules: list[tuple[re.Pattern[str], bool]]) -> list[str]:
+def _continues(sentence: str, end: int) -> bool:
+    """The name goes on into a different name: "Urban Prairie" is not Urban Cafe, "Arrowhead Stadium" is not an inn."""
+    m = re.match(r" ([A-Za-z][A-Za-z0-9]*)", sentence[end:])
+    if not m or not m.group(1)[0].isupper():
+        return False
+    word = m.group(1).lower()
+    return word not in GENERIC and word not in AMBIGUOUS and word not in STOP
+
+
+def find_mentions(doc: dict, rules: list[tuple[re.Pattern[str], int]]) -> list[str]:
     """Normalized windows of a document that name the venue: the sentence and a short next one."""
     out = []
     sentences = doc["sentences"]
@@ -253,7 +295,9 @@ def find_mentions(doc: dict, rules: list[tuple[re.Pattern[str], bool]]) -> list[
         hit = False
         for rx, strict in rules:
             for m in rx.finditer(low):
-                if not strict or (doc["place_thread"] and same and _capitalized(s[m.start():m.end()])):
+                if FORMER.search(low[:m.start()]) or (same and _continues(s, m.end())):
+                    continue
+                if not strict or (doc["place_thread"] and same and _capitalized(s[m.start():m.end()], strict == EVERY_WORD)):
                     hit = True
                     break
             if hit:

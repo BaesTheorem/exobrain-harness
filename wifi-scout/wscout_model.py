@@ -93,6 +93,7 @@ PRIORS: dict[str, Any] = {
     "trouble_strength": 6.0,    # sessions of experience that the trouble prior is worth
     "neg_report": 1.5,          # a bad report counts more than a good one: people report trouble less often than they have it
     "rec_report": 0.35,         # a plain recommendation as a place to work
+    "rec_cap": 4.0,             # the most weight that plain recommendations can have: a name match can be wrong
     "directory": {"high": (2.5, 0.0), "medium": (0.8, 0.6), "low": (0.0, 3.0)},   # (good, bad) sessions for a crowd rating
     # Chance that a venue of this kind has Wi-Fi for visitors at all.
     # "library_other": a university, law or office library, where a visitor can find a closed door or a login.
@@ -213,7 +214,8 @@ def testimony_counts(ev: dict, use: set[str]) -> tuple[float, float, float, floa
         return 0.0, 0.0, 0.0, 0.0
     t = ev.get("testimony") or {}
     w = t.get("weights") or {}
-    good = w.get("wifi_pos", 0.0) + PRIORS["rec_report"] * (w.get("work_rec", 0.0) + w.get("work_pos", 0.0))
+    named = min(w.get("work_rec", 0.0) + w.get("work_pos", 0.0), PRIORS["rec_cap"])
+    good = w.get("wifi_pos", 0.0) + PRIORS["rec_report"] * named
     bad = PRIORS["neg_report"] * w.get("wifi_neg", 0.0)
     exists = w.get("wifi_pos", 0.0) + w.get("wifi_neg", 0.0) + w.get("has_wifi", 0.0)
     none = w.get("no_wifi", 0.0)

@@ -63,7 +63,7 @@ def testimony_all(venues: dict[str, dict], city: str, region: str) -> dict[str, 
     files = sorted(folder.glob("*.json")) if folder.is_dir() else []
     places = wscout_reviews.laptopfriendly(city, region)
     mark = hashlib.sha1("|".join(
-        [f"{f.name}:{f.stat().st_mtime_ns}" for f in files] + sorted(venues) + [str(len(places)), "v6"]).encode()).hexdigest()
+        [f"{f.name}:{f.stat().st_mtime_ns}" for f in files] + sorted(venues) + [str(len(places)), "v10"]).encode()).hexdigest()
     store = state_dir() / "testimony.json"
     kept = read_json(store, {}) or {}
     if kept.get("mark") == mark:

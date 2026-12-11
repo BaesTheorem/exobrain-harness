@@ -25,7 +25,8 @@ paths, net, geo, oui, apple, rf, fcc, erate, venues, reviews, model, measure, wh
 REGISTRY = {"a8469d": "Cisco Meraki", "802aa8": "Ubiquiti Inc", "f4f26d": "TP-LINK TECHNOLOGIES CO.,LTD.",
             "001122": "Sagemcom Broadband SAS", "3c5a37": "Samsung Electronics Co.,Ltd", "24a43c": "Ubiquiti Inc",
             "aabb00": "Arcadyan Corporation"}
-WORDS = frozenset(("monarch", "messenger", "oddly", "correct", "take", "care", "drop", "crow", "riverside", "linda", "hall", "made", "in"))
+WORDS = frozenset(("monarch", "messenger", "oddly", "correct", "take", "care", "drop", "crow", "riverside", "linda", "hall", "made", "in",
+                   "arrowhead", "prospect", "vest", "neighborhood"))
 
 
 @pytest.fixture(autouse=True)
@@ -346,6 +347,43 @@ def test_where_a_venue_is_and_what_it_sells_are_not_its_name():
     assert reviews.reddit_testimony(at_museum, [_doc("Thou Mayest has good wifi.")])["mentions"] == 1
     juice = {"name": "Grand Coffee + Smoothies - Crown Center", "kind": "cafe"}
     assert reviews.reddit_testimony(juice, [_doc("Smoothies are great. Crown Center has free wifi.")])["mentions"] == 0
+    bar = {"name": "The Matcha Bar", "kind": "cafe"}
+    assert reviews.reddit_testimony(bar, [_doc("Where can I study and get an iced matcha latte?")])["mentions"] == 0
+    assert reviews.reddit_testimony(bar, [_doc("The matcha bar on the boulevard has good wifi.")])["mentions"] == 1
+
+
+def _said(name, text, kind="cafe"):
+    return reviews.reddit_testimony({"name": name, "kind": kind}, [_doc(text)])["mentions"]
+
+
+def test_a_district_an_institution_or_a_longer_name_is_not_the_venue():
+    assert _said("River Market Roasting Company", "River Market is the best area for coffee.") == 0
+    assert _said("River Market Roasting Company", "River Market Roasting has good wifi.") == 1
+    assert _said("KU Med Bookstore", "I study at KU Med all day.", "bookstore") == 0
+    assert _said("KU Med Bookstore", "The KU Med bookstore has tables.", "bookstore") == 1
+    assert _said("Arrowhead Inn", "We parked at Arrowhead for the game.", "hotel") == 0
+    assert _said("Arrowhead Inn", "The Arrowhead Inn has free wifi.", "hotel") == 1
+    assert _said("Urban Cafe", "I studied at Urban Prairie in Mission.") == 0
+    assert _said("Urban Cafe", "Urban Cafe is quiet.") == 1
+    assert _said("The Prospect", "It is on Prospect near 39th.") == 0
+    assert _said("The Prospect", "We like The Prospect for lunch.") == 1
+
+
+def test_plain_english_that_looks_like_a_name_does_not_match():
+    assert _said("Black Coffee Shop", "grab a black coffee and go to a library") == 0
+    assert _said("Black Coffee Shop", "Black Coffee Shop has good wifi.") == 1
+    assert _said("Black Coffee Shop", "Black coffee and cold brew.") == 0
+    assert _said("Vested Coffee", "they have a vested interest in the area") == 0
+    assert _said("Vested Coffee", "Vested has good wifi.") == 1
+    assert _said("Neighborhood Cafe", "Whole neighborhoods were bulldozed for highways.") == 0
+
+
+def test_a_former_name_is_not_a_mention_of_the_venue_that_has_the_name_now():
+    now = {"name": "Thou Mayest", "kind": "cafe"}
+    old = "I wrote my thesis at Take Care, back when it was Thou Mayest. Great spot for studying."
+    assert reviews.reddit_testimony(now, [_doc(old)])["mentions"] == 0
+    assert reviews.reddit_testimony({"name": "Take Care by OLEO", "kind": "cafe"}, [_doc(old)])["mentions"] == 1
+    assert reviews.reddit_testimony(now, [_doc("Thou Mayest is a great spot for studying.")])["mentions"] == 1
 
 
 def _named(name, text):
@@ -448,6 +486,13 @@ def test_a_venue_in_doubt_ranks_lower_and_the_evidence_says_why():
     lines = evidence.describe({**ev, "listing": {"level": "replaced", "other": "Thou Mayest"}})
     assert lines[0][0] == "list" and "Thou Mayest" in lines[0][1]
     assert all(lane != "list" for lane, _ in evidence.describe(ev))
+
+
+def test_plain_recommendations_have_a_cap():
+    ev = _ev("cafe", fcc=FIBER_BLOCK, rf=_rf("managed"))
+    at_cap = model.testimony_counts({**ev, "testimony": {"weights": {"work_rec": model.PRIORS["rec_cap"]}}}, {"testimony"})
+    many = model.testimony_counts({**ev, "testimony": {"weights": {"work_rec": 20.0}}}, {"testimony"})
+    assert many == at_cap and at_cap[0] > 0
 
 
 def test_fiber_share_from_the_upload_ratio():
