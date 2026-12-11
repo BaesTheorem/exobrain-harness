@@ -151,6 +151,15 @@ The settings are in `share-config.json` in the state folder, and `share-config.e
 
 The site repository must have one commit on its branch before the first run. When `repo.folder` is empty, the root of the repository is the site folder: a GitHub Pages project site with the name `news` has the address `/news/`. When `repo.folder` names a folder, the pages go into that folder of a larger repository. Then the command adds only that folder to its commits.
 
+For a new GitHub Pages site, do the first publication in this sequence:
+
+1. Make the repository with one commit (`gh repo create OWNER/NAME --public --add-readme`).
+2. Set `publish` to `true`. Then run `news-share publish --no-link`. The run pushes the edition, then stops with `publish: wait`, because the address gives no page.
+3. Start GitHub Pages for the branch, in the settings of the repository or with the `pages` endpoint of the API.
+4. Run `news-share publish` again. It stops with `publish: out` when the address gives the edition.
+
+In this sequence, the first public build is the edition. If GitHub Pages starts before the first push, the README of step 1 is a public page until that push. Step 2 can send the banner, if the note passed its gate more than 180 minutes before.
+
 ## State and privacy
 
 All state is in `~/Library/Application Support/exobrain/news/` (`NEWS_STATE_DIR` moves it): the headline banks, the market series, the gate reports, the findings of the readers, the use counts, the settings and the state of the public page, and the publisher's clone of the site repository. The use counts come from the browser history, which is personal data. They stay in that folder and do not go into this repository. `news-use report` prints counts and no URL.
