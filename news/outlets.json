@@ -9,7 +9,8 @@
   ],
   "lean_origin": "AllSides Media Bias Ratings (allsides.com/media-bias). Each rating was read from the Internet Archive copy of the outlet's AllSides page. lean_source is that page and lean_snapshot is the date of the copy.",
   "lean_note": "An outlet with no AllSides page, or with the rating 'Mixed', is 'Not rated'. So is an outlet whose AllSides page no script could read. A rating is a label for the outlet's online news, as AllSides defines it: when AllSides rates news and opinion on two pages, the label is from the news page, and an entry with a lean_note says when it is not. A label is not a measure of one article.",
-  "fields": "name, aliases, domains, lean, lean_source, lean_snapshot, lean_note, feeds [{url, kind (rss|ap-hub), hours}], lanes (world|dc|kc|interest), intl, rank (1 = shown first), official"
+  "fields": "name, aliases, domains, lean, lean_source, lean_snapshot, lean_note, feeds [{url, kind (rss|ap-hub), hours}], lanes (world|dc|kc|interest), intl, rank (1 = shown first), official",
+  "lean_checked": "2026-12-11"
  },
  "outlets": [
   {

@@ -16,7 +16,7 @@ An audit of 68 briefing notes (October to December 2026) measured what the earli
 | 3 of 60 days had no briefing, because the news ran in a routine that needs Calendar and Gmail | Its own routine with retry slots and a test of its output |
 | The footer said "All headlines linked to sources", and no step tested that | The gate writes the footer from the counts that it measured |
 
-The first note of the new pipeline passed each script test. But it had 4 sentences that its cited pages did not support. Thus the name test and the second readers were added on the same day.
+The first note of the new pipeline passed each script test. But model readers then found 5 sentences that its cited pages did not support, and 2 statements with no link to the page that states them. Thus the name test and the second readers were added on the same day.
 
 ## Sequence of a run
 
@@ -105,7 +105,7 @@ A request to a site or an API carries a browser profile or the project's own Use
 
 To add an outlet, add an entry with its feed. To set or change a label, run `news/bin/news-lean read <slug>`. The slug is the last part of the address of the AllSides page. The command prints the rating, the outlet that the page names, and the three lines for the entry. Make sure that the page is the page of that outlet, because AllSides has pages for different publications with almost the same name. Do not set a label from memory.
 
-`news/bin/news-lean check` tests each label against the page that it cites, and `check --newest` reads the newest copy of each page. A full check takes approximately 10 minutes. It changes no label: it prints each label that does not agree, and a person corrects the entry after a look at the page. A full check in which each label agrees writes its date to `meta.lean_checked`. When that date is 180 days old, the tick sends one banner.
+`news/bin/news-lean check` tests each label against the page that it cites, and `check --newest` reads the newest copy of each page. A full check takes approximately 15 minutes. It changes no label: it prints each label that does not agree, and a person corrects the entry after a look at the page. A full check in which each label agrees writes its date to `meta.lean_checked`. When that date is 180 days old, the tick sends one banner.
 
 ## Tests
 

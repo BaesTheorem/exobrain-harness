@@ -14,7 +14,7 @@
   news-lean remind
         For the launchd tick: one banner when the last full check is more than 180 days old. Exit 0.
 
-A full check reads approximately 70 pages and takes approximately 10 minutes.
+A full check reads approximately 70 pages and takes approximately 15 minutes.
 allsides.com answers 403 to a script, so each page comes from the Internet Archive. NEWS_OFFLINE=1 stops each
 network call and the banner. Standard library only.
 """
