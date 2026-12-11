@@ -21,10 +21,17 @@ the odds of each pick:
 - Testimony: reports of good or bad sessions move the bad-session rate, and
   reports of "no Wi-Fi" move the chance that there is Wi-Fi at all.
 
+One factor is outside the chain: the chance that the venue is open under its
+name (`p_open`). It comes from the venue list and from the place search of
+Apple Maps, and it multiplies the chance of a good session.
+
 INVARIANTS
 - Every number in PRIORS is a prior from general knowledge of the trade. None
   of them is fitted to data. `wifi-scout validate` is the check, and it needs
-  on-site measurements to say anything.
+  on-site measurements to say anything. The one exception is the open factor
+  of the place search ("maps_open", "maps_agree"): those values are estimates
+  from one comparison with a city license list, and the comment there gives
+  the counts.
 - On-site measurements never enter a forecast. They are held out, so the
   validation compares a forecast with data that the model did not see.
 - A forecast is deterministic: the random stream is seeded by the venue id,
@@ -106,6 +113,20 @@ PRIORS: dict[str, Any] = {
     # Chance that a venue is open under its name when the venue list has a different name at the same address.
     # "replaced": two sources have the other name. "shared": one source for each name.
     "open": {"replaced": 0.3, "shared": 0.6},
+    # The same chance when the place search of Apple Maps has an answer for the venue's name at its position
+    # (`wscout_places`). First value: the venue list shows no second name at the address. Second value: it shows one.
+    # These eight values and "maps_agree" are estimates from one comparison (Kansas City, 2026-12-11, 396 venues), not
+    # priors of the trade. Hotels and libraries were not in the comparison. Of the venues with a city business license
+    # at their address, the license had the venue's name for 46% of the "open" answers (41 of 89) and for 1 of the 28
+    # other answers. Five venues were closed by a news page or by a license in a different name at the address, and
+    # two of them still had the answer "open". Thus "open" is not 1. `wifi-scout validate` shows the answers for the
+    # venues that the user recorded as closed.
+    "maps_open": {"open": (0.88, 0.9), "renamed": (0.08, 0.04), "moved": (0.15, 0.05), "absent": (0.2, 0.1)},
+    # "open", when the two sources of the venue list both have the venue (or the user added it). In the comparison,
+    # the license had the name for 60% of these venues (24 of 40) and for 35% of the venues with one list source.
+    "maps_agree": 0.95,
+    # The user recorded that the venue is closed (`wifi-scout status NAME --closed HOW`). Not 0: a venue can open again.
+    "closed_record": 0.02,
 }
 PROVIDER_TECH = (("google fiber", "fiber"), ("research and education", "fiber"), ("morenet", "fiber"), ("kanren", "fiber"),
                  ("everfast", "fiber"), ("consolidated", "fiber"), ("unite private", "fiber"), ("zayo", "fiber"),
@@ -232,8 +253,21 @@ def is_public_library(ev: dict) -> bool:
 
 
 def p_open(ev: dict) -> float:
-    """The chance that the venue is open under this name. 1 when the venue list shows no second name at the address."""
-    return PRIORS["open"].get((ev.get("listing") or {}).get("level"), 1.0)
+    """The chance that the venue is open under this name, from the venue list and the place search of Apple Maps.
+    1 when the search has no answer and the venue list shows no second name at the address. A record from the user
+    that the venue is closed (`wifi-scout status NAME --closed HOW`) goes before the two sources."""
+    if (ev.get("venue") or {}).get("closed"):
+        return PRIORS["closed_record"]
+    venue = ev.get("venue") or {}
+    listing = ev.get("listing") or {}
+    level, status = listing.get("level"), (ev.get("maps") or {}).get("status")
+    pair = PRIORS["maps_open"].get(status)
+    # When the search has both names at the address, it cannot say which one is open: the venue list decides.
+    if pair and not (status == "open" and level and listing.get("other_status") == "open"):
+        if status == "open" and not level and sum(1 for src in ("osm", "overture") if venue.get(src)) != 1:
+            return PRIORS["maps_agree"]
+        return pair[1] if level else pair[0]
+    return PRIORS["open"].get(level, 1.0)
 
 
 def p_wifi_exists(ev: dict, use: set[str]) -> float:

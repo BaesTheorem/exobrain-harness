@@ -18,9 +18,10 @@ from conftest import load_script
 # So only the command-line module goes through load_script. It imports the other modules under their own names,
 # and the tests take those same module objects from sys.modules.
 cli = load_script("wifi-scout/wscout_cli.py")
-paths, net, geo, oui, apple, rf, fcc, erate, venues, reviews, model, measure, whois, evidence = (
+paths, net, geo, oui, apple, rf, fcc, erate, venues, reviews, model, measure, whois, evidence, places = (
     sys.modules["wscout_" + name] for name in (
-        "paths", "net", "geo", "oui", "apple", "rf", "fcc", "erate", "venues", "reviews", "model", "measure", "whois", "evidence"))
+        "paths", "net", "geo", "oui", "apple", "rf", "fcc", "erate", "venues", "reviews", "model", "measure", "whois", "evidence",
+        "places"))
 
 REGISTRY = {"a8469d": "Cisco Meraki", "802aa8": "Ubiquiti Inc", "f4f26d": "TP-LINK TECHNOLOGIES CO.,LTD.",
             "001122": "Sagemcom Broadband SAS", "3c5a37": "Samsung Electronics Co.,Ltd", "24a43c": "Ubiquiti Inc",
@@ -254,12 +255,15 @@ def test_a_second_name_at_one_address_puts_the_venue_in_doubt():
     old = _listed("Quay Coffee", overture="o1", address="412 Delaware St Ste B")
     new = _listed("Thou Mayest", osm="node/2", overture="o2")
     got = venues.doubts({"a": old, "b": new})
-    assert got == {"Quay Coffee": {"level": "replaced", "other": "Thou Mayest"}}
+    assert got == {"Quay Coffee": {"level": "replaced", "other": "Thou Mayest", "other_id": "Thou Mayest"}}
     one_each = venues.doubts({"a": old, "b": _listed("Thou Mayest", osm="node/2")})
     assert {k: d["level"] for k, d in one_each.items()} == {"Quay Coffee": "shared", "Thou Mayest": "shared"}
     assert venues.doubts({"a": old, "b": _listed("Thou Mayest", osm="node/2", overture="o2", address="500 Delaware St")}) == {}
     assert venues.doubts({"a": old, "b": {**new, "kind": "bookstore"}}) == {}                        # a cafe in a bookstore
     assert venues.doubts({"a": {**old, "source": "manual"}, "b": {**new, "source": "manual"}}) == {}
+    # The user recorded the first tenant as closed: the name that is there now has no doubt from it.
+    assert venues.doubts({"a": {**old, "closed": {"at": "2026-12-11T10:00:00", "how": "a news page"}},
+                          "b": _listed("Thou Mayest", osm="node/2")}) == {}
     assert venues.doubts({"a": _listed("Quay Coffee", overture="o1", address="419 E 18th St"),
                           "b": _listed("Thou Mayest", osm="n", overture="o2", address="419 East 18th Street")}) != {}
 
@@ -636,6 +640,129 @@ def test_describe_gives_one_line_for_each_source_with_its_date():
     assert "192.0.2.1" not in json.dumps(lines)                  # the report names the network, not the address
 
 
+# ---------------------------------------------------------------- open status (the place search)
+
+HERE = {"id": "quay", "name": "Quay Coffee", "kind": "cafe", "lat": 39.1, "lon": -94.58, "address": "412 Delaware St Ste B"}
+
+
+def _place(name, lat=39.1, lon=-94.58, number="412", street="Delaware St"):
+    return {"name": name, "number": number, "street": street, "city": "Kansas City", "lat": lat, "lon": lon, "cat": "Cafe"}
+
+
+def test_the_place_search_answer_gives_one_of_four_statuses():
+    assert places.classify(HERE, [_place("Quay Coffee")])["status"] == "open"
+    assert places.classify(HERE, [_place("Quay Coffee Roasters", lat=39.1009, number="500")])["status"] == "open"   # 100 m away
+    renamed = places.classify(HERE, [_place("Thou Mayest")])
+    assert renamed["status"] == "renamed" and renamed["other"] == "Thou Mayest"
+    moved = places.classify(HERE, [_place("Quay Coffee", lat=39.14, number="1201", street="Main St")])
+    assert moved["status"] == "moved" and moved["address"] == "1201 Main St" and moved["dist_m"] > 4000
+    assert places.classify(HERE, [])["status"] == "absent"
+    # A different cafe 80 m away at a different street number is a neighbor. It is not the next tenant.
+    assert places.classify(HERE, [_place("Redwing Cafe", lat=39.1007, number="420")])["status"] == "absent"
+    # The venue's own name near the address counts before a different name in the same answer.
+    assert places.classify(HERE, [_place("Thou Mayest"), _place("Quay Coffee", lat=39.1002)])["status"] == "open"
+    # A second name for one venue: the two names share a word that is not generic.
+    assert places.classify({**HERE, "name": "Take Care by OLEO"}, [_place("Oleo Coffee")])["status"] == "open"
+    assert places.status_of(HERE, None) is None and places.status_of(HERE, {"at": "x"}) is None
+
+
+def test_the_second_question_uses_the_words_of_the_name_that_are_not_generic():
+    assert places.short_name("Thou Mayest - Nelson Atkins") == "Thou Mayest"
+    assert places.short_name("Messenger Coffee Co. + Ibis Bakery") == "Messenger Coffee Co."
+    assert places.core_name("Messenger Coffee Co. + Ibis Bakery") == "Messenger"
+    assert places.core_name("Blip Coffee Roasters") == "Blip" and places.core_name("PT's Coffee Roasting Company") == "PT's"
+    assert places.core_name("Kansas City Public Library: Plaza Branch") == ""        # only generic words: no second question
+
+
+def test_two_records_at_one_position_can_have_one_name_in_different_words():
+    assert venues.name_within("Grand Coffee + Smoothies - Crown Center", "Grand Coffee Company")
+    assert venues.name_within("Chez Elle", "Chezelle Creperie")
+    assert venues.name_within("Hotel Kansas City", "Hotel Kansas City - The Unbound Collection by Hyatt")
+    assert venues.name_within("I H Ruiz Branch Kansas City Public Library", "Kansas City Public Library")
+    assert not venues.name_within("21c Museum Hotel Kansas City", "Hotel Savoy Kansas City, Tapestry Collection by Hilton")
+    assert not venues.name_within("Quay Coffee", "Thou Mayest")
+    library = {**HERE, "name": "Kansas City Public Library: Plaza Branch", "kind": "library"}
+    assert places.classify(library, [_place("The Kansas City Public Library")])["status"] == "open"
+    # With no help from the position, one shared word is not one name, and a place in a different state is not this venue.
+    assert venues.name_elsewhere("Kaldi's Coffee", "Kaldis Coffee Roasting Co") and not venues.name_elsewhere("Black Coffee Shop", "Black Dog Coffeehouse")
+    assert places.classify(HERE, [_place("Black Quay Coffeehouse", lat=39.14, number="9")])["status"] == "absent"
+    assert places.classify(HERE, [_place("Quay Coffee", lat=49.1, number="9")])["status"] == "absent"
+    # The venue's name and street address 1 km away: one venue, and one source has its position wrong.
+    assert places.classify(HERE, [_place("Quay Coffee", lat=39.109)])["status"] == "open"
+
+
+def test_an_offline_place_search_builds_and_runs_nothing(monkeypatch):
+    def no_process(*a, **k):
+        raise AssertionError("no process when the network is off")
+    monkeypatch.setattr(places.subprocess, "run", no_process)
+    assert places.run_helper([{"id": "x", "q": "y", "lat": 1.0, "lon": 2.0}]) is None
+    assert places.check([HERE]) is None and places.load() == {}
+    assert places.check([]) == {}                                # nothing is due: the store, with no request
+
+
+def test_check_asks_for_venues_that_are_due_and_keeps_the_places(monkeypatch):
+    asked = []
+
+    def answers(queries):
+        asked.append([(q["q"], q["inside"]) for q in queries])
+        return {q["id"]: ([_place("Thou Mayest")] if q["q"] == "Quay Coffee" else []) for q in queries}
+
+    long_name = {**HERE, "id": "long", "name": "Bluebird Coffee - River Market"}
+    monkeypatch.delenv("WIFI_SCOUT_OFFLINE")
+    monkeypatch.setattr(places, "helper", lambda: "not a real program")
+    monkeypatch.setattr(places, "run_helper", answers)
+    store = places.check([HERE, long_name])
+    assert asked == [[("Quay Coffee", True), ("Bluebird Coffee - River Market", True)],           # near the venue only
+                     [("Quay", True), ("Bluebird", True)],                                        # not open: the other words
+                     [("Bluebird", False)]]                                                       # absent: the full region
+    assert places.status_of(HERE, store["quay"])["status"] == "renamed"
+    assert places.status_of(long_name, store["long"])["status"] == "absent"
+    assert places.check([HERE, long_name]) == store and len(asked) == 3                           # new answers: no request
+    places.check([HERE], refresh=True)
+    assert len(asked) == 5
+    assert places.counts([HERE, long_name, {**HERE, "id": "new"}], store) == {
+        "open": 0, "renamed": 1, "moved": 0, "absent": 1, "none": 1}
+    monkeypatch.setattr(places, "run_helper", lambda queries: None)                               # the program fails
+    assert places.check([{**HERE, "id": "new"}]) is None and "new" not in places.load()
+
+
+def test_the_place_search_moves_the_open_factor():
+    ev = _ev("cafe", fcc=FIBER_BLOCK, rf=_rf("managed"))
+    doubt = {"level": "replaced", "other": "Thou Mayest"}
+    prior = model.PRIORS["maps_open"]
+    one, two = ({**ev, "venue": {**ev["venue"], **srcs}} for srcs in ({"osm": "node/1"}, {"osm": "node/1", "overture": "o1"}))
+    assert model.p_open({**one, "maps": {"status": "open"}}) == prior["open"][0]
+    # The two list sources and the search have the venue: three sources agree. A venue that the user added counts so too.
+    assert model.p_open({**two, "maps": {"status": "open"}}) == model.PRIORS["maps_agree"] > prior["open"][0]
+    assert model.p_open({**ev, "venue": {**ev["venue"], "osm": "", "overture": ""}, "maps": {"status": "open"}}) == model.PRIORS["maps_agree"]
+    assert model.p_open({**two, "maps": {"status": "absent"}}) == prior["absent"][0]
+    assert model.p_open({**ev, "maps": {"status": "open"}, "listing": doubt}) == prior["open"][1]
+    assert model.p_open({**ev, "maps": {"status": "renamed"}, "listing": doubt}) == prior["renamed"][1]
+    assert model.p_open({**ev, "maps": {"status": "moved"}}) == prior["moved"][0]
+    assert model.p_open({**ev, "maps": {"status": "absent"}}) == prior["absent"][0]
+    # The search has the two names at the address. It cannot say which one is open, so the venue list decides.
+    both = {**ev, "maps": {"status": "open"}, "listing": {**doubt, "other_status": "open"}}
+    assert model.p_open(both) == model.PRIORS["open"]["replaced"]
+    assert model.p_open({**ev, "maps": None}) == 1.0
+    order = [model.forecast({**ev, "maps": {"status": s}}, n=800)["p_good"] for s in ("open", "absent", "moved", "renamed")]
+    assert order == sorted(order, reverse=True) and order[0] > 2 * order[1] * 0.9
+
+
+def test_open_evidence_joins_the_list_doubt_with_the_answer_for_the_other_name():
+    old = _listed("Quay Coffee", overture="o1", address="412 Delaware St Ste B")
+    new = _listed("Thou Mayest", osm="node/2", overture="o2")
+    paths.write_json(places.store_path(), {"Quay Coffee": {"at": "2026-12-11T10:00:00Z", "items": [_place("Quay Coffee")]},
+                                           "Thou Mayest": {"at": "2026-12-11T10:00:00Z", "items": [_place("Thou Mayest")]}})
+    doubts, store = evidence.open_evidence({"Quay Coffee": old, "Thou Mayest": new})
+    assert doubts["Quay Coffee"]["other_status"] == "open"
+    ev = evidence.bundle(old, None, doubts, store)
+    assert ev["maps"]["status"] == "open" and model.p_open(ev) == model.PRIORS["open"]["replaced"]
+    lines = [text for lane, text in evidence.describe(ev) if lane == "maps"]
+    assert len(lines) == 2 and "2026-12-11" in lines[0] and "cannot say" in lines[1]
+    assert evidence.bundle(new, None, doubts, store)["maps"]["name"] == "Thou Mayest"
+    assert evidence.bundle(new)["maps"] is None
+
+
 # ---------------------------------------------------------------- command line
 
 def test_commands_on_an_empty_state(capsys):
@@ -661,3 +788,70 @@ def test_rank_and_show_from_stored_evidence(capsys):
     out = capsys.readouterr().out
     assert "Chance of a good session" in out and "[osm] OpenStreetMap: internet_access=wlan" in out
     assert cli.main(["measure", "bluebird"]) == 0 and "offline" in capsys.readouterr().out
+
+
+def test_status_command_reads_the_store_and_the_ranking_marks_a_closed_venue(capsys):
+    merged, _ = venues.merge({}, venues.parse_overpass(OVERPASS))
+    venues.save(merged)
+    cafe = next(v for v in merged.values() if v["kind"] == "cafe")
+    library = next(v for v in merged.values() if v["kind"] == "library")
+    for v in merged.values():
+        paths.write_json(evidence.path(v["id"]), {"venue_id": v["id"], "at": "2026-12-11T10:00:00", "fcc": FIBER_BLOCK,
+                                                  "rf": _rf("enterprise" if v["kind"] == "library" else "consumer", boxes=3)})
+    assert cli.main(["status"]) == 0                             # offline, no store: the command says so
+    out = capsys.readouterr().out
+    assert "not available now" in out and "not checked 2" in out
+    paths.write_json(places.store_path(), {
+        cafe["id"]: {"at": paths.iso(), "items": [_place("Redwing Cafe", lat=cafe["lat"], lon=cafe["lon"])]},
+        library["id"]: {"at": paths.iso(), "items": [_place(library["name"], lat=library["lat"], lon=library["lon"])]}})
+    assert cli.main(["status"]) == 0
+    out = capsys.readouterr().out
+    assert "open 1, renamed 1, moved 0, absent 0, not checked 0" in out and "at this address now: Redwing Cafe" in out
+    assert library["name"] not in out                            # an open venue is shown only with --all
+    assert cli.main(["status", "--all"]) == 0 and library["name"] in capsys.readouterr().out
+    assert cli.main(["rank"]) == 0
+    out = capsys.readouterr().out
+    assert out.count("(closed?)") == 2 and "Bluebird Coffee" in out.split("(closed?)")[0].splitlines()[-1]
+    assert cli.main(["show", "bluebird"]) == 0
+    out = capsys.readouterr().out
+    assert "Open under this name: 8%" in out and "[maps] Apple Maps answers this name with a different place" in out
+    assert cli.main(["validate"]) == 0 and "2 venues: open 1, renamed 1, moved 0, absent 0" in capsys.readouterr().out
+    assert cli.main(["sources"]) == 0 and "open 1, renamed 1, moved 0, absent 0, not checked 0" in capsys.readouterr().out
+
+
+def test_a_closed_record_from_the_user_goes_before_the_place_sources(capsys):
+    merged, _ = venues.merge({}, venues.parse_overpass(OVERPASS))
+    venues.save(merged)
+    library = next(v for v in merged.values() if v["kind"] == "library")
+    for v in merged.values():
+        paths.write_json(evidence.path(v["id"]), {"venue_id": v["id"], "at": "2026-12-11T10:00:00", "fcc": FIBER_BLOCK,
+                                                  "rf": _rf("enterprise", boxes=3)})
+    # The place search has the library under its name: without a record, it is open.
+    paths.write_json(places.store_path(), {
+        library["id"]: {"at": paths.iso(), "items": [_place(library["name"], lat=library["lat"], lon=library["lon"])]}})
+    before = evidence.bundle(library, None, *evidence.open_evidence(venues.load()))
+    assert model.p_open(before) == model.PRIORS["maps_open"]["open"][0]
+    assert cli.main(["status", "--closed", "a news page"]) == 1                      # the record needs one venue
+    assert cli.main(["status", library["id"], "--closed", "a news page, February 2024"]) == 0
+    assert "recorded as closed (a news page, February 2024)" in capsys.readouterr().out
+    stored = venues.load()[library["id"]]
+    assert stored["closed"]["how"] == "a news page, February 2024"
+    ev = evidence.bundle(stored, None, *evidence.open_evidence(venues.load()))
+    assert model.p_open(ev) == model.PRIORS["closed_record"] < 0.05
+    assert evidence.describe(ev)[0] == ("you", f"Recorded as closed on {paths.iso()[:10]}: a news page, February 2024")
+    assert cli.main(["status"]) == 0
+    out = capsys.readouterr().out
+    assert "Recorded as closed by you: 1." in out and "a news page, February 2024" in out
+    assert cli.main(["rank"]) == 0
+    out = capsys.readouterr().out
+    assert out.count("(closed)") == 1 and library["name"] in out.strip().splitlines()[-1]   # last in the ranking
+    assert "(closed?)" not in out
+    assert cli.main(["show", library["id"]]) == 0 and "you recorded it as closed" in capsys.readouterr().out
+    assert cli.main(["validate"]) == 0                           # the search still has the venue: an old answer
+    assert "recorded as closed, with an answer from the search: 1. The search says: open 1, renamed 0" in capsys.readouterr().out
+    # A later `discover` finds the place again and keeps the record.
+    again, new = venues.merge(venues.load(), venues.parse_overpass(OVERPASS))
+    assert new == 0 and again[library["id"]]["closed"]["how"] == "a news page, February 2024"
+    assert cli.main(["status", library["id"], "--not-closed"]) == 0
+    assert "closed" not in venues.load()[library["id"]]
+    assert venues.set_closed("no-such-venue", "x") is None

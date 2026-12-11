@@ -187,9 +187,47 @@ def _shared_word(a: dict, b: dict) -> bool:
     return bool((core_tokens(a["name"]) & core_tokens(b["name"])) - LOCATION)
 
 
-def _address_key(v: dict) -> tuple[str, str] | None:
-    m = re.match(r"\s*(\d+)\s+(?:(?:[nsew]|north|south|east|west)\.?\s+)?(\w+)", (v.get("address") or "").lower())
+def same_name(a: str, b: str) -> bool:
+    """Two names are one name: a shared word that is not a district, the same words joined, or the same text."""
+    ca, cb = core_tokens(a), core_tokens(b)
+    joined = "".join(_name_words(a))                         # "Hi Hat" and "Hihat" are one name
+    return bool((ca & cb) - LOCATION) or (bool(joined) and joined == "".join(_name_words(b))) \
+        or (not ca and not cb and slug(a) == slug(b))
+
+
+def name_within(a: str, b: str) -> bool:
+    """The shorter name is in the longer name. This is only for two records at one position.
+
+    "Grand Coffee Company" is in "Grand Coffee + Smoothies - Crown Center" (a district word counts here), and
+    "Chez Elle" is in "Chezelle Creperie". When a name has only generic words, each word counts: "Hotel Kansas City"
+    is in "Hotel Kansas City - The Unbound Collection by Hyatt".
+    """
+    ca, cb = core_tokens(a), core_tokens(b)
+    if ca and cb:
+        small, big = (ca, cb) if len(ca) <= len(cb) else (cb, ca)
+        short, long_name = sorted(("".join(_name_words(a)), "".join(_name_words(b))), key=len)
+        return small <= big or (len(short) >= 5 and long_name.startswith(short))
+    wa, wb = (set(re.split(r"[^a-z0-9]+", _plain(n))) - {"", "the", "a", "an"} for n in (a, b))
+    small, big = (wa, wb) if len(wa) <= len(wb) else (wb, wa)
+    return bool(small) and small <= big
+
+
+def name_elsewhere(a: str, b: str) -> bool:
+    """The two names are one name with no help from the position: the same words that are not generic, or two or more
+    such words of the shorter name that are all in the longer name. One shared word is not sufficient."""
+    ca, cb = core_tokens(a), core_tokens(b)
+    small, big = (ca, cb) if len(ca) <= len(cb) else (cb, ca)
+    return bool(small) and (small == big or (len(small) >= 2 and small <= big))
+
+
+def address_key(address: str) -> tuple[str, str] | None:
+    """(street number, first word of the street name) of an address. A direction before the street name does not count."""
+    m = re.match(r"\s*(\d+)\s+(?:(?:[nsew]|north|south|east|west)\.?\s+)?(\w+)", address.lower())
     return (m.group(1), m.group(2)) if m else None
+
+
+def _address_key(v: dict) -> tuple[str, str] | None:
+    return address_key(v.get("address") or "")
 
 
 def same_place(a: dict, b: dict) -> bool:
@@ -197,10 +235,7 @@ def same_place(a: dict, b: dict) -> bool:
     d = haversine_m(a["lat"], a["lon"], b["lat"], b["lon"])
     if d > SAME_ADDRESS_M:
         return False
-    ca, cb = core_tokens(a["name"]), core_tokens(b["name"])
-    joined = "".join(_name_words(a["name"]))                 # "Hi Hat" and "Hihat" are one name
-    shared = _shared_word(a, b) or (bool(joined) and joined == "".join(_name_words(b["name"]))) \
-        or (not ca and not cb and slug(a["name"]) == slug(b["name"]))
+    shared = same_name(a["name"], b["name"])
     if d <= SAME_PLACE_M:
         return shared or (a.get("kind") == b.get("kind") == "library")
     ka, kb = _address_key(a), _address_key(b)
@@ -256,13 +291,15 @@ def dedupe(venues: dict[str, dict]) -> dict[str, dict]:
 def doubts(venues: dict[str, dict]) -> dict[str, dict]:
     """Venues that can be closed: the list has a different name of the same kind at the same address.
 
-    {id: {"level", "other"}}. "replaced": one source has this name and two sources have the other name, so this
-    one is probably the tenant before. "shared": one source for each name, so the list cannot say which is open.
+    {id: {"level", "other", "other_id"}}. "replaced": one source has this name and two sources have the other name,
+    so this one is probably the tenant before. "shared": one source for each name, so the list cannot say which is
+    open.
     A hotel and a library keep their address for decades and are not examined. A venue that the user added is not
-    examined.
+    examined. A venue that the user recorded as closed puts no doubt on the other name at its address.
     """
     out: dict[str, dict] = {}
-    items = [v for v in venues.values() if v.get("kind") not in ("hotel", "library") and v.get("source") != "manual"]
+    items = [v for v in venues.values()
+             if v.get("kind") not in ("hotel", "library") and v.get("source") != "manual" and not v.get("closed")]
     for i, a in enumerate(items):
         for b in items[i + 1:]:
             if a["kind"] != b["kind"] or _shared_word(a, b):
@@ -273,12 +310,12 @@ def doubts(venues: dict[str, dict]) -> dict[str, dict]:
                 continue
             sa, sb = (sum(1 for src in ("osm", "overture") if v.get(src)) for v in (a, b))
             if sa == 1 and sb == 2:
-                out[a["id"]] = {"level": "replaced", "other": b["name"]}
+                out[a["id"]] = {"level": "replaced", "other": b["name"], "other_id": b["id"]}
             elif sb == 1 and sa == 2:
-                out[b["id"]] = {"level": "replaced", "other": a["name"]}
+                out[b["id"]] = {"level": "replaced", "other": a["name"], "other_id": a["id"]}
             elif sa == 1 and sb == 1:
-                out.setdefault(a["id"], {"level": "shared", "other": b["name"]})
-                out.setdefault(b["id"], {"level": "shared", "other": a["name"]})
+                out.setdefault(a["id"], {"level": "shared", "other": b["name"], "other_id": b["id"]})
+                out.setdefault(b["id"], {"level": "shared", "other": a["name"], "other_id": a["id"]})
     return out
 
 
@@ -383,6 +420,24 @@ def add_manual(name: str, address: str, kind: str = "cafe", website: str = "") -
     venues = load()
     venues[v["id"]] = v
     save(venues)
+    return v
+
+
+def set_closed(venue_id: str, how: str | None) -> dict | None:
+    """Record that a venue is closed, with how you know it (a news page, a visit). `how=None` removes the record.
+
+    The record stays in the venue list, so a later `discover` and a later place search do not change it.
+    """
+    path = state_dir() / "venues.json"
+    venues = read_json(path, {}) or {}
+    v = venues.get(venue_id)
+    if v is None:
+        return None
+    if how is None:
+        v.pop("closed", None)
+    else:
+        v["closed"] = {"at": iso(), "how": how}
+    write_json(path, venues)
     return v
 
 

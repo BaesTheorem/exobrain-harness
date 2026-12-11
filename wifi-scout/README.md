@@ -6,13 +6,15 @@ Forecast the Wi-Fi speed and reliability of a cafe, library, coworking space, bo
 bin/wifi-scout discover            # venues around the configured center
 bin/wifi-scout pull                # Ookla speed-test tiles for the region (one time for each quarter)
 bin/wifi-scout scan                # collect the evidence (approximately 2 s for each venue)
+bin/wifi-scout status              # is each venue open under its name (Apple Maps, approximately 2 s for each venue)
+bin/wifi-scout status "plexpod westport" --closed "news page, February 2024"   # record a venue that you know is closed
 bin/wifi-scout rank --within 5     # best chance of a good session, 5 km from home
 bin/wifi-scout show "messenger"    # one venue: forecast, what each source adds, quotes
 bin/wifi-scout measure "messenger" # on site: measure the network, keep the result as ground truth
 bin/wifi-scout validate            # forecasts against the measurements
 ```
 
-`bin/wifi-scout` is a `uv` script. It needs `uv` on the PATH. The first run installs `duckdb` into a cache. `measure` needs macOS (`networkQuality`, `system_profiler`). The Reddit source needs `reddit/bin/reddit-search` from this repo.
+`bin/wifi-scout` is a `uv` script. It needs `uv` on the PATH. The first run installs `duckdb` into a cache. `measure` needs macOS (`networkQuality`, `system_profiler`). `status` needs macOS with the Xcode command line tools, because the place search is a Swift program that the tool compiles one time. The Reddit source needs `reddit/bin/reddit-search` from this repo.
 
 ## What no remote source can do
 
@@ -46,26 +48,40 @@ A good session has three conditions:
 | Reddit (Arctic Shift archive) | What visitors wrote about the Wi-Fi | Through `reddit/bin/reddit-search` |
 | laptopfriendly.co | A crowd rating of Wi-Fi, sockets, quiet and calls for work spots | One page for each city |
 | OpenStreetMap, Overture Maps | The venue list, `internet_access` tags, opening hours | Overpass API. Overture files on S3 |
+| Apple Maps place search | If a venue is open under its name at its address | MapKit, through `wscout_poi.swift`. No account |
 | Your own measurements | Ground truth: speed, loss, link, router vendor, provider | `wifi-scout measure` on site |
 
 The model reads the sources as follows.
 
-- The FCC records say which technologies are available at the address. The ratio of upload to download in the Ookla tile shows the mix of fiber and cable lines in that tile. The model takes the upload of a fiber line as near its download, and the upload of a cable line as approximately one fifteenth of its download.
+- The FCC records say which technologies are available at the address. The ratio of upload to download in the Ookla tile shows the mix of fiber and cable lines in that tile. The model takes the upload of a fiber line as near its download. For a cable line it takes approximately one fifteenth of the download.
 - The hardware class at the address sets the radio limit. Three or more access points of one managed vendor at one address are a deployment. A provider gateway at the address is a hint of the line.
 - A library's contract gives the line speed directly.
 - Testimony moves the bad-session rate, and a report of "no Wi-Fi" moves the chance that Wi-Fi exists at all. Each report loses half of its weight in two years.
 - The mobile tile shows what a phone hotspot gives at that position, as a fallback.
-- A place source can keep a venue after it closes. When the venue list has a different name of the same kind at the same street number, the forecast gets a factor for "open under this name": 30% when two sources have the other name, 60% when one source has each name. `rank` marks such a venue with `(closed?)`, and `show` names the other venue.
+- A place source can keep a venue after it closes. Thus the forecast has a factor for "open under this name", from two checks.
+  - The venue list can have a different name of the same kind at the same street number. The factor is then 30% when two sources have the other name, and 60% when one source has each name.
+  - The place search of Apple Maps, with the venue's name at the venue's position. It gives one of four answers:
+    - the name is at the address: 88%, or 95% when the two sources of the venue list both have the venue,
+    - a different place is at the address: 8%,
+    - the name is only at a different position: 15%,
+    - the search has no such name: 20%.
+  - When the search has an answer, its factor replaces the factor of the venue list. When the venue list also has a second name at the address, the four values are 90%, 4%, 5% and 10%.
+  - These values are estimates from one comparison: 396 venues in Kansas City on 2026-12-11, against the city's list of business licenses. It used the venues with a license at their address, without hotels and libraries. The license had the venue's name for 41 of the 89 venues that the search has at the address. It had the name for 1 of the 28 other venues. Five venues were closed by a news page or by a license in a different name at the address. The search had two of the five at the address, so that answer is not 100%.
+  - "Only at a different position" has two causes: a branch that closed, or a venue list with an incorrect position. In the second case the evidence is from the incorrect position, so a low factor is correct for the two causes.
+  - The tool asks a maximum of three questions for a venue. The first two ask for places near the venue only, with the full name and then with the words that are not generic: the search has "Blip Roasters" and finds nothing for "Blip Coffee Roasters". A search of the full region shows only some of the branches of a chain. Thus that question comes last, and it only says where else the name is.
+  - When the search has the two names at one address, it cannot say which one is open. The factor of the venue list then applies.
+  - `rank` marks a venue with `(closed?)` when the factor is less than 75%. `show` gives the evidence, and `status` gives the answer of the search for each venue.
+  - Your own record goes before the two checks. `status NAME --closed HOW` records that a venue is closed, with how you know it. The factor is then 2%, and `rank` shows `(closed)`. `--not-closed` removes the record. The record stays in the venue list through a later `discover`.
 
 ## Limits
 
-- The constants are priors. Each number in the `PRIORS` table of `wscout_model.py` comes from general knowledge of the trade. None is fitted to data. `wifi-scout validate` compares forecasts with your measurements. With no measurement, it can say nothing.
+- The constants are priors. Each number in the `PRIORS` table of `wscout_model.py` comes from general knowledge of the trade. None is fitted to data. The one exception is the open factor of the place search, which comes from the comparison above. `wifi-scout validate` compares forecasts with your measurements. With no measurement, it can say nothing.
 - The Apple data is a sample. In a test on 2026-12-11 the service gave two samples with no access point in common: a tile sample that is mostly managed fleets, and an area pool that is mostly small routers on 2.4 GHz. A count is a minimum. When the sample shows no 5 GHz radio, that is not evidence.
 - Hardware attribution is a probability. Positions have an error of tens of meters. In a dense block the nearest access point can belong to a neighbor. The confidence level decreases for that condition.
 - The Ookla tile is mostly homes. It shows the lines of the district, and the line of one venue can differ.
 - A name match can be incorrect. Some venue names are English words. Such a name counts only with capital letters in a thread about places, or with its generic word ("messenger coffee"). That rule does not see a correct report from a person who uses no capital letters. On 1,291 Kansas City posts and comments (2026-12-11), it removed approximately 30 correct mentions and 170 incorrect ones. Text about a chain does not say which branch, so it has a low weight. A district, a street or an institution in a venue name ("River Market Roasting", "KU Med Bookstore") counts only with the venue's generic word. Plain recommendations have a limit on their total weight in the model, because a name match can be incorrect.
 - A library needs its own word next to "library" or "branch" ("the Bluford library"). A branch that only a direction names ("South Branch") matches no text, because each library system in a metro has one. A sentence that names a different system does not count.
-- The closed-venue check finds only a venue whose next tenant is in the list. A venue that closed and left an empty room stays in the ranking. Look at the venue's own page before you go.
+- The open factor is a probability. Apple Maps can keep a closed venue too: on 2026-12-11 it had a cafe that closed in 2022 and a coworking space that closed in 2024. It does not know each small venue, and it can have no entry for a cafe in a museum or a hospital. Thus an open venue can get the answer "no such name". Look at the venue's own page before you go. When you find that a venue is closed, record it with `status NAME --closed HOW`.
 - The load model is general. It does not know that one cafe is full at 10:00 and one is empty.
 - The FCC records do not show a dedicated business line.
 
@@ -76,19 +92,22 @@ The model reads the sources as follows.
 1. Forecast against on-site measurements. The first number is how many measured venues are in the 10% to 90% range (a calibrated forecast gets 8 of 10). The second number is the rank correlation between the forecast and the measured download speed.
 2. Line guess with the contract hidden: for each library with an E-Rate contract, the model guesses the technology without the contract. In a city with fiber on each block this check shows no skill, and the output says so.
 
+3. Open status: the venue list against the place search. The two are independent sources. They agree when two conditions are true. First, the search does not have most of the venues that the list shows as replaced. Second, the search has most of the venues with no second name at the address. The check also shows the answers of the search for the venues that you recorded as closed.
+
 On-site measurements are not an input to a forecast. Thus the first check compares each forecast with data that the model did not see.
 
 ## Privacy
 
 - The center point of the venue list is a public landmark in `config.json`. The home coordinates stay on the computer. The tool reads them from the harness `.env` (`MYKCMO_HOME_LAT` and `MYKCMO_HOME_LON`) or from `WIFI_SCOUT_HOME`. It uses them only to calculate a distance.
 - Requests have a generic User-Agent. The two Apple calls have the User-Agent of the iOS component that they imitate.
+- The place search sends the name and the position of a venue to Apple. It does not send the home coordinates.
 - The tool does not select the E-Rate contact columns (names, e-mail, phone).
 - `measurements.jsonl` records where you were and when. It stays in the state directory. It keeps the provider of a venue's line. It does not keep the public address or the network name.
 - Reddit text has no author names (the search tool does not keep them).
 
 ## State
 
-`~/Library/Application Support/exobrain/wifi-scout/` (or `WIFI_SCOUT_STATE_DIR`): `config.json`, `venues.json`, `evidence/<id>.json`, `testimony.json`, `measurements.jsonl`, `ookla.sqlite`, `reddit/`, `cache/`. `WIFI_SCOUT_OFFLINE=1` stops all network access. After a fetch that fails, the tool keeps the answer that it had and marks it stale. A write replaces a file in one step, so no file is left half written.
+`~/Library/Application Support/exobrain/wifi-scout/` (or `WIFI_SCOUT_STATE_DIR`): `config.json`, `venues.json`, `evidence/<id>.json`, `testimony.json`, `places.json`, `measurements.jsonl`, `ookla.sqlite`, `reddit/`, `cache/`. `WIFI_SCOUT_OFFLINE=1` stops all network access. After a fetch that fails, the tool keeps the answer that it had and marks it stale. A write replaces a file in one step, so no file is left half written.
 
 ## Sources that are not open at this time
 
@@ -106,6 +125,7 @@ On-site measurements are not an input to a forecast. Thus the first check compar
 - the Apple wire formats and the tile keys,
 - the two rules for virtual hardware addresses,
 - the venue merge and the name matcher,
+- the rules of the place search, the open factor and the closed record,
 - the direction of the model (better hardware or a good report must increase the forecast),
 - the command line.
 
@@ -113,5 +133,6 @@ On-site measurements are not an input to a forecast. Thus the first check compar
 
 - Speedtest by Ookla Global Fixed and Mobile Network Performance Maps, from the AWS open data registry, CC BY-NC-SA 4.0. Personal, non-commercial use.
 - Overture Maps places, CDLA Permissive 2.0. OpenStreetMap, ODbL, © OpenStreetMap contributors.
+- Apple Maps place search through MapKit. Apple's terms for the Maps service apply. The tool keeps the answers in a local file for 30 days, for personal use.
 - The notes on Apple's wire format come from `acheong08/apple-corelocation-experiments`. The code here is new.
 - FCC Broadband Data Collection through Esri's public feature service. USAC open data. RIPE Atlas and RIPEstat. IEEE Registration Authority.

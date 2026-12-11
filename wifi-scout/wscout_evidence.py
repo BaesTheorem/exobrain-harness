@@ -4,6 +4,8 @@
 `evidence/<id>.json` in the state directory. Testimony is not frozen there:
 `testimony_all` matches the current text collection against the venue list
 each time it changes, so a later Reddit fetch shows up with no new scan.
+The open status of a venue (`wscout_places`) has its own store for the same
+reason.
 
 A source that gives no answer leaves None in its place. None is "not known",
 and the model then falls back on its prior for that part.
@@ -20,8 +22,10 @@ import wscout_apple
 import wscout_erate
 import wscout_fcc
 import wscout_ookla
+import wscout_places
 import wscout_reviews
 import wscout_rf
+import wscout_venues
 import wscout_whois
 from wscout_geo import haversine_m
 from wscout_paths import iso, read_json, state_dir, write_json
@@ -87,14 +91,32 @@ def testimony_all(venues: dict[str, dict], city: str, region: str) -> dict[str, 
     return out
 
 
-def bundle(venue: dict, testimony: dict[str, dict] | None = None, doubts: dict[str, dict] | None = None) -> dict[str, Any]:
-    """The evidence dictionary that the model reads: the stored sources, the venue, current testimony, and a doubt
-    from the venue list (`wscout_venues.doubts`) when a different name is on record at the same address."""
+def open_evidence(venues: dict[str, dict]) -> tuple[dict[str, dict], dict[str, dict]]:
+    """(doubts, places) for `bundle`: the doubts of the venue list, and the store of the place search.
+
+    Each doubt also gets the answer of the place search for the other name at the address ("other_status"). When the
+    search has both names there, it cannot say which one is open, and the model then uses the venue list.
+    """
+    places = wscout_places.load()
+    doubts = wscout_venues.doubts(venues)
+    for d in doubts.values():
+        other = venues.get(d.get("other_id", ""))
+        st = wscout_places.status_of(other, places.get(other["id"])) if other else None
+        d["other_status"] = st["status"] if st else None
+    return doubts, places
+
+
+def bundle(venue: dict, testimony: dict[str, dict] | None = None, doubts: dict[str, dict] | None = None,
+           places: dict[str, dict] | None = None) -> dict[str, Any]:
+    """The evidence dictionary that the model reads: the stored sources, the venue, current testimony, a doubt from
+    the venue list (`wscout_venues.doubts`) when a different name is on record at the same address, and the answer
+    of the place search (`wscout_places.load`) for the venue's name."""
     ev = dict(load(venue["id"]) or {})
     ev["venue"] = venue
     ev["scanned"] = "at" in ev
     ev["testimony"] = (testimony or {}).get(venue["id"])
     ev["listing"] = (doubts or {}).get(venue["id"])
+    ev["maps"] = wscout_places.status_of(venue, (places or {}).get(venue["id"]))
     return ev
 
 
@@ -107,11 +129,26 @@ def _mbps(v: float | None) -> str:
 def describe(ev: dict) -> list[tuple[str, str]]:
     """(source, sentence) pairs: what each source says about this venue, with its date where the source has one."""
     out: list[tuple[str, str]] = []
+    closed = (ev.get("venue") or {}).get("closed")
+    if closed:
+        out.append(("you", f"Recorded as closed on {closed['at'][:10]}: {closed['how']}"))
     listing = ev.get("listing")
     if listing:
         why = ("Two sources have that name and one has this name, so this venue is probably closed."
                if listing["level"] == "replaced" else "One source has each name, so one of the two can be closed.")
         out.append(("list", f"The venue list has a different name at this address: {listing['other']}. {why}"))
+    maps = ev.get("maps")
+    if maps:
+        day = f" (checked {maps['at'][:10]})" if maps.get("at") else ""
+        away = f"{(maps.get('dist_m') or 0) / 1000:.1f} km away"
+        out.append(("maps", {
+            "open": f"Apple Maps has this venue at this address as \"{maps.get('name')}\"{day}.",
+            "renamed": f"Apple Maps answers this name with a different place at this address: {maps.get('other')}{day}.",
+            "moved": f"Apple Maps has this name only at a different address: {maps.get('address')}, {away}{day}.",
+            "absent": f"Apple Maps has no place with this name here{day}.",
+        }[maps["status"]]))
+        if maps["status"] == "open" and (listing or {}).get("other_status") == "open":
+            out.append(("maps", "Apple Maps has the other name at this address too, so it cannot say which of the two is open."))
     best = (ev.get("erate") or {}).get("best")
     if best:
         e = ev["erate"]

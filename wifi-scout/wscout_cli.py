@@ -4,6 +4,8 @@
     wifi-scout add NAME --address A  put one venue in by hand
     wifi-scout pull                  download the Ookla speed-test tiles for the region (one time for each quarter)
     wifi-scout scan [QUERY]          collect evidence for venues that have none yet (--all to do them again)
+    wifi-scout status [QUERY]        is each venue open under its name (the place search of Apple Maps)
+    wifi-scout status QUERY --closed HOW   record that a venue is closed, with how you know it (--not-closed removes it)
     wifi-scout testimony --refresh   fetch Reddit threads again (slow: the archive paces each search)
     wifi-scout rank                  the venues in order of the chance of a good session
     wifi-scout show QUERY            one venue: forecast, what each source adds, the evidence, the quotes
@@ -31,6 +33,7 @@ import wscout_measure
 import wscout_model as M
 import wscout_ookla
 import wscout_oui
+import wscout_places
 import wscout_reviews
 import wscout_venues as V
 import wscout_whois
@@ -63,6 +66,18 @@ def _one(venues: dict[str, dict], query: str) -> dict | None:
         for v in hits[:12]:
             print(f"  {v['id']:46} {V.label(v)}")
     return None
+
+
+CLOSED_MARK = 0.75      # `rank` marks a venue when the chance that it is open under its name is less than this
+
+
+def _status_pass(pick: list[dict], refresh: bool = False) -> dict[str, dict]:
+    """Ask the place search for the venues that are due. Returns the store of answers."""
+    store = wscout_places.check(pick, refresh=refresh, log=print)
+    if store is None:
+        print("Place search: not available now (it needs a network, and macOS with the Swift compiler).")
+        store = wscout_places.load()
+    return store
 
 
 def _atlas_scale(cfg: dict) -> dict[str, float]:
@@ -150,6 +165,7 @@ def cmd_scan(a: argparse.Namespace) -> int:
             got = [k for k in ("rf", "fcc", "erate", "leak") if ev.get(k)]
             print(f"{100 * done // len(pick):3d}% [{done}/{len(pick)}] {V.label(v)[:60]}: "
                   f"{rf.get('boxes_at', '?')} access points, sources {'+'.join(got) or 'none'}", flush=True)
+    _status_pass(pick, a.refresh)
     wscout_atlas.metro(lat, lon)     # the provider record for the metro, one time each week
     print(f"Scanned {done - failed} venues" + (f", {failed} failed" if failed else "") + ". Next: wifi-scout rank")
     return 1 if failed and failed == done else 0
@@ -160,10 +176,10 @@ def _forecasts(cfg: dict, venues: dict[str, dict], n: int, only_scanned: bool = 
     scale = _atlas_scale(cfg)
     (olat, olon), _ = _origin(cfg)
     measured = wscout_measure.summary(wscout_measure.load())
-    doubts = V.doubts(venues)
+    doubts, places = E.open_evidence(venues)
     rows = []
     for v in venues.values():
-        ev = E.bundle(v, testimony, doubts)
+        ev = E.bundle(v, testimony, doubts, places)
         if only_scanned and not ev["scanned"]:
             continue
         fc = M.forecast(ev, _need(cfg), n=n, trouble_scale=scale)
@@ -176,7 +192,7 @@ def _forecasts(cfg: dict, venues: dict[str, dict], n: int, only_scanned: bool = 
 def cmd_rank(a: argparse.Namespace) -> int:
     cfg = V.config()
     venues = V.load()
-    rows = _forecasts(cfg, venues, n=1500)
+    rows = _forecasts(cfg, venues, n=M.N_SAMPLES)      # the same sample count as `show`, so the two commands agree
     if not rows:
         print("No scanned venues. Run `wifi-scout discover`, then `wifi-scout scan`.")
         return 1
@@ -205,11 +221,12 @@ def cmd_rank(a: argparse.Namespace) -> int:
         fc, v = r["fc"], r["venue"]
         d = fc["down"]
         seen = f"   measured {r['measured']['down']:g}/{r['measured']['up']} (n={r['measured']['n']})" if r["measured"] else ""
-        mark = " (closed?)" if fc["p_open"] < 1 else ""
+        mark = " (closed)" if v.get("closed") else " (closed?)" if fc["p_open"] < CLOSED_MARK else ""
         print(f"{i:3d} {fc['p_good']:5.0%} {M.confidence_word(fc['confidence']):6} {d['p10']:5.0f}/{d['p50']:4.0f}/{d['p90']:5.0f}"
               f"  {fc['up']['p50']:7.0f} {r['km']:5.1f}  {v['kind']:9} {V.label(v)[:64]}{mark}{seen}")
-    if any(r["fc"]["p_open"] < 1 for r in rows):
-        print("(closed?): the venue list has a different name at the same address. `wifi-scout show` names it.")
+    if any(r["fc"]["p_open"] < CLOSED_MARK and not r["venue"].get("closed") for r in rows):
+        print("(closed?): the place sources do not agree that the venue is open under this name. "
+              "`wifi-scout show` gives the evidence.")
     return 0
 
 
@@ -220,11 +237,11 @@ def cmd_show(a: argparse.Namespace) -> int:
     if not v:
         return 1
     testimony = E.testimony_all(venues, cfg["laptopfriendly_city"], cfg["states"][0])
-    ev = E.bundle(v, testimony, V.doubts(venues))
+    ev = E.bundle(v, testimony, *E.open_evidence(venues))
     fc = M.forecast(ev, _need(cfg), drivers=True, trouble_scale=_atlas_scale(cfg))
     if a.json:
-        print(json.dumps({"venue": v, "forecast": fc, "evidence": {k: ev.get(k) for k in ("rf", "fcc", "ookla", "erate", "leak",
-                                                                                        "testimony", "survey", "at")}}, indent=1))
+        print(json.dumps({"venue": v, "forecast": fc, "evidence": {k: ev.get(k) for k in (
+            "rf", "fcc", "ookla", "erate", "leak", "testimony", "survey", "listing", "maps", "at")}}, indent=1))
         return 0
     (olat, olon), origin = _origin(cfg)
     print(f"{V.label(v)}  [{v['kind']}]  {haversine_m(olat, olon, v['lat'], v['lon']) / 1000:.1f} km from {origin}")
@@ -238,7 +255,8 @@ def cmd_show(a: argparse.Namespace) -> int:
     need = _need(cfg)
     print(f"\nChance of a good session: {fc['p_good']:.0%}   (confidence {M.confidence_word(fc['confidence'])}, {fc['confidence']:g})")
     if fc["p_open"] < 1:
-        print(f"  Open under this name: {fc['p_open']:.0%} (the venue list has a different name at this address).")
+        why = "you recorded it as closed" if v.get("closed") else "from the venue list and the place search of Apple Maps"
+        print(f"  Open under this name: {fc['p_open']:.0%} ({why}).")
     print(f"  Wi-Fi for visitors exists: {fc['p_wifi']:.0%}.  A session has trouble: {fc['p_trouble']:.0%}.")
     print(f"  Download Mbps: bad day {fc['down']['p10']:g}, typical {fc['down']['p50']:g}, good day {fc['down']['p90']:g}"
           f"   (needed: {need['down']:g})")
@@ -295,7 +313,7 @@ def cmd_measure(a: argparse.Namespace) -> int:
     print(f"Router: {router.get('vendor', '?')} ({router.get('cls', '?')}).  Line: {line.get('provider') or '?'}.")
     if rec.get("down_mbps") is not None:
         testimony = E.testimony_all(venues, cfg["laptopfriendly_city"], cfg["states"][0])
-        fc = M.forecast(E.bundle(v, testimony, V.doubts(venues)), _need(cfg), trouble_scale=_atlas_scale(cfg))
+        fc = M.forecast(E.bundle(v, testimony, *E.open_evidence(venues)), _need(cfg), trouble_scale=_atlas_scale(cfg))
         lo, hi = fc["down"]["p10"], fc["down"]["p90"]
         where = "inside" if lo <= rec["down_mbps"] <= hi else "outside"
         print(f"Forecast for download was {lo:g} to {hi:g} Mbps (typical {fc['down']['p50']:g}): the measurement is {where} that range.")
@@ -341,6 +359,67 @@ def cmd_validate(_: argparse.Namespace) -> int:
         print(f"   Mean blind P(fiber) for these {len(blind)} fiber lines: {sum(blind) / len(blind):.0%}."
               + (f" For the {len(others)} other venues: {sum(others) / len(others):.0%}." if others else ""))
         print("   The two numbers must differ for this check to show skill. In a city with fiber on every block they do not.")
+    print("\n3. Open status: the venue list against the place search of Apple Maps")
+    store, doubts = wscout_places.load(), V.doubts(venues)
+    table: dict[str, dict[str, int]] = {}
+    for v in venues.values():
+        st = wscout_places.status_of(v, store.get(v["id"]))
+        if st:
+            row = table.setdefault((doubts.get(v["id"]) or {}).get("level", "no second name"), {})
+            row[st["status"]] = row.get(st["status"], 0) + 1
+    if not table:
+        print("   No answer from the place search yet. Run `wifi-scout status`.")
+    else:
+        for level in ("no second name", "shared", "replaced"):
+            row = table.get(level)
+            if row:
+                print(f"   {level:15} {sum(row.values()):4d} venues: "
+                      + ", ".join(f"{s} {row.get(s, 0)}" for s in wscout_places.STATUSES))
+        print("   The two sources agree when the 'replaced' venues are mostly not 'open' and the venues with no second "
+              "name mostly are.")
+    closed = [st["status"] for v in venues.values() if v.get("closed") and (st := wscout_places.status_of(v, store.get(v["id"])))]
+    if closed:
+        print(f"   Venues that you recorded as closed, with an answer from the search: {len(closed)}. The search says: "
+              + ", ".join(f"{s} {closed.count(s)}" for s in wscout_places.STATUSES) + ".")
+        print("   'open' for one of these is an old answer of the search. The share of such answers is the reason that "
+              "the factor for 'open' is less than 100%.")
+    return 0
+
+
+def cmd_status(a: argparse.Namespace) -> int:
+    venues = V.load()
+    if a.closed is not None or a.not_closed:
+        v = _one(venues, a.query) if a.query else None
+        if not v:
+            if not a.query:
+                print("Give the name or the id of one venue.")
+            return 1
+        V.set_closed(v["id"], None if a.not_closed else a.closed)
+        print(f"{V.label(v)}: " + ("the record is removed." if a.not_closed else f"recorded as closed ({a.closed})."))
+        return 0
+    pick = _select(venues, a.query, a.kind)
+    if not pick:
+        print("No venue matches.")
+        return 1
+    store = _status_pass(pick, a.refresh)
+    doubts = V.doubts(venues)
+    c = wscout_places.counts(pick, store)
+    recorded = [v for v in pick if v.get("closed")]
+    print(f"{len(pick)} venue{'' if len(pick) == 1 else 's'}. Apple Maps place search: "
+          + ", ".join(f"{k} {c[k]}" for k in wscout_places.STATUSES)
+          + f", not checked {c['none']}." + (f" Recorded as closed by you: {len(recorded)}." if recorded else ""))
+    for v in sorted(recorded, key=lambda v: v["name"].lower()):
+        print(f"  {'closed':8} {V.label(v)[:58]:58} {v['closed']['at'][:10]}: {v['closed']['how']}")
+    order = {"renamed": 0, "moved": 1, "absent": 2, "open": 3}
+    rows = [(v, st) for v in pick if not v.get("closed") and (st := wscout_places.status_of(v, store.get(v["id"])))
+            and (a.all or st["status"] != "open")]
+    for v, st in sorted(rows, key=lambda r: (order[r[1]["status"]], r[0]["name"].lower())):
+        detail = {"open": f"as \"{st.get('name')}\"",
+                  "renamed": f"at this address now: {st.get('other')}",
+                  "moved": f"this name is at {st.get('address')}, {(st.get('dist_m') or 0) / 1000:.1f} km away",
+                  "absent": "no place with this name"}[st["status"]]
+        other = (doubts.get(v["id"]) or {}).get("other")
+        print(f"  {st['status']:8} {V.label(v)[:58]:58} {detail}" + (f"  (venue list: {other})" if other else ""))
     return 0
 
 
@@ -402,8 +481,11 @@ def cmd_sources(_: argparse.Namespace) -> int:
     folder = state_dir() / "reddit"
     reddit = sorted(folder.glob("*.json")) if folder.is_dir() else []
     newest = max((parse_iso(m["at"]) or 0 for m in wscout_measure.load()), default=0)
+    places = wscout_places.counts(venues.values(), wscout_places.load())
     rows = [
         ("Venue list", f"{len(venues)} venues (OpenStreetMap, Overture Maps), {scanned} with evidence"),
+        ("Apple Maps place search", "is a venue open under its name: " + ", ".join(f"{k} {places[k]}" for k in wscout_places.STATUSES)
+         + f", not checked {places['none']}"),
         ("Apple Wi-Fi database", "access points at an address: vendor class, count, channels. No account."),
         ("IEEE vendor registry", "hardware vendor of each access point, " + _age(cache_dir() / "ieee-oui.json")),
         ("FCC broadband records", "providers and technology for the census block (public Esri copy of the FCC data)"),
@@ -473,6 +555,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--deep", action="store_true", help="run the DNS source for every kind of venue")
     s.add_argument("--workers", type=int, default=3)
     s.set_defaults(func=cmd_scan)
+    s = sub.add_parser("status", help="is each venue open under its name")
+    s.add_argument("query", nargs="?")
+    s.add_argument("--kind", choices=V.KINDS)
+    s.add_argument("--refresh", action="store_true", help="ask again for venues that have an answer")
+    s.add_argument("--all", action="store_true", help="show the open venues too")
+    s.add_argument("--closed", metavar="HOW", help="record that one venue is closed, with how you know it")
+    s.add_argument("--not-closed", action="store_true", help="remove that record")
+    s.set_defaults(func=cmd_status)
     s = sub.add_parser("rank", help="venues in order of the chance of a good session")
     s.add_argument("--kind", choices=V.KINDS)
     s.add_argument("--top", type=int, default=25)
