@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.exobrain.news-tick</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/alexhedtke/.local/bin/mist-launch</string>
+		<string>/opt/homebrew/bin/python3</string>
+		<string>/Users/alexhedtke/Documents/Exobrain harness/news/bin/news-tick</string>
+	</array>
+	<!-- Every 15 minutes. A tick that the Mac slept through needs no catch-up:
+	     each step reads its own state file and does the work that is due
+	     (news/bin/news-tick). No RunAtLoad and no KeepAlive: the next tick is
+	     soon enough after a login. -->
+	<key>StartInterval</key>
+	<integer>900</integer>
+	<key>StandardOutPath</key>
+	<string>/Users/alexhedtke/Library/Logs/exobrain/news-tick.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/alexhedtke/Library/Logs/exobrain/news-tick.log</string>
+	<!-- Login Items shows the job under this app instead of its executable's name;
+	     only honored because mist-launch is signed by the same team. -->
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>com.exobrain.mist-console</string>
+	</array>
+</dict>
+</plist>

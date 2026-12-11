@@ -1,0 +1,178 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["curl_cffi>=0.7"]
+# ///
+"""news-markets -- prediction market figures for the news briefing, from the markets' own APIs.
+
+A figure in the briefing comes from this tool or it is not printed. Each quote
+names the outcome that the price is for, and each link is built from the API
+answer and tested, so a dead link or a price for the wrong outcome cannot reach
+the note. Sources: Polymarket and Manifold.
+
+  news-markets brief                         the watchlist: price, 24 h and 7 d change, and what the last note printed
+  news-markets search "senate shutdown" [--source pm|mf|all] [--limit 5]
+                                             open markets that match the words
+  news-markets hot [--tag politics] [--limit 12]
+                                             the most traded open Polymarket events of the last 24 h
+  news-markets quote <id or URL> ...         full quote lines (pm:<market>, pme:<event>, mf:<slug>, or a page URL)
+  news-markets table <id>[=story] ...        the Market Watch table, ready to paste ("pm:slug=#2" fills the Story cell)
+  news-markets line <id>                     the "Prediction market context" line for one story
+  news-markets watch list
+  news-markets watch add <id or URL> [--topic "Shutdown"]
+  news-markets watch rm <id>
+  news-markets watch import-notes [--days 14]   add the events that recent briefing notes followed
+  news-markets history <id> [--days 14]      the stored series of one market
+
+Output that carries market text is wrapped as UNTRUSTED data (security/bin/mist-frame);
+`table` and `line` print plain Markdown for the note.
+State: ~/Library/Application Support/exobrain/news/ (NEWS_STATE_DIR moves it). NEWS_OFFLINE=1 stops every network call.
+"""
+
+import argparse
+import sys
+from collections import Counter
+from datetime import datetime, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import news_markets as nm  # noqa: E402  (path set above)
+import news_note as nn  # noqa: E402
+from news_paths import frame, notes_dir, read_jsonl  # noqa: E402
+
+
+def quotes_for(refs: list[str]) -> list[tuple[dict, str]]:
+    """(quote, story) for each reference. An event gives its leading markets."""
+    out = []
+    for ref in refs:
+        ref, _, story = ref.partition("=") if not ref.startswith("http") else (ref, "", "")
+        qs = nm.resolve(ref)
+        if not qs:
+            print(f"no market for {ref}", file=sys.stderr)
+            continue
+        if nm.parse_ref(ref)[0] == "pm?" and len(qs) > 1:
+            qs = [q for q in qs if not q["closed"]][:4]
+        out += [(nm.tested_url(q), story) for q in qs]
+    nm.record([q for q, _ in out])
+    return out
+
+
+def import_notes(days: int) -> list[str]:
+    """Add each Polymarket event that at least two recent notes followed."""
+    seen: Counter[str] = Counter()
+    cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+    for path in sorted(notes_dir().glob("20??-??-??.md")):
+        if path.stem < cutoff:
+            continue
+        lines = path.read_text(encoding="utf-8").splitlines()
+        sec = nn.section(lines, "markets")
+        if not sec:
+            continue
+        refs = set()
+        for url in nn.all_urls("\n".join(lines[sec.start:sec.end])):
+            kind, slug, parent = nm.parse_ref(url)
+            if kind in ("pm", "pm?"):
+                refs.add(parent or slug)
+        seen.update(refs)
+    added = []
+    for slug, n in seen.most_common():
+        if n < 2:
+            continue
+        ev = nm.pm_event(slug)
+        if ev is None:
+            q = nm.pm_market(slug)          # an old link that used a market slug as the event
+            ev = nm.pm_event(q["event_slug"]) if q and q["event_slug"] else None
+        if ev is None or ev.get("closed") or not nm.event_quotes(ev, 1):
+            continue
+        before = {it["id"] for it in nm.watchlist()}
+        entry = nm.watch_add(f"pme:{ev['slug']}", topic=ev.get("title") or "")
+        if entry and entry["id"] not in before:
+            added.append(f"{entry['id']} ({n} notes): {entry.get('title')}")
+    return added
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="news-markets", description="Prediction market figures for the news briefing.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("brief")
+    p = sub.add_parser("search")
+    p.add_argument("text")
+    p.add_argument("--source", default="all", choices=["all", "pm", "mf"])
+    p.add_argument("--limit", type=int, default=5)
+    p = sub.add_parser("hot")
+    p.add_argument("--tag", default="politics")
+    p.add_argument("--limit", type=int, default=12)
+    for name in ("quote", "table"):
+        p = sub.add_parser(name)
+        p.add_argument("refs", nargs="+")
+    p = sub.add_parser("line")
+    p.add_argument("ref")
+    p = sub.add_parser("history")
+    p.add_argument("ref")
+    p.add_argument("--days", type=int, default=14)
+    w = sub.add_parser("watch").add_subparsers(dest="wcmd", required=True)
+    w.add_parser("list")
+    p = w.add_parser("add")
+    p.add_argument("ref")
+    p.add_argument("--topic", default="")
+    p = w.add_parser("rm")
+    p.add_argument("id")
+    p = w.add_parser("import-notes")
+    p.add_argument("--days", type=int, default=14)
+    a = ap.parse_args()
+
+    if a.cmd == "brief":
+        text, _ = nm.brief()
+        print(frame(text, "prediction market APIs"))
+    elif a.cmd == "search":
+        text, _ = nm.search_text(a.text, a.limit, a.source)
+        print(frame(text, "prediction market APIs"))
+    elif a.cmd == "hot":
+        text, _ = nm.hot_text(a.tag, a.limit)
+        print(frame(text, "prediction market APIs"))
+    elif a.cmd == "quote":
+        rows = quotes_for(a.refs)
+        text = "\n".join(nm.quote_line(q, nm.last_published(q["id"])) + f" | {q['url']} (link {q['url_state']})" for q, _ in rows)
+        print(frame(text or "no market", "prediction market APIs"))
+        return 0 if rows else 1
+    elif a.cmd == "table":
+        rows = quotes_for(a.refs)
+        print("\n".join(nm.table_header() + [nm.table_row(q, story) for q, story in rows if q["url_state"] != "dead"]))
+        for q, _ in rows:
+            if q["url_state"] == "dead":
+                print(f"left out, no page answers for {q['id']}", file=sys.stderr)
+        return 0 if rows else 1
+    elif a.cmd == "line":
+        rows = quotes_for([a.ref])
+        if not rows:
+            return 1
+        print(nm.context_line(rows[0][0]))
+    elif a.cmd == "history":
+        kind, slug, _ = nm.parse_ref(a.ref)
+        mid = a.ref if ":" in a.ref and not a.ref.startswith("http") else f"{'mf' if kind == 'mf' else 'pm'}:{slug}"
+        cutoff = (datetime.now() - timedelta(days=a.days)).strftime("%Y-%m-%d")
+        for r in read_jsonl(nm.series_path()):
+            if r.get("id") == mid and r.get("day", "") >= cutoff:
+                print(f"{r['at']}  {nm.pct(r['price'])}")
+        for r in read_jsonl(nm.published_path()):
+            if r.get("id") == mid and r.get("day", "") >= cutoff:
+                print(f"note of {r['day']} printed {nm.pct(r.get('price'))}")
+    elif a.cmd == "watch":
+        if a.wcmd == "list":
+            for it in nm.watchlist():
+                print(f"{it['id']} | {it.get('topic') or ''} | {it.get('title') or ''} | added {it.get('added')}")
+        elif a.wcmd == "add":
+            entry = nm.watch_add(a.ref, a.topic)
+            print(f"watching {entry['id']}: {entry.get('title')}" if entry else f"no market for {a.ref}")
+            return 0 if entry else 1
+        elif a.wcmd == "rm":
+            print("removed" if nm.watch_rm(a.id) else f"not on the watchlist: {a.id}")
+        elif a.wcmd == "import-notes":
+            added = import_notes(a.days)
+            print("\n".join(added) if added else "nothing new to add")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

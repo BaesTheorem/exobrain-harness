@@ -1,0 +1,158 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["curl_cffi>=0.7"]
+# ///
+"""news-gate -- test a news briefing note against the web, repair what a script can repair, and stamp the result.
+
+  news-gate check [NOTE] [--day YYYY-MM-DD] [--fix] [--fast] [--json]
+        Test today's note (or NOTE). Every link must answer. Every quoted headline in a framing table must
+        carry its own article link and match the outlet's own text. Every lean label must equal news/outlets.json.
+        Every market figure must match the market API, for the outcome that the note names.
+        --fix repairs what needs no judgment (lean labels, headline text, market rows and links, a missing
+        side in a framing table), stamps the result in the note (`verified:` and the footer line), and stores
+        the report. Without --fix nothing is written. --fast leaves out the test of news figures.
+        Exit 0 = pass, 2 = findings to fix, 75 = no network (nothing stamped), 1 = no note.
+  news-gate status [--day D] [--wait SECONDS]
+        FRESH (note with a gate stamp), UNVERIFIED (note, no stamp), RUNNING (the routine works on it), MISSING,
+        STALE (today's note is from before 04:00, so it holds the news of the night before: write it again).
+        Exit 0, 3, 4, 1, 5 in that order. --wait holds while the state is RUNNING.
+  news-gate ensure [--day D]
+        For the routine runner: exit 0 when today's note is FRESH. A note with no stamp gets
+        `check --fix` first. Exit 1 = no note or a STALE note, 75 = no network.
+  news-gate summary [--day D]
+        The `#### News` block for the daily note: a link to the full note and its five `summary:` lines.
+        Exit 1 = no note, or the note has no summary lines.
+  news-gate claims [--day D] [--prompt 1|2 | --record | --dismiss N --why TEXT]
+        The second readers: two models that read only the note and its cited pages, and name each statement that
+        the pages do not support. --prompt 1 and --prompt 2 print the texts that start them (each tests half of
+        the note). --record reads the two replies from stdin, as one text, and stores the findings. With no
+        option, the findings and their state. A finding is closed when its sentence left the note, or when
+        --dismiss gives the place where a page states it.
+  news-gate deliver
+        For the launchd tick: put the `#### News` block at the end of today's daily note when the morning briefing
+        did not place it, and send one banner. It does nothing while the news note is not verified, while the
+        morning briefing can still place the block, and when the block is there. After 16:00 with no verified
+        note, one banner says so. Exit 0 in each case.
+  news-gate report [--day D]
+        The stored report of the last gate run.
+
+State: ~/Library/Application Support/exobrain/news/gate/ (NEWS_STATE_DIR moves it). NEWS_OFFLINE=1 stops every network call.
+"""
+
+import argparse
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import news_claims as nc  # noqa: E402  (path set above)
+import news_gate as ng  # noqa: E402
+from news_paths import note_path, read_json  # noqa: E402
+
+CODES = {"pass": 0, "fail": 2, "offline": 75, "missing": 1}
+STATUS_CODES = {"FRESH": 0, "MISSING": 1, "UNVERIFIED": 3, "RUNNING": 4, "STALE": 5}
+
+
+def run_check(path: Path, day: str | None, fix: bool, fast: bool, as_json: bool) -> int:
+    rep = ng.Gate(path, fix=fix, day=day).run(deep=not fast)
+    print(json.dumps(asdict(rep), indent=1, ensure_ascii=False) if as_json else ng.render(rep))
+    return CODES.get(rep.result, 2)
+
+
+def run_claims(a: argparse.Namespace) -> int:
+    day = a.day or ng.today()
+    path = note_path(day)
+    if a.prompt:
+        print(nc.prompt(path, a.prompt))
+        return 0
+    if not path.exists():
+        print(f"no note at {path}", file=sys.stderr)
+        return 1
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if a.record:
+        reply = sys.stdin.read()
+        data = nc.record(day, reply, lines)
+        if data["claims"] is None and not data["findings"]:
+            print("The reply has no CLAIMS line and no FINDING line. Nothing useful was recorded: give the reader's reply as it came.", file=sys.stderr)
+            return 2
+    elif a.dismiss is not None:
+        if len(a.why.strip()) < 12:
+            print("--dismiss needs --why with the place where a page states the claim", file=sys.stderr)
+            return 2
+        if nc.dismiss(day, a.dismiss, a.why) is None:
+            print(f"no finding {a.dismiss} for {day}", file=sys.stderr)
+            return 1
+    print(nc.text(day, lines))
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="news-gate", description="Test a news briefing note before it counts as verified.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("check")
+    p.add_argument("note", nargs="?")
+    p.add_argument("--day")
+    p.add_argument("--fix", action="store_true")
+    p.add_argument("--fast", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("status")
+    p.add_argument("--day")
+    p.add_argument("--wait", type=int, default=0)
+    p = sub.add_parser("ensure")
+    p.add_argument("--day")
+    p = sub.add_parser("summary")
+    p.add_argument("--day")
+    p = sub.add_parser("claims")
+    p.add_argument("--day")
+    p.add_argument("--prompt", type=int, choices=[1, 2])
+    p.add_argument("--record", action="store_true")
+    p.add_argument("--dismiss", type=int)
+    p.add_argument("--why", default="")
+    sub.add_parser("deliver")
+    p = sub.add_parser("report")
+    p.add_argument("--day")
+    a = ap.parse_args()
+
+    if a.cmd == "check":
+        return run_check(Path(a.note) if a.note else note_path(a.day), a.day, a.fix, a.fast, a.json)
+    if a.cmd == "status":
+        state, detail = ng.wait_status(a.day, a.wait) if a.wait else ng.status(a.day)
+        print(f"{state}: {detail}")
+        return STATUS_CODES[state]
+    if a.cmd == "ensure":
+        state, detail = ng.status(a.day)
+        if state == "UNVERIFIED":
+            code = run_check(note_path(a.day), a.day, True, False, False)
+            return 75 if code == 75 else 0
+        print(f"{state}: {detail}")
+        return 0 if state == "FRESH" else 1
+    if a.cmd == "summary":
+        block = ng.summary_block(a.day)
+        if not block:
+            print(f"no summary: {note_path(a.day)} is missing or has no `summary:` lines", file=sys.stderr)
+            return 1
+        print(block)
+        return 0
+    if a.cmd == "claims":
+        return run_claims(a)
+    if a.cmd == "deliver":
+        import news_deliver as nd
+        result, detail = nd.deliver()
+        print(f"deliver: {result}: {detail}")
+        return 0
+    if a.cmd == "report":
+        data = read_json(ng.report_path(a.day or ng.today()))
+        if not data:
+            print("no report")
+            return 1
+        rep = ng.Report(data["note"], data["day"], data["at"], data["result"], [ng.Finding(**f) for f in data["findings"]],
+                        data["counts"], data["links"], data["changed"])
+        print(ng.render(rep, verbose=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

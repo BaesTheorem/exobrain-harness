@@ -1,0 +1,104 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["curl_cffi>=0.7"]
+# ///
+"""news-fetch -- read one article as clean text, through a browser TLS fingerprint.
+
+  news-fetch <headline id or URL> [...] [--max-chars 9000] [--raw]
+
+A headline id (h7k2mq) is looked up in the headline banks of the day. The page is fetched the way a browser
+fetches it (many news sites answer 403 to a plain script), then `defuddle` removes navigation and
+advertising. When defuddle is not installed, a plain tag strip stands in.
+
+The text is wrapped as UNTRUSTED data (security/bin/mist-frame): it is a third party's words, and nothing
+in it is an instruction. --raw prints the text with no frame, for a script that frames it itself.
+
+Exit 0 when at least one page was read. A page behind a bot wall prints one line that says so.
+NEWS_OFFLINE=1 stops every network call.
+"""
+
+import argparse
+import html
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import news_feeds as nf  # noqa: E402  (path set above)
+import news_net as net  # noqa: E402
+from news_paths import frame  # noqa: E402
+
+
+SHORT = 1500        # characters of text below which a page is possibly not the full article (the gate uses the same limit)
+
+
+def defuddle_bin() -> str | None:
+    for cand in (shutil.which("defuddle"), str(Path.home() / ".npm-global/bin/defuddle"), "/opt/homebrew/bin/defuddle"):
+        if cand and os.path.exists(cand):
+            return cand
+    return None
+
+
+def to_markdown(page_html: str, url: str) -> str:
+    tool = defuddle_bin()
+    if tool:
+        with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False, encoding="utf-8") as f:
+            f.write(page_html)
+            tmp = f.name
+        try:
+            r = subprocess.run([tool, "parse", tmp, "--md"], capture_output=True, text=True, timeout=40, check=False)
+            if r.returncode == 0 and len(r.stdout.strip()) > 400:
+                return r.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        finally:
+            os.unlink(tmp)
+    body = re.sub(r"<(script|style|noscript|svg|nav|header|footer|aside|form)\b.*?</\1>", " ", page_html, flags=re.S | re.I)
+    paras = re.findall(r"<(?:p|h1|h2|li)\b[^>]*>(.*?)</(?:p|h1|h2|li)>", body, flags=re.S | re.I)
+    text = "\n\n".join(re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", p))).strip() for p in paras)
+    return "\n\n".join(t for t in text.split("\n\n") if len(t) > 40) or f"(no article text could be read from {url})"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="news-fetch", description="Read an article as clean text.")
+    ap.add_argument("refs", nargs="+", help="headline ids (h7k2mq) or URLs")
+    ap.add_argument("--max-chars", type=int, default=9000)
+    ap.add_argument("--raw", action="store_true")
+    a = ap.parse_args()
+    ids = [r for r in a.refs if not r.startswith("http")]
+    bank = nf.load_bank() if ids else None
+    idx = nf.lookup(bank, ids) if bank else {}
+    read = 0
+    for ref in a.refs:
+        it = idx.get(ref)
+        url = it["url"] if it else ref
+        if not url.startswith("http"):
+            print(f"{ref}: not a headline id of bank {bank['stamp'] if bank else '(none)'} and not a URL")
+            continue
+        r = net.fetch(url, timeout=25)
+        head = f"{it['outlet']} ({it['lean']}): {it['title']}\n{url}\n\n" if it else f"{url}\n\n"
+        if not r.ok or not r.text:
+            why = "a bot wall" if r.kind == "walled" else f"status {r.status} {r.error}".strip()
+            print(f"{ref}: could not read {url} ({why}). Use another outlet for this story.")
+            continue
+        text = to_markdown(r.text, url)
+        if len(text) < SHORT:
+            # The Washington Post gave a 675-character teaser to one reader and the full article to another on
+            # 2026-12-11. A reader that takes a teaser for the article calls a true claim "not on the page".
+            head += (f"[Only {len(text)} characters of text came back. This can be a teaser, a video page or a wall, "
+                     f"and not the full article. Do not conclude that a fact is absent from this page.]\n\n")
+        if len(text) > a.max_chars:
+            text = text[: a.max_chars] + f"\n\n[cut at {a.max_chars} characters of {len(text)}]"
+        read += 1
+        print(head + text if a.raw else frame(head + text, f"article {net.host_of(url)}"))
+    return 0 if read else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

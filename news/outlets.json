@@ -1,0 +1,2028 @@
+{
+ "meta": {
+  "lean_scale": [
+   "Left",
+   "Lean Left",
+   "Center",
+   "Lean Right",
+   "Right"
+  ],
+  "lean_origin": "AllSides Media Bias Ratings (allsides.com/media-bias). Each rating was read from the Internet Archive copy of the outlet's AllSides page. lean_source is that page and lean_snapshot is the date of the copy.",
+  "lean_note": "An outlet with no AllSides page, or with the rating 'Mixed', is 'Not rated'. So is an outlet whose AllSides page no script could read. A rating is a label for the outlet's online news, as AllSides defines it: when AllSides rates news and opinion on two pages, the label is from the news page, and an entry with a lean_note says when it is not. A label is not a measure of one article.",
+  "fields": "name, aliases, domains, lean, lean_source, lean_snapshot, lean_note, feeds [{url, kind (rss|ap-hub), hours}], lanes (world|dc|kc|interest), intl, rank (1 = shown first), official"
+ },
+ "outlets": [
+  {
+   "name": "AP",
+   "aliases": [
+    "Associated Press",
+    "AP News"
+   ],
+   "domains": [
+    "apnews.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://apnews.com/hub/ap-top-news",
+     "kind": "ap-hub"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 1,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/associated-press-media-bias",
+   "lean_snapshot": "2026-12-09"
+  },
+  {
+   "name": "Reuters",
+   "aliases": [
+    "Reuters News"
+   ],
+   "domains": [
+    "reuters.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 1,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/reuters-media-bias",
+   "lean_snapshot": "2026-12-05"
+  },
+  {
+   "name": "BBC",
+   "aliases": [
+    "BBC News"
+   ],
+   "domains": [
+    "bbc.com",
+    "bbc.co.uk"
+   ],
+   "feeds": [
+    {
+     "url": "https://feeds.bbci.co.uk/news/rss.xml"
+    },
+    {
+     "url": "https://feeds.bbci.co.uk/news/world/rss.xml"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "intl": true,
+   "rank": 1,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/bbc-news-media-bias",
+   "lean_snapshot": "2026-12-08"
+  },
+  {
+   "name": "NPR",
+   "aliases": [
+    "NPR News"
+   ],
+   "domains": [
+    "npr.org"
+   ],
+   "feeds": [
+    {
+     "url": "https://feeds.npr.org/1001/rss.xml"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 2,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/npr-media-bias",
+   "lean_snapshot": "2026-11-04"
+  },
+  {
+   "name": "PBS",
+   "aliases": [
+    "PBS NewsHour",
+    "PBS News",
+    "PBS News Hour"
+   ],
+   "domains": [
+    "pbs.org"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.pbs.org/newshour/feeds/rss/headlines"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 2,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/pbs-newshour-media-bias",
+   "lean_snapshot": "2026-10-08"
+  },
+  {
+   "name": "CBS News",
+   "aliases": [
+    "CBS"
+   ],
+   "domains": [
+    "cbsnews.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.cbsnews.com/latest/rss/main"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 2,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/cbs-news-media-bias",
+   "lean_snapshot": "2025-08-19"
+  },
+  {
+   "name": "ABC News",
+   "aliases": [
+    "ABC"
+   ],
+   "domains": [
+    "abcnews.go.com",
+    "abcnews.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://abcnews.go.com/abcnews/topstories"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 2,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/abc-news-media-bias",
+   "lean_snapshot": "2026-12-09"
+  },
+  {
+   "name": "NBC News",
+   "aliases": [
+    "NBC"
+   ],
+   "domains": [
+    "nbcnews.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://feeds.nbcnews.com/nbcnews/public/news"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 2,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/nbc-news-media-bias",
+   "lean_snapshot": "2026-12-09"
+  },
+  {
+   "name": "CNN",
+   "aliases": [],
+   "domains": [
+    "cnn.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 2,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/cnn-media-bias",
+   "lean_snapshot": "2026-12-09"
+  },
+  {
+   "name": "NewsNation",
+   "aliases": [],
+   "domains": [
+    "newsnationnow.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/newsnation-media-bias",
+   "lean_snapshot": "2026-11-19"
+  },
+  {
+   "name": "Bloomberg",
+   "aliases": [
+    "Bloomberg News"
+   ],
+   "domains": [
+    "bloomberg.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://feeds.bloomberg.com/politics/news.rss"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 2,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/bloomberg-media-bias",
+   "lean_snapshot": "2026-10-30"
+  },
+  {
+   "name": "The New York Times",
+   "aliases": [
+    "NYT",
+    "New York Times",
+    "NY Times"
+   ],
+   "domains": [
+    "nytimes.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 1,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/new-york-times-news-media-bias",
+   "lean_snapshot": "2026-06-16"
+  },
+  {
+   "name": "The Washington Post",
+   "aliases": [
+    "Washington Post",
+    "WaPo"
+   ],
+   "domains": [
+    "washingtonpost.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://feeds.washingtonpost.com/rss/national"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 1,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/washington-post-media-bias",
+   "lean_snapshot": "2026-11-13"
+  },
+  {
+   "name": "The Wall Street Journal",
+   "aliases": [
+    "Wall Street Journal",
+    "WSJ"
+   ],
+   "domains": [
+    "wsj.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 1,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/wall-street-journal-news-media-bias",
+   "lean_snapshot": "2025-10-12"
+  },
+  {
+   "name": "USA Today",
+   "aliases": [],
+   "domains": [
+    "usatoday.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 2,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/usa-today-media-bias",
+   "lean_snapshot": "2026-12-09"
+  },
+  {
+   "name": "The Guardian",
+   "aliases": [
+    "Guardian"
+   ],
+   "domains": [
+    "theguardian.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.theguardian.com/us-news/rss"
+    },
+    {
+     "url": "https://www.theguardian.com/world/rss"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "intl": true,
+   "rank": 2,
+   "lean": "Left",
+   "lean_source": "https://www.allsides.com/news-source/guardian-media-bias",
+   "lean_snapshot": "2026-12-08"
+  },
+  {
+   "name": "The Hill",
+   "aliases": [],
+   "domains": [
+    "thehill.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://thehill.com/feed/"
+    }
+   ],
+   "lanes": [
+    "world",
+    "dc"
+   ],
+   "rank": 2,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/hill-media-bias",
+   "lean_snapshot": "2026-12-09"
+  },
+  {
+   "name": "Axios",
+   "aliases": [],
+   "domains": [
+    "axios.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://api.axios.com/feed/"
+    }
+   ],
+   "lanes": [
+    "world",
+    "dc"
+   ],
+   "rank": 2,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/axios-media-bias",
+   "lean_snapshot": "2026-12-03"
+  },
+  {
+   "name": "Politico",
+   "aliases": [],
+   "domains": [
+    "politico.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://rss.politico.com/politics-news.xml"
+    }
+   ],
+   "lanes": [
+    "world",
+    "dc"
+   ],
+   "rank": 2,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/politico-media-bias",
+   "lean_snapshot": "2026-10-29"
+  },
+  {
+   "name": "Al Jazeera",
+   "aliases": [
+    "Al Jazeera English"
+   ],
+   "domains": [
+    "aljazeera.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.aljazeera.com/xml/rss/all.xml"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "intl": true,
+   "rank": 2,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/al-jazeera-media-bias",
+   "lean_snapshot": "2026-12-09"
+  },
+  {
+   "name": "DW",
+   "aliases": [
+    "Deutsche Welle"
+   ],
+   "domains": [
+    "dw.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://rss.dw.com/rdf/rss-en-all"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "intl": true,
+   "rank": 2,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/deutsche-welle-media-bias",
+   "lean_snapshot": "2026-11-20"
+  },
+  {
+   "name": "France 24",
+   "aliases": [
+    "France24"
+   ],
+   "domains": [
+    "france24.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.france24.com/en/rss"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "intl": true,
+   "rank": 3,
+   "lean": "Not rated"
+  },
+  {
+   "name": "Euronews",
+   "aliases": [],
+   "domains": [
+    "euronews.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "intl": true,
+   "rank": 3,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/euronews-media-bias",
+   "lean_snapshot": "2026-12-03"
+  },
+  {
+   "name": "Sky News",
+   "aliases": [],
+   "domains": [
+    "news.sky.com",
+    "sky.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "intl": true,
+   "rank": 3,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/sky-news-media-bias",
+   "lean_snapshot": "2026-08-12"
+  },
+  {
+   "name": "The Independent",
+   "aliases": [],
+   "domains": [
+    "independent.co.uk"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "intl": true,
+   "rank": 3,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/independent-media-bias",
+   "lean_snapshot": "2026-12-08"
+  },
+  {
+   "name": "The Times of Israel",
+   "aliases": [
+    "Times of Israel"
+   ],
+   "domains": [
+    "timesofisrael.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "intl": true,
+   "rank": 3,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/times-israel-media-bias",
+   "lean_snapshot": "2026-11-02"
+  },
+  {
+   "name": "The Economist",
+   "aliases": [
+    "Economist"
+   ],
+   "domains": [
+    "economist.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "intl": true,
+   "rank": 2,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/economist-media-bias",
+   "lean_snapshot": "2026-11-29"
+  },
+  {
+   "name": "Financial Times",
+   "aliases": [
+    "FT"
+   ],
+   "domains": [
+    "ft.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "intl": true,
+   "rank": 2,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/financial-times-media-bias",
+   "lean_snapshot": "2026-11-29"
+  },
+  {
+   "name": "Vox",
+   "aliases": [],
+   "domains": [
+    "vox.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.vox.com/rss/index.xml"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Left",
+   "lean_source": "https://www.allsides.com/news-source/vox-news-media-bias",
+   "lean_snapshot": "2025-05-11"
+  },
+  {
+   "name": "Mother Jones",
+   "aliases": [],
+   "domains": [
+    "motherjones.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.motherjones.com/feed/"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Left",
+   "lean_source": "https://www.allsides.com/news-source/mother-jones-media-bias",
+   "lean_snapshot": "2026-11-22"
+  },
+  {
+   "name": "The Intercept",
+   "aliases": [
+    "Intercept"
+   ],
+   "domains": [
+    "theintercept.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://theintercept.com/feed/?rss"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Left",
+   "lean_source": "https://www.allsides.com/news-source/intercept-media-bias",
+   "lean_snapshot": "2026-10-27"
+  },
+  {
+   "name": "Slate",
+   "aliases": [],
+   "domains": [
+    "slate.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://slate.com/feeds/all.rss"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 4,
+   "lean": "Left",
+   "lean_source": "https://www.allsides.com/news-source/slate-media-bias",
+   "lean_snapshot": "2026-08-16"
+  },
+  {
+   "name": "The Nation",
+   "aliases": [],
+   "domains": [
+    "thenation.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.thenation.com/feed/?post_type=article"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 4,
+   "lean": "Left",
+   "lean_source": "https://www.allsides.com/news-source/nation-media-bias",
+   "lean_snapshot": "2026-12-05"
+  },
+  {
+   "name": "Jacobin",
+   "aliases": [],
+   "domains": [
+    "jacobin.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://jacobin.com/feed/"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 4,
+   "lean": "Left",
+   "lean_source": "https://www.allsides.com/news-source/jacobin-media-bias",
+   "lean_snapshot": "2026-09-05"
+  },
+  {
+   "name": "MSNBC",
+   "aliases": [
+    "MS NOW"
+   ],
+   "domains": [
+    "msnbc.com",
+    "ms.now"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Left",
+   "lean_source": "https://www.allsides.com/news-source/msnbc-media-bias",
+   "lean_snapshot": "2025-11-02"
+  },
+  {
+   "name": "HuffPost",
+   "aliases": [
+    "Huffington Post"
+   ],
+   "domains": [
+    "huffpost.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Left",
+   "lean_source": "https://www.allsides.com/news-source/huffpost-media-bias",
+   "lean_snapshot": "2026-12-07"
+  },
+  {
+   "name": "The Atlantic",
+   "aliases": [
+    "Atlantic"
+   ],
+   "domains": [
+    "theatlantic.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Left",
+   "lean_source": "https://www.allsides.com/news-source/atlantic-media-bias",
+   "lean_snapshot": "2026-11-04"
+  },
+  {
+   "name": "ProPublica",
+   "aliases": [],
+   "domains": [
+    "propublica.org"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/propublica-media-bias",
+   "lean_snapshot": "2026-08-14"
+  },
+  {
+   "name": "The Bulwark",
+   "aliases": [
+    "Bulwark"
+   ],
+   "domains": [
+    "thebulwark.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Left",
+   "lean_source": "https://www.allsides.com/news-source/bulwark-media-bias",
+   "lean_snapshot": "2026-09-26"
+  },
+  {
+   "name": "Democracy Docket",
+   "aliases": [],
+   "domains": [
+    "democracydocket.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 4,
+   "lean": "Not rated"
+  },
+  {
+   "name": "Fox News",
+   "aliases": [
+    "Fox",
+    "FOX News"
+   ],
+   "domains": [
+    "foxnews.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://moxie.foxnews.com/google-publisher/latest.xml"
+    },
+    {
+     "url": "https://moxie.foxnews.com/google-publisher/politics.xml"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 1,
+   "lean": "Right",
+   "lean_source": "https://www.allsides.com/news-source/fox-news-media-bias",
+   "lean_snapshot": "2026-12-08"
+  },
+  {
+   "name": "New York Post",
+   "aliases": [
+    "NY Post",
+    "The New York Post"
+   ],
+   "domains": [
+    "nypost.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://nypost.com/feed/"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 2,
+   "lean": "Right",
+   "lean_source": "https://www.allsides.com/news-source/new-york-post-news-media-bias",
+   "lean_snapshot": "2026-12-09"
+  },
+  {
+   "name": "Washington Examiner",
+   "aliases": [
+    "The Washington Examiner"
+   ],
+   "domains": [
+    "washingtonexaminer.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.washingtonexaminer.com/feed/"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 2,
+   "lean": "Lean Right",
+   "lean_source": "https://www.allsides.com/news-source/washington-examiner-media-bias",
+   "lean_snapshot": "2026-12-01"
+  },
+  {
+   "name": "The Washington Times",
+   "aliases": [
+    "Washington Times"
+   ],
+   "domains": [
+    "washingtontimes.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.washingtontimes.com/rss/headlines/news/"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 2,
+   "lean": "Lean Right",
+   "lean_source": "https://www.allsides.com/news-source/washington-times-media-bias",
+   "lean_snapshot": "2026-08-17"
+  },
+  {
+   "name": "National Review",
+   "aliases": [],
+   "domains": [
+    "nationalreview.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.nationalreview.com/feed/"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 2,
+   "lean": "Lean Right",
+   "lean_source": "https://www.allsides.com/news-source/national-review-news-media-bias",
+   "lean_snapshot": "2026-08-08"
+  },
+  {
+   "name": "The Dispatch",
+   "aliases": [
+    "Dispatch"
+   ],
+   "domains": [
+    "thedispatch.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://thedispatch.com/feed/"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 2,
+   "lean": "Lean Right",
+   "lean_source": "https://www.allsides.com/news-source/dispatch-media-bias",
+   "lean_snapshot": "2026-10-30"
+  },
+  {
+   "name": "The Daily Wire",
+   "aliases": [
+    "Daily Wire"
+   ],
+   "domains": [
+    "dailywire.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.dailywire.com/feeds/rss.xml"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Right",
+   "lean_source": "https://www.allsides.com/news-source/daily-wire-media-bias",
+   "lean_snapshot": "2026-04-27"
+  },
+  {
+   "name": "The Daily Caller",
+   "aliases": [
+    "Daily Caller"
+   ],
+   "domains": [
+    "dailycaller.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://dailycaller.com/feed/"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Lean Right",
+   "lean_source": "https://www.allsides.com/news-source/daily-caller-media-bias",
+   "lean_snapshot": "2026-12-09"
+  },
+  {
+   "name": "The Daily Signal",
+   "aliases": [
+    "Daily Signal"
+   ],
+   "domains": [
+    "dailysignal.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.dailysignal.com/feed/"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Right",
+   "lean_source": "https://www.allsides.com/news-source/daily-signal-media-bias",
+   "lean_snapshot": "2026-10-30"
+  },
+  {
+   "name": "The Free Press",
+   "aliases": [
+    "Free Press"
+   ],
+   "domains": [
+    "thefp.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.thefp.com/feed"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Lean Right",
+   "lean_source": "https://www.allsides.com/news-source/the-free-press-media-bias",
+   "lean_snapshot": "2025-05-10"
+  },
+  {
+   "name": "Breitbart",
+   "aliases": [
+    "Breitbart News"
+   ],
+   "domains": [
+    "breitbart.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://feeds.feedburner.com/breitbart"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Right",
+   "lean_source": "https://www.allsides.com/news-source/breitbart-news-media-bias",
+   "lean_snapshot": "2026-08-14"
+  },
+  {
+   "name": "Newsmax",
+   "aliases": [],
+   "domains": [
+    "newsmax.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.newsmax.com/rss/Newsfront/16/"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Right",
+   "lean_source": "https://www.allsides.com/news-source/newsmax-opinion-media-bias",
+   "lean_snapshot": "2026-08-07",
+   "lean_note": "AllSides rates the news and the opinion of this outlet on two pages. Only the opinion page has an Internet Archive copy, so this label is the rating of the opinion page."
+  },
+  {
+   "name": "Just the News",
+   "aliases": [],
+   "domains": [
+    "justthenews.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://justthenews.com/rss.xml"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Lean Right",
+   "lean_source": "https://www.allsides.com/news-source/just-news-media-bias",
+   "lean_snapshot": "2026-08-16"
+  },
+  {
+   "name": "The Federalist",
+   "aliases": [
+    "Federalist"
+   ],
+   "domains": [
+    "thefederalist.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://thefederalist.com/feed/"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 4,
+   "lean": "Right",
+   "lean_source": "https://www.allsides.com/news-source/federalist-media-bias",
+   "lean_snapshot": "2026-11-04"
+  },
+  {
+   "name": "The Blaze",
+   "aliases": [
+    "Blaze",
+    "Blaze Media"
+   ],
+   "domains": [
+    "theblaze.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.theblaze.com/feeds/feed.rss"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 4,
+   "lean": "Right",
+   "lean_source": "https://www.allsides.com/news-source/blaze-media-media-bias",
+   "lean_snapshot": "2026-08-18"
+  },
+  {
+   "name": "Reason",
+   "aliases": [],
+   "domains": [
+    "reason.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://reason.com/latest/feed/"
+    }
+   ],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/reason-media-bias",
+   "lean_snapshot": "2026-12-07"
+  },
+  {
+   "name": "RealClearPolitics",
+   "aliases": [
+    "RCP"
+   ],
+   "domains": [
+    "realclearpolitics.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 4,
+   "lean": "Lean Right",
+   "lean_source": "https://www.allsides.com/news-source/realclearpolitics-media-bias",
+   "lean_snapshot": "2026-08-11"
+  },
+  {
+   "name": "Newsweek",
+   "aliases": [],
+   "domains": [
+    "newsweek.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/newsweek-media-bias",
+   "lean_snapshot": "2026-12-09"
+  },
+  {
+   "name": "Time",
+   "aliases": [
+    "TIME"
+   ],
+   "domains": [
+    "time.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Not rated"
+  },
+  {
+   "name": "Fortune",
+   "aliases": [],
+   "domains": [
+    "fortune.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/fortune-media-bias",
+   "lean_snapshot": "2026-10-30"
+  },
+  {
+   "name": "CNBC",
+   "aliases": [],
+   "domains": [
+    "cnbc.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/cnbc-media-bias",
+   "lean_snapshot": "2026-11-08"
+  },
+  {
+   "name": "Forbes",
+   "aliases": [],
+   "domains": [
+    "forbes.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/forbes-media-bias",
+   "lean_snapshot": "2026-11-10"
+  },
+  {
+   "name": "Semafor",
+   "aliases": [],
+   "domains": [
+    "semafor.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/semafor-media-bias",
+   "lean_snapshot": "2026-08-09"
+  },
+  {
+   "name": "Christian Science Monitor",
+   "aliases": [
+    "The Christian Science Monitor",
+    "CSM"
+   ],
+   "domains": [
+    "csmonitor.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/christian-science-monitor-media-bias",
+   "lean_snapshot": "2026-11-11"
+  },
+  {
+   "name": "Straight Arrow News",
+   "aliases": [
+    "SAN"
+   ],
+   "domains": [
+    "san.com",
+    "straightarrownews.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 4,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/straight-arrow-news-media-bias",
+   "lean_snapshot": "2026-11-06"
+  },
+  {
+   "name": "STAT",
+   "aliases": [
+    "STAT News"
+   ],
+   "domains": [
+    "statnews.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "world"
+   ],
+   "rank": 3,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/stat-media-bias",
+   "lean_snapshot": "2026-08-16"
+  },
+  {
+   "name": "Roll Call",
+   "aliases": [],
+   "domains": [
+    "rollcall.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://rollcall.com/feed/"
+    }
+   ],
+   "lanes": [
+    "dc"
+   ],
+   "rank": 2,
+   "lean": "Not rated"
+  },
+  {
+   "name": "Government Executive",
+   "aliases": [
+    "GovExec"
+   ],
+   "domains": [
+    "govexec.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.govexec.com/rss/all/"
+    }
+   ],
+   "lanes": [
+    "dc"
+   ],
+   "rank": 2,
+   "lean": "Not rated"
+  },
+  {
+   "name": "Federal News Network",
+   "aliases": [
+    "FNN"
+   ],
+   "domains": [
+    "federalnewsnetwork.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://federalnewsnetwork.com/feed/"
+    }
+   ],
+   "lanes": [
+    "dc"
+   ],
+   "rank": 2,
+   "lean": "Not rated"
+  },
+  {
+   "name": "SCOTUSblog",
+   "aliases": [],
+   "domains": [
+    "scotusblog.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.scotusblog.com/feed/",
+     "hours": 72
+    }
+   ],
+   "lanes": [
+    "dc"
+   ],
+   "rank": 2,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/scotusblog-media-bias",
+   "lean_snapshot": "2026-08-14"
+  },
+  {
+   "name": "White House",
+   "aliases": [
+    "The White House",
+    "WhiteHouse.gov"
+   ],
+   "domains": [
+    "whitehouse.gov"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.whitehouse.gov/presidential-actions/feed/",
+     "hours": 72
+    }
+   ],
+   "lanes": [
+    "dc"
+   ],
+   "rank": 1,
+   "official": true,
+   "lean": "Not rated"
+  },
+  {
+   "name": "GAO",
+   "aliases": [
+    "Government Accountability Office"
+   ],
+   "domains": [
+    "gao.gov"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.gao.gov/rss/reports.xml",
+     "hours": 72
+    }
+   ],
+   "lanes": [
+    "dc"
+   ],
+   "rank": 2,
+   "official": true,
+   "lean": "Not rated"
+  },
+  {
+   "name": "CBO",
+   "aliases": [
+    "Congressional Budget Office"
+   ],
+   "domains": [
+    "cbo.gov"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.cbo.gov/publications/all/rss.xml",
+     "hours": 96
+    }
+   ],
+   "lanes": [
+    "dc"
+   ],
+   "rank": 2,
+   "official": true,
+   "lean": "Not rated"
+  },
+  {
+   "name": "Federal Register",
+   "aliases": [],
+   "domains": [
+    "federalregister.gov"
+   ],
+   "feeds": [],
+   "lanes": [
+    "dc"
+   ],
+   "rank": 1,
+   "official": true,
+   "lean": "Not rated"
+  },
+  {
+   "name": "Congress.gov",
+   "aliases": [],
+   "domains": [
+    "congress.gov"
+   ],
+   "feeds": [],
+   "lanes": [
+    "dc"
+   ],
+   "rank": 1,
+   "official": true,
+   "lean": "Not rated"
+  },
+  {
+   "name": "U.S. Senate",
+   "aliases": [
+    "Senate.gov",
+    "Senate"
+   ],
+   "domains": [
+    "senate.gov"
+   ],
+   "feeds": [],
+   "lanes": [
+    "dc"
+   ],
+   "rank": 1,
+   "official": true,
+   "lean": "Not rated"
+  },
+  {
+   "name": "GovTrack",
+   "aliases": [],
+   "domains": [
+    "govtrack.us"
+   ],
+   "feeds": [],
+   "lanes": [
+    "dc"
+   ],
+   "rank": 2,
+   "lean": "Not rated"
+  },
+  {
+   "name": "KCUR",
+   "aliases": [
+    "KCUR 89.3"
+   ],
+   "domains": [
+    "kcur.org"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.kcur.org/news.rss"
+    }
+   ],
+   "lanes": [
+    "kc"
+   ],
+   "rank": 1,
+   "lean": "Not rated"
+  },
+  {
+   "name": "The Beacon",
+   "aliases": [
+    "The Kansas City Beacon",
+    "Kansas City Beacon",
+    "Beacon"
+   ],
+   "domains": [
+    "thebeaconnews.org"
+   ],
+   "feeds": [
+    {
+     "url": "https://thebeaconnews.org/feed/"
+    }
+   ],
+   "lanes": [
+    "kc"
+   ],
+   "rank": 1,
+   "lean": "Not rated"
+  },
+  {
+   "name": "Kansas City Star",
+   "aliases": [
+    "The Kansas City Star",
+    "KC Star"
+   ],
+   "domains": [
+    "kansascity.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "kc"
+   ],
+   "rank": 1,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/kansas-city-star-media-bias",
+   "lean_snapshot": "2024-09-17"
+  },
+  {
+   "name": "KSHB",
+   "aliases": [
+    "KSHB 41",
+    "KSHB 41 News"
+   ],
+   "domains": [
+    "kshb.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.kshb.com/news/local-news.rss"
+    }
+   ],
+   "lanes": [
+    "kc"
+   ],
+   "rank": 2,
+   "lean": "Not rated"
+  },
+  {
+   "name": "FOX4 KC",
+   "aliases": [
+    "FOX4",
+    "Fox4KC",
+    "FOX4KC",
+    "Fox 4",
+    "WDAF"
+   ],
+   "domains": [
+    "fox4kc.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://fox4kc.com/feed/"
+    }
+   ],
+   "lanes": [
+    "kc"
+   ],
+   "rank": 2,
+   "lean": "Not rated"
+  },
+  {
+   "name": "KCTV5",
+   "aliases": [
+    "KCTV",
+    "KCTV 5"
+   ],
+   "domains": [
+    "kctv5.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.kctv5.com/arc/outboundfeeds/rss/?outputType=xml"
+    }
+   ],
+   "lanes": [
+    "kc"
+   ],
+   "rank": 2,
+   "lean": "Not rated"
+  },
+  {
+   "name": "KMBC",
+   "aliases": [
+    "KMBC 9",
+    "KMBC 9 News"
+   ],
+   "domains": [
+    "kmbc.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.kmbc.com/topstories-rss"
+    }
+   ],
+   "lanes": [
+    "kc"
+   ],
+   "rank": 2,
+   "lean": "Not rated"
+  },
+  {
+   "name": "Missouri Independent",
+   "aliases": [
+    "The Missouri Independent"
+   ],
+   "domains": [
+    "missouriindependent.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://missouriindependent.com/feed/"
+    }
+   ],
+   "lanes": [
+    "kc"
+   ],
+   "rank": 2,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/missouri-independent-media-bias",
+   "lean_snapshot": "2026-08-14"
+  },
+  {
+   "name": "Kansas Reflector",
+   "aliases": [],
+   "domains": [
+    "kansasreflector.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://kansasreflector.com/feed/"
+    }
+   ],
+   "lanes": [
+    "kc"
+   ],
+   "rank": 2,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/kansas-reflector-media-bias",
+   "lean_snapshot": "2026-08-15"
+  },
+  {
+   "name": "Startland News",
+   "aliases": [
+    "Startland"
+   ],
+   "domains": [
+    "startlandnews.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.startlandnews.com/feed/",
+     "hours": 72
+    }
+   ],
+   "lanes": [
+    "kc"
+   ],
+   "rank": 3,
+   "lean": "Not rated"
+  },
+  {
+   "name": "Flatland",
+   "aliases": [
+    "Flatland KC"
+   ],
+   "domains": [
+    "flatlandkc.org"
+   ],
+   "feeds": [
+    {
+     "url": "https://flatlandkc.org/feed/",
+     "hours": 72
+    }
+   ],
+   "lanes": [
+    "kc"
+   ],
+   "rank": 3,
+   "lean": "Not rated"
+  },
+  {
+   "name": "The Pitch",
+   "aliases": [
+    "The Pitch KC",
+    "Pitch"
+   ],
+   "domains": [
+    "thepitchkc.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.thepitchkc.com/feed/",
+     "hours": 48
+    }
+   ],
+   "lanes": [
+    "kc"
+   ],
+   "rank": 3,
+   "lean": "Not rated"
+  },
+  {
+   "name": "Northeast News",
+   "aliases": [],
+   "domains": [
+    "northeastnews.net"
+   ],
+   "feeds": [
+    {
+     "url": "https://northeastnews.net/pages/feed/",
+     "hours": 96
+    }
+   ],
+   "lanes": [
+    "kc"
+   ],
+   "rank": 3,
+   "lean": "Not rated"
+  },
+  {
+   "name": "Krebs on Security",
+   "aliases": [
+    "KrebsOnSecurity",
+    "Krebs"
+   ],
+   "domains": [
+    "krebsonsecurity.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://krebsonsecurity.com/feed/",
+     "hours": 96
+    }
+   ],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 1,
+   "lean": "Not rated"
+  },
+  {
+   "name": "Schneier on Security",
+   "aliases": [
+    "Schneier"
+   ],
+   "domains": [
+    "schneier.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.schneier.com/feed/atom/",
+     "hours": 72
+    }
+   ],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 2,
+   "lean": "Not rated"
+  },
+  {
+   "name": "The Hacker News",
+   "aliases": [
+    "Hacker News (THN)",
+    "THN"
+   ],
+   "domains": [
+    "thehackernews.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://feeds.feedburner.com/TheHackersNews"
+    }
+   ],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 2,
+   "lean": "Not rated"
+  },
+  {
+   "name": "BleepingComputer",
+   "aliases": [
+    "Bleeping Computer"
+   ],
+   "domains": [
+    "bleepingcomputer.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.bleepingcomputer.com/feed/"
+    }
+   ],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 1,
+   "lean": "Not rated"
+  },
+  {
+   "name": "The Record",
+   "aliases": [
+    "The Record from Recorded Future News",
+    "Recorded Future News"
+   ],
+   "domains": [
+    "therecord.media"
+   ],
+   "feeds": [
+    {
+     "url": "https://therecord.media/feed"
+    }
+   ],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 1,
+   "lean": "Not rated"
+  },
+  {
+   "name": "The Register",
+   "aliases": [
+    "Register"
+   ],
+   "domains": [
+    "theregister.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 3,
+   "lean": "Not rated"
+  },
+  {
+   "name": "TechCrunch",
+   "aliases": [],
+   "domains": [
+    "techcrunch.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://techcrunch.com/feed/"
+    }
+   ],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 2,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/techcrunch-media-bias",
+   "lean_snapshot": "2026-08-10"
+  },
+  {
+   "name": "Ars Technica",
+   "aliases": [
+    "Ars"
+   ],
+   "domains": [
+    "arstechnica.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://feeds.arstechnica.com/arstechnica/index"
+    }
+   ],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 2,
+   "lean": "Center",
+   "lean_source": "https://www.allsides.com/news-source/ars-technica-media-bias",
+   "lean_snapshot": "2026-09-22"
+  },
+  {
+   "name": "The Verge",
+   "aliases": [
+    "Verge"
+   ],
+   "domains": [
+    "theverge.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.theverge.com/rss/index.xml"
+    }
+   ],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 2,
+   "lean": "Lean Left",
+   "lean_source": "https://www.allsides.com/news-source/verge-media-bias",
+   "lean_snapshot": "2026-10-21"
+  },
+  {
+   "name": "Wired",
+   "aliases": [
+    "WIRED"
+   ],
+   "domains": [
+    "wired.com"
+   ],
+   "feeds": [],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 2,
+   "lean": "Left",
+   "lean_source": "https://www.allsides.com/news-source/wired-media-bias",
+   "lean_snapshot": "2026-08-28"
+  },
+  {
+   "name": "Transformer",
+   "aliases": [
+    "Transformer News"
+   ],
+   "domains": [
+    "transformernews.ai"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.transformernews.ai/feed",
+     "hours": 96
+    }
+   ],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 2,
+   "lean": "Not rated"
+  },
+  {
+   "name": "Import AI",
+   "aliases": [],
+   "domains": [
+    "importai.substack.com",
+    "jack-clark.net"
+   ],
+   "feeds": [
+    {
+     "url": "https://importai.substack.com/feed",
+     "hours": 168
+    }
+   ],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 2,
+   "lean": "Not rated"
+  },
+  {
+   "name": "CSET",
+   "aliases": [
+    "Center for Security and Emerging Technology"
+   ],
+   "domains": [
+    "cset.georgetown.edu"
+   ],
+   "feeds": [
+    {
+     "url": "https://cset.georgetown.edu/feed/",
+     "hours": 168
+    }
+   ],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 2,
+   "lean": "Not rated"
+  },
+  {
+   "name": "LessWrong",
+   "aliases": [
+    "Less Wrong"
+   ],
+   "domains": [
+    "lesswrong.com"
+   ],
+   "feeds": [
+    {
+     "url": "https://www.lesswrong.com/feed.xml?view=curated-rss",
+     "hours": 168
+    }
+   ],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 3,
+   "lean": "Not rated"
+  },
+  {
+   "name": "EA Forum",
+   "aliases": [
+    "Effective Altruism Forum"
+   ],
+   "domains": [
+    "forum.effectivealtruism.org"
+   ],
+   "feeds": [
+    {
+     "url": "https://forum.effectivealtruism.org/feed.xml?view=curated-rss",
+     "hours": 168
+    }
+   ],
+   "lanes": [
+    "interest"
+   ],
+   "rank": 3,
+   "lean": "Not rated"
+  }
+ ]
+}

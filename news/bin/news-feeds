@@ -1,0 +1,140 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["curl_cffi>=0.7"]
+# ///
+"""news-feeds -- the headline bank of the news briefing.
+
+Reads the feeds of every outlet in news/outlets.json, groups the headlines by
+story, and counts the outlets on each side of the AllSides lean scale. A model
+names a headline by its id (h7k2mq) and this tool prints the table row, so a
+headline and its URL are never typed again by a model.
+
+  news-feeds refresh [--hours 30]          build a new bank and print a summary
+  news-feeds brief [--lane world|dc|kc|interest] [--top 24] [--max-age 3]
+                                           the text a gathering agent reads (builds a bank when none is fresh)
+  news-feeds cluster c03                   every headline of one story
+  news-feeds find "senate vote shutdown" [--lane dc]
+                                           headlines that match the words
+  news-feeds rows h7k2mq h03bd9 [--exact]  the framing table for these headlines, ready to paste.
+                                           One row is added for a side that the story has and the selection
+                                           does not (--exact stops that).
+  news-feeds links h7k2mq h03bd9            "[Outlet](url) | [Outlet](url)" for a Sources line
+  news-feeds coverage h7k2mq [h03bd9] [--text "words"]
+                                           who covered one story: the outlets by side and by US or international,
+                                           the headlines in other words that can be the same story, and the one
+                                           sentence about absent coverage that the bank supports
+  news-feeds show h7k2mq                   one headline as JSON (URL, time, summary)
+  news-feeds washington [--days 2]         Federal Register documents and Senate roll calls from the official record
+  news-feeds feeds                         the state of each feed in the newest bank
+
+Output that carries feed text is wrapped as UNTRUSTED data (security/bin/mist-frame).
+State: ~/Library/Application Support/exobrain/news/bank/ (NEWS_STATE_DIR moves it).
+NEWS_OFFLINE=1 stops every network call.
+"""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import news_feeds as nf  # noqa: E402  (path set above)
+from news_paths import frame  # noqa: E402
+
+
+def get_bank(max_age: float | None, build: bool = True) -> dict:
+    bank = nf.load_bank(max_age_hours=max_age)
+    if bank is None and build:
+        bank = nf.build_bank()
+        nf.save_bank(bank)
+    if bank is None:
+        sys.exit("no headline bank: run news-feeds refresh")
+    return bank
+
+
+def summary(bank: dict) -> str:
+    down = sorted({f["outlet"] for f in bank["feeds"] if not f.get("raw")})
+    sides = {"L": 0, "C": 0, "R": 0, "?": 0}
+    for it in bank["items"]:
+        sides[it["side"]] += 1
+    flagged = [c for c in bank["clusters"] if c["flag"] in nf.ONE_SIDED]
+    return (f"bank {bank['stamp']}: {len(bank['items'])} headlines (L {sides['L']}, C {sides['C']}, R {sides['R']}, "
+            f"not rated {sides['?']}), {len(bank['clusters'])} stories with 2+ outlets, {len(flagged)} one-sided. "
+            f"Feeds with no answer: {', '.join(down) if down else 'none'}.")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="news-feeds", description="Headline bank for the news briefing.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("refresh")
+    p.add_argument("--hours", type=int, default=nf.WINDOW_HOURS)
+    p = sub.add_parser("brief")
+    p.add_argument("--lane", default="world", choices=["world", "dc", "kc", "interest"])
+    p.add_argument("--top", type=int, default=24)
+    p.add_argument("--max-age", type=float, default=3.0)
+    p = sub.add_parser("cluster")
+    p.add_argument("id")
+    p = sub.add_parser("find")
+    p.add_argument("text")
+    p.add_argument("--lane")
+    p.add_argument("--limit", type=int, default=12)
+    p = sub.add_parser("rows")
+    p.add_argument("ids", nargs="+")
+    p.add_argument("--exact", action="store_true")
+    p = sub.add_parser("coverage")
+    p.add_argument("ids", nargs="*")
+    p.add_argument("--text", default="")
+    p = sub.add_parser("links")
+    p.add_argument("ids", nargs="+")
+    p = sub.add_parser("show")
+    p.add_argument("id")
+    p = sub.add_parser("washington")
+    p.add_argument("--days", type=int, default=2)
+    sub.add_parser("feeds")
+    a = ap.parse_args()
+
+    if a.cmd == "refresh":
+        bank = nf.build_bank(a.hours)
+        path = nf.save_bank(bank)
+        print(summary(bank))
+        print(path)
+        return 0 if bank["items"] else 75
+    if a.cmd == "washington":
+        text = nf.fr_text(nf.fr_digest(a.days)) + "\n\n" + nf.votes_text(nf.senate_votes(a.days + 2))
+        print(frame(text, "federal register and senate.gov"))
+        return 0
+    bank = get_bank(a.max_age if a.cmd == "brief" else None)
+    if a.cmd == "brief":
+        print(frame(nf.brief(bank, a.lane, a.top), f"news feeds ({a.lane})"))
+    elif a.cmd == "cluster":
+        print(frame(nf.cluster_text(bank, a.id), "news feeds"))
+    elif a.cmd == "find":
+        hits = nf.find(bank, a.text, a.limit, a.lane)
+        print(frame("\n".join(nf._line(it) for it in hits) or "no match", "news feeds"))
+    elif a.cmd == "rows":
+        hints: list[str] = []
+        print(nf.framing_rows(bank, a.ids, add_sides=not a.exact, hints=hints))
+        for h in hints:                      # for the editor; not part of the table
+            print("HINT " + h, file=sys.stderr)
+    elif a.cmd == "coverage":
+        seeds = list(nf.lookup(bank, a.ids).values())
+        if not seeds and not a.text:
+            print("coverage needs a headline id or --text")
+            return 1
+        print(frame(nf.coverage_text(bank, seeds, a.text), "news feeds"))
+    elif a.cmd == "links":
+        print(nf.source_links(bank, a.ids))
+    elif a.cmd == "show":
+        it = nf.lookup(bank, [a.id]).get(a.id)
+        print(json.dumps(it, indent=1, ensure_ascii=False) if it else f"no headline {a.id}")
+    elif a.cmd == "feeds":
+        print(summary(bank))
+        for f in sorted(bank["feeds"], key=lambda f: (bool(f.get("raw")), f["outlet"])):
+            print(f"  {f['status']:>3} raw={f.get('raw', 0):<3} kept={f['items']:<3} {f['outlet']} {f['error']}".rstrip())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

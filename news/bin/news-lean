@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""news-lean -- test the lean labels of news/outlets.json against the AllSides pages that they cite.
+
+  news-lean check [--newest] [--outlet NAME]
+        Read the Internet Archive copy of the AllSides page of each label and compare the two. With --newest,
+        read the newest copy of each page and say which ratings changed after the copy that the table cites.
+        Prints each label that does not agree, then one line of counts. A full pass in which each label agrees
+        writes today's date to meta.lean_checked. No label changes.
+        Exit 0 = each label agrees, 2 = labels to read by hand, 75 = no network.
+  news-lean read SLUG [--stamp YYYYMMDD]
+        The rating on one AllSides page, the outlet that the page names, and the three lines for outlets.json.
+        SLUG is the last part of the page address, for example "reuters-media-bias".
+        Exit 0 = one rating, 2 = no rating or two ratings, 75 = no network.
+  news-lean remind
+        For the launchd tick: one banner when the last full check is more than 180 days old. Exit 0.
+
+A full check reads approximately 70 pages and takes approximately 10 minutes.
+allsides.com answers 403 to a script, so each page comes from the Internet Archive. NEWS_OFFLINE=1 stops each
+network call and the banner. Standard library only.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import news_lean as nl  # noqa: E402  (path set above)
+import news_net as net  # noqa: E402
+
+NOTIFY = ROOT.parent / "mist-voice" / "bin" / "mist-notify"
+
+
+def banner(message: str, title: str, link: str, context: str) -> bool:
+    if net.offline() or not NOTIFY.exists():
+        return False
+    try:
+        r = subprocess.run([str(NOTIFY), message, title, "Purr", link, "--discord", "--group", "news",
+                            "--id", "news-lean-age", "--context", context], check=False, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
+
+
+def read_one(slug: str, stamp: str | None) -> int:
+    stamp = stamp or nl.newest_stamp(slug, date.today().isoformat())
+    if not stamp:
+        print(f"no archived copy of allsides.com/news-source/{slug} was found in {nl.TRIES} calls", file=sys.stderr)
+        return 2
+    status, raw = nl.get(nl.PAGE.format(stamp=stamp, slug=slug))
+    if status != 200:
+        print(f"no answer for the copy of {stamp[:8]}: {raw or status}", file=sys.stderr)
+        return 75 if status == 0 else 2
+    r = nl.read_rating(raw)
+    print(f'page:    "{r.name}" (copy of {stamp[:8]})')
+    print("places:  " + (", ".join(f"{k}: {v}" for k, v in r.places.items()) or "no rating in a known place"))
+    if not r.rating:
+        print("rating:  none. Read the page before you set a label." if not r.conflict else "rating:  the places do not agree. Read the page.")
+        return 2
+    lean = "Not rated" if r.rating == "Mixed" else r.rating
+    print(f"rating:  {r.rating}")
+    print("for outlets.json, when the page is the news page of the outlet:")
+    print(json.dumps({"lean": lean, "lean_source": f"https://www.allsides.com/news-source/{slug}",
+                      "lean_snapshot": f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}"}, indent=1))
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="news-lean", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("check")
+    p.add_argument("--newest", action="store_true")
+    p.add_argument("--outlet")
+    p = sub.add_parser("read")
+    p.add_argument("slug")
+    p.add_argument("--stamp")
+    sub.add_parser("remind")
+    a = ap.parse_args()
+
+    if a.cmd == "remind":
+        result, detail = nl.remind(notify=banner)
+        print(f"lean: {result}: {detail}")
+        return 0
+    if net.offline():
+        print("no network (NEWS_OFFLINE=1): nothing was read", file=sys.stderr)
+        return 75
+    if a.cmd == "read":
+        return read_one(a.slug, a.stamp)
+    rows = nl.check(newest=a.newest, only=a.outlet,
+                    progress=lambda r: print(f"  {r.verdict:<13} {r.outlet}", file=sys.stderr, flush=True))
+    print(nl.render(rows))
+    if not rows:
+        return 2
+    if all(r.verdict == "no-answer" for r in rows):
+        return 75
+    return 0 if all(r.verdict in nl.GOOD for r in rows) else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

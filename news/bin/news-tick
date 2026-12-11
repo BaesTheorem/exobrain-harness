@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""news-tick -- the housekeeping of the news briefing, for launchd (every 15 minutes).
+
+  1. news-gate deliver         the News block of the daily note, when the morning briefing could not place it
+  2. news-use collect          one time each day, after 03:00: which cited links were opened
+  3. news-use notify-if-due    one banner when 21 briefings of use data exist
+  4. news-lean remind          one time each day: one banner when the lean labels were last checked 180 days ago
+
+Each step has a time limit, and a step that fails does not stop the next one. A tick that the Mac slept through
+needs no catch-up: each step reads its own state and does the work that is due. The tick prints a line only when
+a step did something, and it writes the time of each tick to tick.json in the state folder.
+
+  news-tick [--dry-run]        --dry-run prints the steps and runs none
+"""
+
+import os
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from news_paths import read_json, state_dir, write_json  # noqa: E402  (path set above)
+
+BIN = ROOT / "bin"
+QUIET = ("deliver: done", "deliver: wait", "deliver: no-daily", "lean: fresh", "lean: waiting")
+COLLECT_FROM_HOUR = 3
+
+
+def run(cmd: list[str], limit: int) -> tuple[int, str]:
+    env = dict(os.environ)
+    env["PATH"] = f"{Path.home()}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + env.get("PATH", "")
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=limit, check=False, env=env)
+    except subprocess.TimeoutExpired:
+        return 124, f"stopped after {limit} s"
+    except OSError as e:
+        return 127, str(e)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def main() -> int:
+    if {"-h", "--help"} & set(sys.argv[1:]):
+        print(__doc__)
+        return 0
+    dry = "--dry-run" in sys.argv[1:]
+    now = datetime.now()
+    day = now.strftime("%Y-%m-%d")
+    stamp = now.strftime("%Y-%m-%d %H:%M:%S")
+    state_file = state_dir() / "tick.json"
+    st = read_json(state_file, {}) or {}
+    steps = [("deliver", [str(BIN / "news-gate"), "deliver"], 120)]
+    if st.get("collect_day") != day and now.hour >= COLLECT_FROM_HOUR:
+        steps.append(("collect", [sys.executable, str(BIN / "news-use"), "collect"], 180))
+        steps.append(("notify", [sys.executable, str(BIN / "news-use"), "notify-if-due"], 150))
+        steps.append(("lean", [sys.executable, str(BIN / "news-lean"), "remind"], 150))
+    if dry:
+        for name, cmd, limit in steps:
+            print(f"{name}: {' '.join(cmd)} (limit {limit} s)")
+        return 0
+    worst = 0
+    for name, cmd, limit in steps:
+        code, out = run(cmd, limit)
+        if code != 0:
+            worst = worst or code
+            print(f"[{stamp}] {name} failed (exit {code}): {out[-300:]}")
+            continue
+        if name == "collect" and "could not be read" not in out:
+            st["collect_day"] = day         # the last success, so a failed collect runs again at the next tick
+        if out and not out.startswith(QUIET):
+            print(f"[{stamp}] {out.splitlines()[-1][:300]}")
+    st["last"] = stamp
+    write_json(state_file, st)
+    return 0 if worst in (0, 75) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

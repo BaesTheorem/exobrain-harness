@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.mist.routine.news-briefing</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/alexhedtke/.local/bin/mist-launch</string>
+		<string>/bin/bash</string>
+		<string>/Users/alexhedtke/Documents/mist-console/run-routine-catchup.sh</string>
+		<string>news-briefing</string>
+		<string>07:30</string>
+		<string>16:00</string>
+	</array>
+	<!-- The first slot is 07:30, so that the note is ready when the morning
+	     briefing reads it at 08:00. The four later slots are for a run that
+	     did not finish: the catch-up script stamps the day only after a run
+	     whose postcheck found a verified note, so a later slot tries again,
+	     and a slot after a good run exits at once. It permits 3 attempts for
+	     each day. -->
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+		<dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>40</integer></dict>
+		<dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>10</integer></dict>
+		<dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>10</integer></dict>
+		<dict><key>Hour</key><integer>15</integer><key>Minute</key><integer>10</integer></dict>
+	</array>
+	<!-- RunAtLoad has one reason: launchd does not run a slot that passed
+	     while the Mac was powered off. After a boot or a login later than
+	     07:30 the job starts here, and the day marker of the catch-up script
+	     stops a second run. -->
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/Users/alexhedtke/Library/Logs/mist-routines.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/alexhedtke/Library/Logs/mist-routines.log</string>
+	<!-- Login Items shows the job under this app instead of its executable's name;
+	     only honored because mist-launch is signed by the same team. -->
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>com.exobrain.mist-console</string>
+	</array>
+</dict>
+</plist>
