@@ -1010,6 +1010,14 @@
     "category": "app"
   },
   {
+    "name": "mist-body-budget",
+    "command": "python3 design/budget.py [--sweep VARIANT | --markdown | --json]",
+    "repo_dir": "~/Documents/mist-body",
+    "source": "built",
+    "added": "2026-12-11",
+    "notes": "Stdlib only. Inputs in design/params.toml, each with a status (listed, estimate, measured). pytest in the repo root runs 14 checks, one of which fails when the README tables are stale. cad/layout.py draws the same parameters and needs the 3dprint venv (run it with 3dprint/bin/cad build ... --formats step --no-preview)."
+  },
+  {
     "name": "mist-chatterbox-voice",
     "command": ".venv-chatterbox/bin/python scripts/serve_chatterbox.py --port 8088",
     "repo_dir": "mist-voice",
