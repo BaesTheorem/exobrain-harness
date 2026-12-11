@@ -50,6 +50,7 @@ The hook uses `last_successful_fetch` (not file mtime) to detect stale digests -
 | `run-discord-digest.sh` | launchd wrapper for discord-digest-fetch.py |
 | `com.exobrain.discord-digest.plist` | launchd timer for the digest fetcher (runs every 30 minutes) |
 | `README.md` | This file |
+| `bin/discord-cache-messages` | Read messages, DMs included, from the Discord desktop app's HTTP cache (no token, no network) |
 
 ### `discord-send.py`
 
@@ -80,3 +81,20 @@ Copy plist into `~/Library/LaunchAgents/` as a real file, NOT a symlink (TCC blo
 cp com.exobrain.discord-digest.plist ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/com.exobrain.discord-digest.plist
 ```
+
+### `bin/discord-cache-messages`
+
+The bot cannot read Alex's DMs, because Discord gives a bot no access to a
+user's private channels. The desktop app stores the gzip JSON of each
+`/channels/<id>/messages` response that it loaded in its Chromium cache
+(`~/Library/Application Support/discord/Cache/Cache_Data`). This script
+decompresses those entries and prints one JSON line for each message.
+
+```bash
+discord/bin/discord-cache-messages --grep 'birthday|bday'
+discord/bin/discord-cache-messages --channel <channel_id> --since 2026-09-01
+```
+
+It sees only the channels and pages that the app has loaded and has not yet
+evicted, so a miss is not proof that a message does not exist. It sends no
+request and uses no token.

@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Read Discord messages (DMs included) from the Discord desktop app's HTTP cache.
+
+The desktop client caches the gzip-compressed JSON of every
+/api/v9/channels/<id>/messages response it fetched, in Chromium's simple-cache
+files. This reads those files, decompresses them, and prints the messages as
+JSON lines. It sees only what the app has loaded and not yet evicted. It makes
+no network request and uses no token.
+
+Usage: discord-cache-messages [--grep REGEX] [--channel ID] [--since YYYY-MM-DD]
+"""
+import argparse
+import json
+import re
+import sys
+import zlib
+from pathlib import Path
+
+CACHE = Path.home() / "Library/Application Support/discord/Cache/Cache_Data"
+URL_RE = re.compile(rb"https://discord\.com/api/v\d+/channels/(\d+)/messages[^\x00\x1f\x8b]*")
+
+
+def entries():
+    for f in CACHE.iterdir():
+        try:
+            b = f.read_bytes()
+        except OSError:
+            continue
+        m = URL_RE.search(b[:4096])
+        if not m:
+            continue
+        rest = b[m.end():]
+        k = rest.find(b"\x1f\x8b")
+        if k < 0:
+            continue
+        try:
+            body = zlib.decompressobj(31).decompress(rest[k:])
+            data = json.loads(body)
+        except (zlib.error, ValueError):
+            continue
+        if isinstance(data, list):
+            yield m.group(1).decode(), data
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--grep")
+    ap.add_argument("--channel")
+    ap.add_argument("--since")
+    a = ap.parse_args()
+    rx = re.compile(a.grep, re.I) if a.grep else None
+    seen = set()
+    rows = []
+    for cid, msgs in entries():
+        if a.channel and cid != a.channel:
+            continue
+        for m in msgs:
+            if not isinstance(m, dict) or m.get("id") in seen:
+                continue
+            seen.add(m.get("id"))
+            ts = m.get("timestamp", "")
+            if a.since and ts < a.since:
+                continue
+            text = m.get("content") or ""
+            if rx and not rx.search(text):
+                continue
+            au = m.get("author") or {}
+            rows.append({"channel_id": cid, "id": m.get("id"), "timestamp": ts,
+                         "author": au.get("username"), "author_name": au.get("global_name"),
+                         "content": text})
+    rows.sort(key=lambda r: r["timestamp"])
+    for r in rows:
+        sys.stdout.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+if __name__ == "__main__":
+    main()
