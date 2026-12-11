@@ -80,7 +80,7 @@ The model reads the sources as follows.
 
 ## The automatic measurement
 
-`com.exobrain.wifi-scout-auto.plist` runs `wifi-scout auto` when the network changes and each 15 minutes. A run measures the current Wi-Fi network one time in a week. It does not measure the home network, a phone hotspot, a network behind a VPN tunnel or a network behind a login page.
+`com.exobrain.wifi-scout-auto.plist` runs `wifi-scout auto` when the network changes and each 15 minutes. A run measures the current Wi-Fi network one time in a week. The home network gets one measurement in 30 days, as the baseline that the venues compare with (`auto --list` and `validate` show it). The job does not measure a phone hotspot, a network behind a VPN tunnel or a network behind a login page.
 
 - macOS hides the network name from a program that has no location permission. Thus the job knows a network by a hash of its router's hardware address.
 - The job cannot tell which venue a new network belongs to. It sends one notification that asks. `auto --assign KEY VENUE` records the answer, and `auto --ignore KEY` marks a network that is not a venue. Each later visit to a known venue is measured with no question.

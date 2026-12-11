@@ -333,6 +333,9 @@ def cmd_validate(_: argparse.Namespace) -> int:
     by_id = {r["venue"]["id"]: r for r in rows}
     seen = wscout_measure.summary(wscout_measure.load())
     print("1. Forecast against on-site measurements")
+    base = seen.get(wscout_auto.HOME)
+    if base:
+        print(f"   Home network, for comparison: {base['down']:g} down / {base['up']} up Mbps (median of {base['n']}).")
     pairs = [(by_id[vid], m) for vid, m in seen.items() if vid in by_id]
     if not pairs:
         print("   No measurement yet. Each `wifi-scout measure <venue>` on site adds one. Until then the forecast is not checked.")
@@ -484,6 +487,9 @@ def cmd_auto(a: argparse.Namespace) -> int:
     if a.list:
         st = wscout_auto.load()
         print(f"Home networks: {len(st['home'])}. Other networks: {len(st['nets'])}.")
+        base = wscout_measure.summary(wscout_measure.load()).get(wscout_auto.HOME)
+        print(f"  Home: {base['down']:g} down / {base['up']} up Mbps (median of {base['n']}, last {base['last'][:10]})" if base
+              else "  Home: no measurement yet. The job measures it at the next run on the home network.")
         for key, net in st["nets"].items():
             v = venues.get(net.get("venue") or "")
             what = V.label(v) if v else "not a venue" if net.get("ignore") else "no venue yet"

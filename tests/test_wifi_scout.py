@@ -969,7 +969,10 @@ def test_the_job_measures_a_new_network_one_time_and_asks_for_its_venue_one_time
     st["nets"][key]["speed_at"] = "2026-01-01T00:00:00Z"                              # more than a week: measure again
     assert auto.step(st, GW, _measured(), note, quiet) == "measured" and asked == [key]   # and do not ask again
     st["home"].append(key)
-    assert auto.step(st, GW, _measured(), note, quiet) == "home"
+    # The home network: one measurement as the baseline, with no question, then none for 30 days.
+    assert auto.step(st, GW, _measured(down=300.0), note, quiet) == "measured" and asked == [key]
+    assert measure.load()[-1]["venue"] == "home" and measure.summary(measure.load())["home"]["down"] == 300.0
+    assert auto.step(st, GW, _measured(), note, quiet) == "home" and len(measure.load()) == 3
     assert "Which venue is this?" in auto.message(key, rec) and key in auto.message(key, rec)
 
 

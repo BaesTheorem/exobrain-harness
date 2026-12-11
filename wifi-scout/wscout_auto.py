@@ -4,7 +4,8 @@ A launchd job runs `wifi-scout auto` when the network changes and each 15
 minutes. A run measures the current network one time in a week, when all of
 these are true:
 
-- the computer is on Wi-Fi, and the network is not the home network,
+- the computer is on Wi-Fi, and the network is not the home network (the home
+  network gets one measurement in 30 days, as the baseline for the venues),
 - the network is not a phone hotspot and no VPN tunnel is up,
 - no login page is in the way.
 
@@ -38,6 +39,8 @@ import wscout_measure
 from wscout_paths import DAY, HARNESS, ROOT, iso, now, offline, parse_iso, read_json, state_dir, write_atomic, write_json
 
 AGAIN_DAYS = 7.0
+HOME_DAYS = 30.0        # the home network is the baseline for the venues: one measurement in this time
+HOME = "home"           # the venue id of the home measurements
 NOTIFY = HARNESS / "mist-voice" / "bin" / "mist-notify"
 
 
@@ -70,7 +73,7 @@ def step(st: dict[str, Any], gw: dict[str, Any], measure: Callable[..., dict], n
     key = net_key(gw["mac"])
     net = st["nets"].get(key) or {}
     if key in st["home"]:
-        return "home"
+        return _home(st, gw, measure, log)
     if net.get("ignore"):
         return "ignored"
     if gw.get("hotspot"):
@@ -100,6 +103,21 @@ def step(st: dict[str, Any], gw: dict[str, Any], measure: Callable[..., dict], n
     if not net.get("venue") and not net.get("asked"):
         notify(key, rec, net)
         net["asked"] = rec["at"]
+    return "measured"
+
+
+def _home(st: dict[str, Any], gw: dict[str, Any], measure: Callable[..., dict], log: Callable[[str], None]) -> str:
+    """The home network: one measurement in HOME_DAYS, as the baseline that the venues compare with. No question."""
+    last = parse_iso(st.get("home_speed_at") or "")
+    if (last and now() - last < HOME_DAYS * DAY) or gw.get("tunnel"):
+        return "home"
+    rec = measure(HOME)
+    if not rec.get("link") or rec.get("down_mbps") is None:
+        return "home"
+    rec["net"] = net_key(gw["mac"])
+    wscout_measure.append(rec)
+    st["home_speed_at"] = rec["at"]
+    log(f"{iso()} measured the home network: {rec['down_mbps']} down / {rec.get('up_mbps', '-')} up Mbps")
     return "measured"
 
 
