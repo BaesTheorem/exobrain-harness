@@ -61,7 +61,14 @@ recap and its mood question, for example).
 ```bash
 python3 discord/discord-send.py <channel_id> "message text"
 python3 discord/discord-send.py <channel_id> --file path/to/message.txt
+python3 discord/discord-send.py <channel_id> "message text" --silent --no-ping
+python3 discord/discord-send.py <channel_id> --delete <message_id>
 ```
+
+`--silent` sends the message with no notification to the members of the channel.
+`--no-ping` keeps each `@name` in the text as plain text. `--delete` removes one
+message that MIST sent. The news page uses all three for its daily link
+(`news/README.md`, "The public page").
 
 REST-only, like the fetcher, so it does not compete for the single gateway
 connection `claude-bot/` holds open. It reads the token from
