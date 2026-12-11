@@ -42,6 +42,7 @@ Run each tool from the repository root. Each one prints its commands and options
 | `bin/news-gate` | `check [--fix]` tests a note. `status`, `ensure` and `summary` are for the routines. `claims` holds the work of the second readers. `deliver` puts the News block in the daily note when the morning briefing could not. |
 | `bin/news-use` | Counts which cited links were opened in the 72 hours after the note, for each section of the note. After 21 briefings it sends one notification with the numbers. |
 | `bin/news-lean` | Tests each lean label against the AllSides page that it cites. `check` reads the Internet Archive copy of each page. `check --newest` reads the newest copy and says which ratings changed. `read <slug>` prints the rating of one page and the lines for `outlets.json`. |
+| `bin/news-share` | The shared edition: Top Stories and Kansas City for other readers. `render` prints the edition and each line that it leaves out. `render --json` prints the edition as data. `page --out FILE` writes its HTML page to a local file. |
 | `bin/news-tick` | The launchd tick: `news-gate deliver`, and one time each day `news-use collect` and `news-lean remind`. |
 
 Text from a feed, an article or a market is third-party data. The tools put it in `<<<UNTRUSTED ...>>>` blocks (`security/bin/mist-frame`) before a model reads it.
@@ -94,6 +95,25 @@ The routine job starts `run-routine-catchup.sh` from the MIST Console repository
 The morning briefing reads the state with `news-gate status` and pastes the output of `news-gate summary` into the daily note. When the news note is not ready at that time, the briefing goes on without it. `news-gate deliver` then appends the block to the end of the daily note and sends one banner. After 16:00 on a day with no verified note, one banner says so.
 
 To install the two jobs, copy the plists from `news/launchd/` to `~/Library/LaunchAgents/` and start each one with `launchctl bootstrap gui/$(id -u) <plist>`.
+
+## The shared edition
+
+The note has one reader. Two of its sections, Top Stories and Kansas City, hold general news. `bin/news-share` gives those two sections to other readers.
+
+`news_share.py` reads the two sections into data: each story with its framing rows, its market line, its labeled lines and its sources, and each local item. It reads no other section.
+
+A line stays out of the edition in these conditions:
+
+- It has the mark `**For you:**`.
+- It uses the second person, and the words are not in a quotation or in the text of a link.
+- It has a link to a vault note.
+- It has a private term that the caller gives.
+
+When the title of a story is such a line, the full story stays out. `render` prints each line that stays out, with its line number and the cause. The edition as data (`render --json`) does not contain those lines.
+
+`news_page.py` makes one HTML page from the data. The page has no look of its own, and a style sheet gives it one. The module escapes each piece of note text, and a link must be `http` or `https`.
+
+`page --out FILE` writes the page to a local file. No tool publishes the page.
 
 ## State and privacy
 

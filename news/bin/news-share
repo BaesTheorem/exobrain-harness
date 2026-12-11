@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""news-share -- the shared edition: Top Stories and Kansas City of the news note, for other readers.
+
+  news-share render [--day YYYY-MM-DD] [--json]
+        Print the edition: its stories and local items, and each line of the note that the edition leaves out
+        because it speaks to the one reader of the note. --json prints the edition as data, without those lines.
+  news-share page --out FILE [--day YYYY-MM-DD] [--css HREF] [--name NAME] [--motto TEXT]
+        Write the HTML page of the edition to FILE. The page gets its look from the style sheet at HREF
+        (default news.css, next to the page). This command publishes nothing: FILE is a local file.
+
+Exit 0, or 1 when the day has no note. No network. `page` writes FILE through a temporary file.
+Standard library only.
+"""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import news_page as npg  # noqa: E402  (path set above)
+import news_share as ns  # noqa: E402
+from news_paths import write_atomic  # noqa: E402
+
+
+def show(ed: ns.Edition) -> str:
+    out = [f"{ed.day}: {len(ed.stories)} stories, {len(ed.items)} Kansas City items. "
+           + (f"Gate stamp: {ed.verified}." if ed.verified else "The note has no gate stamp.")]
+    for lo in ed.left_out:
+        out.append(f"LEFT OUT line {lo.line} ({lo.why}): {lo.text}")
+    for st in ed.stories:
+        out.append(f"\n{st.n}. {st.title}")
+        out += [f"   {t}" for t in st.text]
+        out += [f"   [{f.lean or 'not rated'}] {f.outlet}: {f.headline}" for f in st.frames]
+        if st.divergence:
+            out.append(f"   Framing divergence, {st.divergence}: {st.divergence_text}")
+        if st.market:
+            m = st.market
+            out.append(f"   Market: {m.percent:g}% {m.question} ({m.venue})" if m.percent is not None else f"   Market: {m.text}")
+        out += [f"   {n.label + ': ' if n.label else ''}{n.text}" for n in st.notes]
+        out.append("   Sources: " + ", ".join(name for name, _ in st.sources))
+    if ed.items:
+        out.append("\nKansas City")
+        out += [f" - {it.headline} {it.text} ({', '.join(name for name, _ in it.sources)})" for it in ed.items]
+    return "\n".join(out)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("render")
+    r.add_argument("--day")
+    r.add_argument("--json", action="store_true")
+    p = sub.add_parser("page")
+    p.add_argument("--day")
+    p.add_argument("--out", required=True)
+    p.add_argument("--css", default="news.css")
+    p.add_argument("--name")
+    p.add_argument("--motto")
+    args = ap.parse_args()
+
+    try:
+        ed = ns.edition(args.day)
+    except FileNotFoundError:
+        print(f"no news note for {args.day or ns.today()}", file=sys.stderr)
+        return 1
+    if args.cmd == "render":
+        print(json.dumps(ns.as_dict(ed), ensure_ascii=False, indent=1) if args.json else show(ed))
+        return 0
+    site = npg.Site(css=args.css)
+    if args.name:
+        site.name = args.name
+    if args.motto:
+        site.motto = args.motto
+    write_atomic(Path(args.out), npg.page(ed, site))
+    print(f"{args.out}: {len(ed.stories)} stories, {len(ed.items)} local items, {len(ed.left_out)} lines of the note left out")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
