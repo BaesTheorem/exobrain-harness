@@ -302,7 +302,13 @@ def cmd_avail(sess: Session, a) -> None:
         ok = "" if not want else ("  FITS" if is_free(r, *want) else "  no")
         pref = " *" if p["room"] in (r["id"], room_number(r)) else ""
         text = ", ".join(f"{fmt(s)}-{fmt(e)}" for s, e in wins) or "nothing free"
-        print(f"  {room_number(r):<5}{pref:<2} {text}{ok}")
+        rule = "  (group room: 3+ people)" if required_fields(r) else ""
+        print(f"  {room_number(r):<5}{pref:<2} {text}{ok}{rule}")
+
+
+def required_fields(room: dict) -> list[dict]:
+    """Required custom questions on a room (some study rooms ask the patron to confirm a group of 3+)."""
+    return [f for f in (room.get("custom_fields") or {}).get("fields") or [] if f.get("required")]
 
 
 def cmd_whoami(sess: Session, a) -> dict:
@@ -345,6 +351,9 @@ def cmd_book(sess: Session, a) -> None:
         wins = ", ".join(f"{fmt(s)}-{fmt(e)}" for s, e in free_windows(room, day)) or "nothing"
         raise Fail(f"room {room_number(room)} is not free {fmt(start)}-{fmt(end)} (free: {wins}). "
                    + (f"Free for that time: {', '.join(alts)}." if alts else "No other study room is free then."))
+    if fields := required_fields(room):
+        raise Fail(f"room {room_number(room)} needs a booking question that this tool does not answer: "
+                   f"{fields[0]['title']!r}. Pick a room that `avail` does not mark as a group room.")
     pat = cmd_whoami(sess, None)
     card, _ = credentials()
     name = pat["names"][0]
