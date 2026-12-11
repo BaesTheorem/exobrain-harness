@@ -137,6 +137,8 @@ The site folder holds `index.html` (the newest day), one folder for each day, `a
 
 The command works only in its own clone. That clone has the marker file `.git/news-publisher`. The command does not reset a folder that has no marker, and it does not write to one.
 
+One run works at a time. A lock file in the state folder (`share.lock`) lets one run work. A second `publish` stops with `publish: wait`, and `unpublish` waits for the lock. Thus the tick and a run by hand do not send two links.
+
 With no network, a run changes nothing and a subsequent run does the work. A note of an earlier day that is not out goes out with the next run, without a link message. When a note passed its gate 180 minutes ago and its page is not out, one banner goes out.
 
 `news-share unpublish --day DAY` removes one edition from the site, deletes its link message, and keeps that day off the site. `news-share site --out DIR` writes the same files to a local folder. There a person can examine a change of the style sheet before an edition goes out. `news-share publish --dry-run` builds the files in memory and shows the changes of a run.

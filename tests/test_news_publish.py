@@ -456,6 +456,42 @@ def test_unpublish_takes_the_day_off_the_site_and_keeps_it_off(w):
     assert npub.unpublish("2026-13-40").code == 1 and npub.unpublish("../x").code == 1
 
 
+def test_two_runs_at_one_time_send_one_link(w):
+    """The tick and a run by hand can meet. Each can find that the day has no link message, and each can send one."""
+    import fcntl
+
+    w.write()
+    before = w.log()
+    with open(npub.lock_path(), "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)                      # a different run is at work
+        out = w.publish()
+        assert (out.code, out.line) == (0, "publish: wait (another run of the publisher is at work)")
+        assert w.sent == [] and w.log() == before and not npub.state_path().exists()
+        assert w.publish(dry=True).line.startswith(f"publish: dry run. {DAY} is ready.")      # a dry run writes nothing: no lock
+        waits: list[float] = []
+        gone = npub.unpublish(DAY, delete=w.delete, lock_wait=0, sleep=waits.append)
+        assert gone.code == 1 and "held the lock" in gone.line and not npub.state_path().exists() and w.deleted == []
+    assert w.publish().line.startswith(f"publish: out. {DAY}: pushed {DAY}") and len(w.sent) == 1
+    assert w.publish().line == f"publish: done ({DAY} is live)" and len(w.sent) == 1
+    assert npub.unpublish(DAY, delete=w.delete).code == 0 and w.deleted == [("C1", "M1")]     # the lock is free again
+
+
+def test_the_lock_waits_and_gives_up_after_its_time(w, monkeypatch):
+    import fcntl
+
+    clock = iter(range(0, 1000, 2))
+    monkeypatch.setattr(npub.time, "monotonic", lambda: next(clock))
+    naps: list[float] = []
+    with open(npub.lock_path(), "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with npub.one_run(wait=6, sleep=naps.append) as mine:
+            assert mine is False and naps == [2, 2]                              # it tried again each 2 s, then gave up at 6 s
+    with npub.one_run() as mine:
+        assert mine is True
+        with npub.one_run() as second:                                           # the lock holds inside its own process too
+            assert second is False
+
+
 def test_unpublish_works_when_publish_is_off(w):
     w.write()
     w.publish()

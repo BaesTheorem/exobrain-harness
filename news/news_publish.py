@@ -14,11 +14,14 @@ INVARIANTS
   gets no second message. The message goes out only after the public address gives the new page.
 - No network is a deferral: the run says so, changes no state, and a later run does the work.
 - With `publish: false` in the config, publish() changes nothing and reaches no network.
+- One run at a time. A lock file in the state folder lets one run work. A second publish() stops with
+  "publish: wait", and unpublish() waits for the lock, so the tick and a run by hand never send two links.
 - NEWS_OFFLINE=1 (the tests): no HTTP request, no banner, no message, and no git remote that is not a local folder.
 """
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import html
 import json
@@ -30,10 +33,11 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 import news_deliver as nd
 import news_gate as ng
@@ -422,10 +426,50 @@ def link_text(cfg: dict, day: str, url: str) -> str:
         return DEFAULTS["discord"]["text"].format(name=site.name, date=npg.long_date(day), url=url)
 
 
+def lock_path() -> Path:
+    return state_dir() / "share.lock"
+
+
+@contextmanager
+def one_run(wait: float = 0, sleep: Callable[[float], None] = time.sleep) -> Iterator[bool]:
+    """The lock of the publisher. Gives False when a different run holds it after `wait` seconds.
+
+    The tick starts a run each 15 minutes, and a person can start one by hand. Two runs at one time can each
+    find that the day has no link message, and each send one. The system releases the lock when its process ends.
+    """
+    path = lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as fh:
+        end = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= end:
+                    yield False
+                    return
+                sleep(2)
+        try:
+            yield True
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
 def publish(day: str | None = None, *, now: datetime | None = None, dry: bool = False, no_link: bool = False,
             fetch: Fetch = http_get, send: Send = discord_send, alert: Alert = banner, wait: int = 90,
             sleep: Callable[[float], None] = time.sleep) -> Outcome:
     """Bring the site up to date with the note of `day` (default: today, and the days before it that are not out)."""
+    if dry:                                           # a dry run writes nothing, so it needs no lock
+        return _publish(day, now, dry, no_link, fetch, send, alert, wait, sleep)
+    with one_run() as mine:
+        if not mine:
+            return Outcome(0, "publish: wait (another run of the publisher is at work)")
+        return _publish(day, now, dry, no_link, fetch, send, alert, wait, sleep)
+
+
+def _publish(day: str | None, now: datetime | None, dry: bool, no_link: bool, fetch: Fetch, send: Send, alert: Alert,
+             wait: int, sleep: Callable[[float], None]) -> Outcome:
     now = now or datetime.now()
     today = now.strftime("%Y-%m-%d")
     target = day or today
@@ -541,10 +585,19 @@ def publish(day: str | None = None, *, now: datetime | None = None, dry: bool = 
     return Outcome(0, f"publish: done ({target} is live" + (f". Its note: {r.why}" if r.state != "ready" and r.why else "") + ")")
 
 
-def unpublish(day: str, *, delete: Delete = discord_delete) -> Outcome:
+def unpublish(day: str, *, delete: Delete = discord_delete, lock_wait: float = 150,
+              sleep: Callable[[float], None] = time.sleep) -> Outcome:
     """Take one edition off the site, and keep it off. This works when `publish` is false too."""
     if not valid_day(day):
         return Outcome(1, f"unpublish: FAILED ({day} is not a day)")
+    with one_run(lock_wait, sleep) as mine:           # it waits: a publish run that is at work ends first
+        if not mine:
+            return Outcome(1, f"unpublish: FAILED (another run of the publisher held the lock for {lock_wait:g} s. "
+                              f"Nothing changed. Run the command again)")
+        return _unpublish(day, delete)
+
+
+def _unpublish(day: str, delete: Delete) -> Outcome:
     cfg = config()
     st = load_state()
     rec = dict(st["days"].get(day) or {})
