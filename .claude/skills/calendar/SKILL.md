@@ -99,6 +99,10 @@ If a `list_events` call fails opaquely, **first suspect**: param-name drift. Re-
 
 8. **Health recommendations tied to calendar gaps.** When step count is below goal, identify free blocks in the calendar and suggest specific walk times: "You're 2k steps below average -- your calendar is clear from 12-1pm, good time for a walk."
 
+### Event notes (calnotes)
+
+Every calendar event gets a vault note in `Calendar/<year>/`, a `📓 Obsidian note` link at the end of its description, and a line in the `### Calendar` section of its daily note. The `com.exobrain.calnotes` job does this every 15 minutes for any event, whoever made it (see `calnotes/README.md`). So when you create an event, do not add the link or the note by hand. Run `calnotes/bin/calnotes` after you create one if Alex needs the note now. Meeting prep, transcript summaries, and action items for an event go in the body of its note, under `#### Notes`.
+
 ## Calendar Review Patterns by Skill
 
 | Skill | Past window | Future window | Purpose |

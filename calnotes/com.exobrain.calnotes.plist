@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.exobrain.calnotes</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/alexhedtke/.local/bin/mist-launch</string>
+        <string>/bin/bash</string>
+        <string>/Users/alexhedtke/Documents/Exobrain harness/calnotes/run-watch.sh</string>
+    </array>
+    <!-- Every 15 minutes. Each run compares the whole window, so a missed run catches up. -->
+    <key>StartInterval</key>
+    <integer>900</integer>
+    <!-- RunAtLoad: catch up at login after the Mac was off. -->
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/Users/alexhedtke/Documents/Exobrain harness/calnotes/watch.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/alexhedtke/Documents/Exobrain harness/calnotes/watch.log</string>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>com.exobrain.mist-console</string>
+    </array>
+</dict>
+</plist>

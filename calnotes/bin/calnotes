@@ -1,0 +1,3 @@
+#!/bin/bash
+# Sync calendar events to vault notes. Flags pass through (--dry-run).
+exec /usr/bin/env python3 "$(cd "$(dirname "$0")/.." && pwd)/calnotes.py" "$@"

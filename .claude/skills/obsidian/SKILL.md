@@ -142,6 +142,7 @@ Content accumulates throughout the day in this general order:
 5. Transcript entries (standalone H3s, written to recording date)
 6. `### Supernote` (OCR'd handwritten notes)
 7. Ad hoc sections (captures, call notes, etc.)
+   - `### Calendar`: one linked line per event, kept by the `calnotes` job. Lines that link into `Calendar/` belong to the job; other lines in the section stay.
 8. `### Local Events`
 9. `### Evening Wind-Down` (day score, completed/rolled tasks, tomorrow's top 3)
 10. `### Mood` (written by next morning's briefing or evening winddown)
