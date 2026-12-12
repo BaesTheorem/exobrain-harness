@@ -247,17 +247,22 @@ Alex runs `/crm integrate [Name]` on the ones he wants refactored, or on his mos
 ## Integration with Other Skills
 
 - **`/process-transcript`**: Calls Network scan (mode 8) for every transcript. Updates `last_contact` for anyone Alex spoke with.
-- **`/daily-briefing`**: Scans People/ frontmatter for all overdue contacts. Lists every overdue contact in the briefing and creates a Things 3 task for each (see Task Creation below).
-- **`/weekly-review`**: CRM health summary (total contacts, overdue count, category distribution). Surfaces 1 **potential** contact to initiate with this week and creates a Things 3 task for that outreach. Also runs the **integration audit (mode 11)** -- surfaces 3-5 People notes most in need of compaction, with `/crm integrate` recommendations. Does not duplicate overdue surfacing (that's the daily briefing's job).
+- **`/daily-briefing`**: Runs the network scan. It does not create a task for each overdue contact (see Task Creation below).
+- **`/weekly-review`**: CRM health summary (total contacts, overdue count, category distribution). Surfaces 1 **potential** contact and makes the **weekly CRM digest task** (see Task Creation below). Also runs the **integration audit (mode 11)** -- surfaces 3-5 People notes most in need of compaction, with `/crm integrate` recommendations. Does not duplicate overdue surfacing (that's the daily briefing's job).
 - Ad-hoc questions like "who should I follow up with?" or "tell me about [person]" can be answered via CRM lookup
 
 ## Task Creation
 
-When the CRM surfaces contacts for outreach (overdue contacts in daily briefing, potential contacts in weekly review, or follow-up mode), **always create a Things 3 task** for each one:
+**Overdue outreach is ONE weekly task, not one task per person** (Alex, 2026-12-12). The weekly review runs `python3 crm/overdue-scan.py --digest 10` and creates a single `CRM outreach: N contacts (week of DATE)` task. Its checklist holds the contacts that lapsed recently (at most 3x past frequency, Cat A first), plus one item to re-cadence or archive the contacts far past their frequency. The new digest replaces last week's open one. The daily briefing creates no overdue tasks.
+
+A separate `Reach out to [Name]` task is only for a time-sensitive reason from context (they asked a question, an intro is waiting, a date is close) or an explicit `/crm follow-up` request. Format:
 - **Title**: `Reach out to [Name]`
 - **Notes**: Include platform, last interaction context, and People note deep link (`obsidian://open?vault=Exobrain&file=Areas/Relationships%20%26%20Community/People/[Name]`)
 - **Tags**: `["networking"]`
 - Search Things 3 first (`search_todos`) to avoid duplicates -- don't create a task if one already exists for that person
+
+**Corrections ledger** (current rule above, older rules kept here):
+- Until 2026-12-12 the daily briefing created one `Reach out to [Name]` task per overdue contact. It made 116 open networking tasks in five months; Alex did a small number of them and canceled the rest in the 2026-12-12 triage. Replaced by the weekly digest.
 - Do NOT create tasks for potential contacts outside of the weekly review's "1 potential per week" pick -- let the CRM surface them naturally
 
 ## Outreach Rules (from Alex's preferences)

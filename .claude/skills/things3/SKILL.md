@@ -58,11 +58,13 @@ This is the canonical reference for how the Exobrain interacts with Things 3. Al
 
 ### Important Rules
 
+5b. **Date-bound tasks carry a deadline.** If a task stops mattering after a date (an RSVP, an event, a reply before a meeting, an application window), set `deadline` to that last date. `deadline` does not move the task out of the Inbox. The daily `things-sweep` (things3-sync/bin, hourly launchd check, one sweep per day) cancels Inbox tasks whose deadline passed more than 7 days ago and sends one digest of what it canceled, so a task with no deadline never expires by itself.
+
 6. **Ambiguous events become review tasks.** If a transcript or input mentions an event without a clear date/time, create a task titled `Review: [event description]` in the Inbox. Do not guess at calendar placement.
 
 7. **Append context, don't duplicate.** When a transcript or input mentions something that matches an existing task, call `update_todo` to add the new information as a note. The task accumulates context over time.
 
-8. **Networking task format.** Outreach tasks surfaced by the CRM use this pattern:
+8. **Networking task format.** Overdue outreach goes into ONE weekly `CRM outreach:` digest task (see `/crm` Task Creation). A single-person task, only for a time-sensitive reason, uses this pattern:
    - Title: `Reach out to [Name]`
    - Tags: `["networking"]`
    - Notes: Include platform, last interaction context, and People note deep link (`obsidian://open?vault=Exobrain&file=Areas/Relationships%20%26%20Community/People/[Name]`)

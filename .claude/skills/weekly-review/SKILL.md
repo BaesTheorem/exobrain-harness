@@ -107,7 +107,8 @@ Read `/Users/alexhedtke/Exobrain/Mood Journal.md` and generate the weekly summar
    - Name, why they're interesting (`why_interesting` from frontmatter)
    - Suggested outreach angle (with a concrete offer to help)
    - Platform to use (or suggest one based on available info)
-4. Create a Things 3 task `Reach out to [Name]` (inbox, no `when` per `/things3`; tag: networking, notes: context + People note deep link). Search Things 3 first to avoid duplicates.
+4. Do not make a separate task for the pick. Add it to the weekly digest in step 5.
+5. **Weekly CRM digest task (the ONLY overdue-outreach task, Alex 2026-12-12).** Run `python3 crm/overdue-scan.py --digest 10`. It prints JSON with `title`, `tags`, `checklist_items` and `notes`. Insert the potential pick as the first checklist item (`Potential: [Name] -- [angle]`). Then `search_todos("CRM outreach:")`: cancel any open earlier digest (`update_todo` with `canceled: true`), and `add_todo` the new one (inbox, no `when`). One digest per week, never one task per person.
 
 **CRM health summary**: total categorized contacts, number overdue, category distribution.
 

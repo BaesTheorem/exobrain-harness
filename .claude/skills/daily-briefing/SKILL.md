@@ -65,7 +65,7 @@ Discovery lanes belong to the 09:00 `com.exobrain.job-scan` job (`job-search/run
 4. Either way, run the parts the scan does not own: tracker maintenance from Gmail confirmations/rejections (`/job-search` Daily Briefing step 1), the weekly pace check (step 5) on weekdays, and today's interviews (step 6).
 
 ### 10. CRM
-Follow the `/crm` skill's **Network scan** mode (mode 8). Create Things 3 tasks for overdue contacts. Do NOT list overdue contacts in the briefing -- Things 3 tasks are sufficient. Only mention a contact if you have new context from email/transcript/calendar.
+Follow the `/crm` skill's **Network scan** mode (mode 8). Do NOT create a Things 3 task for each overdue contact: overdue outreach goes into the one weekly digest task that `/weekly-review` makes (see `/crm` Task Creation). Do NOT list overdue contacts in the briefing. Only mention a contact if you have new context from email/transcript/calendar, and create a `Reach out to [Name]` task only when that context makes it time-sensitive.
 
 ### 11. News
 The news briefing is its own routine (`com.mist.routine.news-briefing`, 07:30, with retry slots). A full run takes approximately 10 minutes. It writes `News Briefings/YYYY-MM-DD.md` and sends it through `news-gate` before this briefing runs. This step reads that note. It runs the pipeline itself only when the routine left no note.

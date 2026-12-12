@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Cancel stale Things 3 inbox to-dos whose deadline passed more than 7 days ago.
+
+MIST's scans put date-bound tasks in the Things inbox ("RSVP by Fri", "reply
+before the 3 PM lock"). When the date passes, the task is moot but stays open,
+and the inbox fills. This sweep cancels those tasks, logs each one, and sends
+one digest (banner + Discord DM) per run that canceled anything.
+
+Scope: open, untrashed to-dos in the Inbox (start = 0), not a repeat instance,
+with a deadline older than --grace days (default 7). Nothing in Anytime,
+Someday, Today, an area or a project is touched.
+
+Usage:
+  things-sweep               sweep (once per day; later runs that day are no-ops)
+  things-sweep --dry-run     print what it would cancel
+  things-sweep --force       sweep even if today's run already succeeded
+  things-sweep --restore YYYY-MM-DD   re-open every task the sweep canceled that day
+
+INVARIANTS
+- Reads the Things database read-only; all writes go through the things:/// URL scheme.
+- Writes the state file only after the sweep completes (atomic rename), so a
+  run stopped by sleep repeats on the next wake.
+- If Things 3 is not running, the run defers (exit 0, no state update) so the
+  sweep never opens the Things window by itself.
+- Every cancel is appended to the log before the next one, so --restore can
+  undo any run.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import glob
+import json
+import os
+import pathlib
+import sqlite3
+import subprocess
+import sys
+import time
+from urllib.parse import quote
+
+DB_GLOB = str(pathlib.Path.home() / "Library/Group Containers/JLMPQHK86H.com.culturedcode.ThingsMac"
+              / "ThingsData-*/Things Database.thingsdatabase/main.sqlite")
+STATE_DIR = pathlib.Path.home() / "Library/Application Support/exobrain/things-sweep"
+STATE = STATE_DIR / "state.json"
+LOG = pathlib.Path.home() / "Library/Logs/exobrain/things-sweep.jsonl"
+HARNESS = pathlib.Path(__file__).resolve().parents[2]
+NOTIFY = HARNESS / "mist-voice/bin/mist-notify"
+
+
+def things_date(d: dt.date) -> int:
+    """Things packs dates as year<<16 | month<<12 | day<<7."""
+    return (d.year << 16) | (d.month << 12) | (d.day << 7)
+
+
+def unpack(v: int) -> str:
+    return f"{v >> 16}-{(v >> 12) & 15:02d}-{(v >> 7) & 31:02d}"
+
+
+def candidates(grace: int, today: dt.date) -> list[dict]:
+    paths = glob.glob(DB_GLOB)
+    if not paths:
+        sys.exit("things-sweep: Things database not found")
+    cutoff = things_date(today - dt.timedelta(days=grace))
+    con = sqlite3.connect(f"file:{paths[0]}?mode=ro", uri=True, timeout=10)
+    rows = con.execute(
+        "select uuid, title, deadline from TMTask where type=0 and status=0 and trashed=0 "
+        "and start=0 and rt1_repeatingTemplate is null and deadline is not null and deadline < ? "
+        "order by deadline", (cutoff,)).fetchall()
+    con.close()
+    return [{"uuid": u, "title": t, "deadline": unpack(d)} for u, t, d in rows]
+
+
+def token() -> str:
+    con = sqlite3.connect(f"file:{glob.glob(DB_GLOB)[0]}?mode=ro", uri=True, timeout=10)
+    (tok,) = con.execute("select uriSchemeAuthenticationToken from TMSettings").fetchone()
+    con.close()
+    return tok
+
+
+def status_of(uuid: str) -> int | None:
+    con = sqlite3.connect(f"file:{glob.glob(DB_GLOB)[0]}?mode=ro", uri=True, timeout=10)
+    row = con.execute("select status from TMTask where uuid=?", (uuid,)).fetchone()
+    con.close()
+    return row[0] if row else None
+
+
+def set_status(uuid: str, status: str) -> bool:
+    """Write through the things:/// URL scheme, opened in the background (-g).
+
+    Not AppleScript: from launchd, an Apple Event to Things waits on an
+    Automation consent that no one sees, and that blocked Things for every
+    other script too (2026-12-12). The URL scheme needs only the token that
+    Things keeps in its own database. Success is read back from the database.
+    """
+    flag = "canceled=true" if status == "canceled" else "completed=false&canceled=false"
+    url = f"things:///update?id={uuid}&{flag}&auth-token={quote(token())}"
+    subprocess.run(["open", "-g", url], capture_output=True, timeout=30, check=False)
+    want = 2 if status == "canceled" else 0
+    for _ in range(20):
+        if status_of(uuid) == want:
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def things_running() -> bool:
+    return subprocess.run(["pgrep", "-x", "Things3"], capture_output=True).returncode == 0
+
+
+def write_state(day: str, n: int) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"last_success": day, "canceled": n}))
+    os.replace(tmp, STATE)
+
+
+def restore(day: str) -> int:
+    if not LOG.exists():
+        print("no log")
+        return 0
+    entries = [json.loads(line) for line in LOG.read_text().splitlines() if line.strip()]
+    hits = [e for e in entries if e.get("action") == "cancel" and e["at"].startswith(day)]
+    for e in hits:
+        ok = set_status(e["uuid"], "open")
+        print(("reopened " if ok else "FAILED ") + e["title"])
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--grace", type=int, default=7)
+    ap.add_argument("--restore", metavar="YYYY-MM-DD")
+    args = ap.parse_args()
+    if args.restore:
+        return restore(args.restore)
+
+    today = dt.date.today()
+    if not args.force and not args.dry_run and STATE.exists():
+        if json.loads(STATE.read_text()).get("last_success") == today.isoformat():
+            return 0
+    found = candidates(args.grace, today)
+    if args.dry_run:
+        for c in found:
+            print(f"{c['deadline']}  {c['title']}")
+        print(f"{len(found)} task(s) would be canceled")
+        return 0
+    if found and not things_running():
+        print(f"{dt.datetime.now():%F %T} deferred: Things 3 is not running ({len(found)} pending)")
+        return 0
+
+    done = []
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    for c in found:
+        if set_status(c["uuid"], "canceled"):
+            with LOG.open("a") as f:
+                f.write(json.dumps({"at": dt.datetime.now().isoformat(timespec="seconds"),
+                                    "action": "cancel", **c}, ensure_ascii=False) + "\n")
+            done.append(c)
+        else:
+            print(f"cancel failed: {c['title']}", file=sys.stderr)
+    print(f"{dt.datetime.now():%F %T} canceled {len(done)} of {len(found)}")
+    if done and NOTIFY.exists():
+        body = "\n".join(f"- {c['title'][:80]} (deadline {c['deadline']})" for c in done[:15])
+        more = f"\n...and {len(done) - 15} more" if len(done) > 15 else ""
+        subprocess.run([str(NOTIFY), "--discord", "--context",
+                        f"things-sweep canceled these inbox tasks. Undo: things-sweep --restore {today}\n{body}{more}",
+                        f"Canceled {len(done)} stale inbox task(s): deadline passed over {args.grace} days ago",
+                        "Things sweep", "none", "things:///show?id=logbook"], timeout=60, check=False)
+    if len(done) == len(found):
+        write_state(today.isoformat(), len(done))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

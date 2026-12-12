@@ -53,3 +53,15 @@ Edit these at the top of `things3-obsidian-sync.py` to tune behavior:
 ## Read-only safety
 
 The script opens the Things 3 database with `mode=ro` and never writes to it -- Things 3 itself is the source of truth for task state. Edits flow Things 3 → Obsidian, never back.
+
+## Inbox sweep (`bin/things-sweep`)
+
+The sweep cancels Things 3 Inbox to-dos whose deadline passed more than 7 days ago. MIST's scans put date-bound tasks (an RSVP, a reply before a meeting) in the Inbox, and these tasks stay open after the date. The sweep keeps them from filling the Inbox.
+
+- Scope: open Inbox to-dos with a deadline, and no repeat instances. The sweep does not touch Anytime, Someday, Today, areas or projects.
+- `com.exobrain.things-sweep.plist` runs it every hour. The script sweeps one time per day and records the day in `~/Library/Application Support/exobrain/things-sweep/state.json` only after a full run. Thus a run after sleep or power-off catches up.
+- If Things 3 is not running, the run defers, so the sweep never opens the Things window.
+- Writes go through the `things:///update` URL scheme (`open -g`), with the token that Things keeps in its database. AppleScript from launchd waits on an Automation consent that nobody sees, and that wait blocked Things for all other scripts.
+- Each cancel goes to `~/Library/Logs/exobrain/things-sweep.jsonl`. A run that cancels something sends one banner and one Discord DM.
+- `things-sweep --dry-run` shows the candidates. `things-sweep --restore YYYY-MM-DD` re-opens all tasks that the sweep canceled on that day.
+- A task with no deadline never expires. The `/things3` skill tells MIST to put a deadline on each date-bound task.

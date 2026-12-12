@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.exobrain.things-sweep</string>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>com.exobrain.mist-console</string>
+	</array>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/alexhedtke/.local/bin/mist-launch</string>
+		<string>/usr/bin/python3</string>
+		<string>/Users/alexhedtke/Documents/Exobrain harness/things3-sync/bin/things-sweep</string>
+	</array>
+	<!-- Hourly, but the script runs its sweep once per day (state file). An
+	     hourly check catches up after sleep or power-off, and defers while
+	     Things 3 is closed so the sweep never opens the app window. -->
+	<key>StartInterval</key>
+	<integer>3600</integer>
+	<key>StandardOutPath</key>
+	<string>/Users/alexhedtke/Library/Logs/exobrain/things-sweep.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/alexhedtke/Library/Logs/exobrain/things-sweep.err</string>
+</dict>
+</plist>
