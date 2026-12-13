@@ -1347,6 +1347,14 @@
     "notes": "Refuses a repo with unpushed commits or a dirty worktree. Local-only branches and stashes go to ~/Documents/repo-bundles/<name>.bundle (BUNDLE_DIR). Ledger at ~/Exobrain/Projects/Offloaded repos.md (LEDGER). Restore: gh repo clone, then git fetch <bundle> 'refs/*:refs/*'."
   },
   {
+    "name": "resume-builder",
+    "command": "python3 build.py resume [--tailor tailoring/X.json] [--docx] | python3 build.py cover --md X.md --company \"...\" --tag X",
+    "repo_dir": "/Users/alexhedtke/Documents/Exobrain harness/resume-builder",
+    "source": "built",
+    "added": "2026-12-13",
+    "notes": "Canonical content in gitignored data/resume_data.json. PDF fails past 2 pages (resume) or 1 page (cover). --docx needs python-docx and does not do the page check (factcheck still runs on --tailor); render it with soffice to confirm length. Default output ~/Downloads; --out for a listing folder."
+  },
+  {
     "name": "resume-factcheck",
     "command": "python3 resume-builder/factcheck.py tailoring/acme_cover.md --jd jd.txt --company \"Acme\" --title \"GRC Analyst\"",
     "repo_dir": "~/Documents/Exobrain harness/resume-builder",
