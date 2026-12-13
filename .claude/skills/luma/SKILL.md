@@ -70,6 +70,10 @@ Current rules (Alex, 2026-11-29):
 - **Every mirror opens with `Also on Luma: https://luma.com/<slug>`.** eventsync writes that
   line, and it is how eventsync finds a mirror again. Keep it on anything made by hand.
 - **Time and venue: Luma wins. Title and text: a hand edit on the mirror stays.**
+- **A text edit on Luma can take up to 20 hours to reach the mirrors.** eventsync caches each
+  event's description for 20 hours (`DOC_TTL`, `eventsync/data/docs.json`), and `plan` then
+  says "nothing to do". After `bin/luma update --desc`, remove that event's key from
+  `docs.json`, then run `eventsync apply`.
 - **A Luma cancellation removes the Meetup mirror and marks the forum mirrors `[Cancelled]`.**
   The digest gives the RSVP count of each. The evidence is Luma's own `event-deleted` answer.
   An event that is only absent from the feed is reported and left alone: after Alex confirms,
