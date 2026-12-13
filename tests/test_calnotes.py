@@ -108,3 +108,33 @@ def test_desc_link_is_https_and_replaces_old_obsidian_link():
     assert 'href="https://baestheorem.github.io/obsidian-open/#vault=Exobrain&amp;file=Calendar%2F2026' in new
     assert cn.desc_has_link(new, rel)
     assert cn.with_desc_link(new, rel) == new
+
+
+def test_recording_matches_overlapping_event_and_embeds_daily_section():
+    from datetime import datetime
+    tz = cn.TZ
+    start = cn.recording_start("2026-12-11_1258_Interview-X.txt")
+    assert start == datetime(2026, 12, 11, 12, 58, tzinfo=tz)
+    assert cn.transcript_minutes("Speaker 1 00:01:02\nHi\nSpeaker 1 00:19:59\nBye") == 20
+    events = [
+        ("Calendar/2026/Room (2026-12-11).md", datetime(2026, 12, 11, 12, 30, tzinfo=tz), datetime(2026, 12, 11, 14, 30, tzinfo=tz)),
+        ("Calendar/2026/Interview (2026-12-11).md", datetime(2026, 12, 11, 13, 0, tzinfo=tz), datetime(2026, 12, 11, 14, 0, tzinfo=tz)),
+        ("Calendar/2026/Breakfast (2026-12-11).md", datetime(2026, 12, 11, 9, 30, tzinfo=tz), datetime(2026, 12, 11, 10, 30, tzinfo=tz)),
+    ]
+    assert start is not None
+    assert cn.best_event(start, 20, events) == "Calendar/2026/Interview (2026-12-11).md"
+    assert cn.best_event(datetime(2026, 12, 11, 16, 0, tzinfo=tz), 20, events) is None
+
+    daily = ("### Calendar\n- x\n### 📼 Transcript: Wachter interview, round 1\n"
+             '**Source**: Plaud, "12-11 Interview: X", 12:58 PM\n**Summary** -- y\n### Other\n')
+    heading = cn.find_section(cn.transcript_sections(daily), "12-11 Interview: X", "f.txt")
+    assert heading == "📼 Transcript: Wachter interview, round 1"
+    assert cn.find_section(cn.transcript_sections(daily), "12-11 Something else", "g.txt") is None
+    assert cn.heading_link(heading) == "📼 Transcript Wachter interview, round 1"
+
+    note = "---\ntitle: x\n---\n**Day**: d\n#### Notes\nmine\n"
+    embed = "![[Friday, December 11th, 2026#📼 Transcript Wachter interview, round 1]]"
+    once = cn.with_recordings(note, [embed])
+    assert once.index("#### 📼 Recording") < once.index("#### Notes") and once.endswith("mine\n")
+    assert cn.with_recordings(once, [embed]) == once
+    assert cn.with_recordings(once, []) == note

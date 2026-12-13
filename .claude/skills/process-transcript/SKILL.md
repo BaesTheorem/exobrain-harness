@@ -90,7 +90,7 @@ Read the existing daily note for that date. If it doesn't exist, create it with:
 Append a section for the transcript using this compact format. **Each transcript is a standalone H3 -- never nest transcripts under a parent heading, never use H2 for transcript entries, and never create a "### Transcripts" or "### Transcript Processing" group heading.** Use bold text for sub-sections, no markdown headings below the H3:
 ```markdown
 ### 📼 Transcript: [filename or topic]
-**Source**: [file info and timestamp]
+**Source**: Plaud, "[exact `title` from the JSON]", [start time], [length]
 **Speaker(s)**: [who was involved]
 
 **Summary** -- [2-3 sentence overview of the conversation/recording]
@@ -106,6 +106,8 @@ Append a section for the transcript using this compact format. **Each transcript
 
 **Recommendations** -- [your suggestions for follow-ups, efficiency, connections to [[existing notes]]]
 ```
+
+Keep the exact Plaud `title` in the **Source** line: `calnotes` finds the section by that title and embeds it in the note of the calendar entry that the recording overlaps (`Calendar/<year>/...`). Do not copy the summary into event notes by hand.
 
 Keep it tight -- aim for one screen of content per transcript. Merge key topics, people, and connections inline rather than giving each its own section.
 
