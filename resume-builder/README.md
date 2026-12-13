@@ -22,6 +22,10 @@ python3 build.py resume
 # Tailored resume -> ~/Downloads/Alex_Hedtke_Resume_ACME.pdf
 python3 build.py resume --tailor tailoring/acme.json
 
+# Editable Word file (same content and order) -> ~/Downloads/Alex_Hedtke_Resume.docx
+# Works with --tailor too. For forms that want a .docx, or for edits by hand.
+python3 build.py resume --docx
+
 # Cover letter (markdown = letter from the date line down)
 python3 build.py cover --md tailoring/acme_cover.md --company "Acme Corp" --tag ACME
 
@@ -33,7 +37,7 @@ python3 build.py resume --tailor tailoring/acme.json \
 `--out <path>` overrides the default `~/Downloads/` destination for either subcommand.
 The `/job-search` skill owns the per-listing folder convention; the builder just
 writes wherever `--out` points (default stays Downloads for ad-hoc one-offs).
-Requires: `playwright` (chromium), `pypdf`, `qpdf`.
+Requires: `playwright` (chromium), `pypdf`, `qpdf`. `--docx` also needs `python-docx`.
 
 ### Cover letter markdown: start at the date line, end at the name
 

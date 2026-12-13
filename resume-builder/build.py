@@ -20,12 +20,14 @@ The prose itself (burstiness, no AI vocabulary, no em dashes) is the job of
 USAGE
   # Canonical resume:
   python3 build.py resume
+  # Editable Word version of the same (canonical or tailored):
+  python3 build.py resume --docx
   # Tailored resume for a JD:
   python3 build.py resume --tailor tailoring/acme.json
   # Cover letter (markdown body = everything from the date line down):
   python3 build.py cover --md tailoring/acme_cover.md --company "Acme Corp" --tag ACME
 
-Output defaults to ~/Downloads/. Requires: playwright (chromium), pypdf, qpdf.
+Output defaults to ~/Downloads/. Requires: playwright (chromium), pypdf, qpdf; python-docx for --docx.
 
 TAILORING SCHEMA (all keys optional):
   {
@@ -70,6 +72,7 @@ use is noting why a role ended, and only on applications with no cover letter fi
 """
 import argparse, datetime, html, json, os, subprocess, sys, tempfile
 from pathlib import Path
+from typing import cast
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "data" / "resume_data.json"
@@ -138,20 +141,21 @@ def _leadership(data, include):
             if not ld.get("optional") or ld.get("id") in include]
 
 
-def build_resume_html(data, tailor):
+def resume_blocks(data, tailor):
+    """The resume as an ordered list of (kind, *payload) blocks.
+
+    One assembly step feeds both renderers (HTML for the PDF, python-docx for the
+    editable Word file), so the two outputs cannot drift apart in content or order.
+    Kinds: name, contact, h2, p, skill(label, text), role, note, ul(list), inprog.
+    """
     summary = tailor.get("summary", data["summary"])
     skills_append = tailor.get("skills_append", {})
     exp_override = tailor.get("experience_bullets", {})
     title_suffix = tailor.get("title_suffix", {})
 
-    parts = [f'<!DOCTYPE html><html><head><meta charset="utf-8"><style>{RESUME_CSS}</style></head><body>']
-    parts.append(f'<h1>{esc(data["name"])}</h1>')
-    parts.append(f'<div class="contact">{esc(data["contact"])}</div>')
-
-    parts.append("<h2>Professional Summary</h2>")
-    parts.append(f"<p>{esc(summary)}</p>")
-
-    parts.append("<h2>Technical Skills</h2>")
+    b = [("name", data["name"]), ("contact", data["contact"]),
+         ("h2", "Professional Summary"), ("p", summary),
+         ("h2", "Technical Skills")]
     for row in data["skills"]:
         text = row["text"]
         extra = skills_append.get(row["label"])
@@ -165,42 +169,145 @@ def build_resume_html(data, tailor):
             if not extra.endswith("."):
                 extra += "."
             text = text + " " + extra
-        parts.append(f'<div class="skill"><b>{esc(row["label"])}:</b> {esc(text)}</div>')
+        b.append(("skill", row["label"], text))
 
-    parts.append("<h2>Professional Experience</h2>")
+    b.append(("h2", "Professional Experience"))
     for job in data["experience"]:
-        bullets = exp_override.get(job.get("id"), job["bullets"])
-        role_title = _with_suffix(job["title"], title_suffix.get(job.get("id")))
-        parts.append(f'<div class="role">{esc(role_title)}</div>')
+        b.append(("role", _with_suffix(job["title"], title_suffix.get(job.get("id")))))
         if job.get("note"):
-            parts.append(f'<div class="role-note">{esc(job["note"])}</div>')
-        parts.append(_ul(bullets))
+            b.append(("note", job["note"]))
+        b.append(("ul", exp_override.get(job.get("id"), job["bullets"])))
 
     projects = tailor.get("projects") or [
         pr for pr in data.get("projects", [])
         if pr.get("id") not in set(tailor.get("projects_exclude", []))]
     if projects:
-        parts.append("<h2>Projects</h2>")
+        b.append(("h2", "Projects"))
         for pr in projects:
-            parts.append(f'<div class="role">{esc(pr["title"])}</div>')
-            parts.append(_ul(pr["bullets"]))
+            b += [("role", pr["title"]), ("ul", pr["bullets"])]
 
-    parts.append("<h2>Education and Certifications</h2>")
+    b.append(("h2", "Education and Certifications"))
     if data.get("education_inprogress"):
-        parts.append(f'<p class="inprog">{esc(data["education_inprogress"])}</p>')
+        b.append(("inprog", data["education_inprogress"]))
     for ed in data["education"]:
-        parts.append(f'<div class="role">{esc(ed["title"])}</div>')
-        parts.append(_ul(ed["bullets"]))
+        b += [("role", ed["title"]), ("ul", ed["bullets"])]
 
     leadership = tailor.get("leadership") or _leadership(data, tailor.get("leadership_include", []))
     if leadership:
-        parts.append("<h2>Leadership and Community</h2>")
+        b.append(("h2", "Leadership and Community"))
         for ld in leadership:
-            parts.append(f'<div class="role">{esc(ld["title"])}</div>')
-            parts.append(_ul(ld["bullets"]))
+            b += [("role", ld["title"]), ("ul", ld["bullets"])]
+    return b
 
+
+def build_resume_html(data, tailor):
+    tags = {"name": '<h1>{}</h1>', "contact": '<div class="contact">{}</div>',
+            "h2": "<h2>{}</h2>", "p": "<p>{}</p>", "role": '<div class="role">{}</div>',
+            "note": '<div class="role-note">{}</div>', "inprog": '<p class="inprog">{}</p>'}
+    parts = [f'<!DOCTYPE html><html><head><meta charset="utf-8"><style>{RESUME_CSS}</style></head><body>']
+    for kind, *payload in resume_blocks(data, tailor):
+        if kind == "skill":
+            parts.append(f'<div class="skill"><b>{esc(payload[0])}:</b> {esc(payload[1])}</div>')
+        elif kind == "ul":
+            parts.append(_ul(payload[0]))
+        else:
+            parts.append(tags[kind].format(esc(payload[0])))
     parts.append("</body></html>")
     return "\n".join(parts)
+
+
+def build_resume_docx(data, tailor, out_path, title, author="Alex Hedtke"):
+    """Write the resume as an editable Word file with real Word styles.
+
+    Mirrors RESUME_CSS: US Letter, 0.75in margins, Arial 10.5pt, bold uppercase
+    section headings, Word's own List Bullet style (so bullets stay editable
+    list items, not typed glyphs). Single column, no tables, ATS-safe.
+    """
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml.ns import qn
+    from docx.shared import Inches, Pt
+    from docx.styles.style import ParagraphStyle  # noqa: F401 (named in the cast below)
+
+    doc = Document()
+    sec = doc.sections[0]
+    sec.page_width, sec.page_height = Inches(8.5), Inches(11)
+    for side in ("left_margin", "right_margin", "top_margin", "bottom_margin"):
+        setattr(sec, side, Inches(0.75))
+
+    def font(style, size, bold=None):
+        style.font.name = "Arial"
+        rfonts = style.element.rPr.rFonts
+        # Title/Heading styles point at the theme font; drop that so Arial wins.
+        for attr in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
+            rfonts.attrib.pop(qn(f"w:{attr}"), None)
+        for attr in ("ascii", "hAnsi", "eastAsia", "cs"):
+            rfonts.set(qn(f"w:{attr}"), "Arial")
+        style.font.size = Pt(size)
+        if bold is not None:
+            style.font.bold = bold
+
+    def pstyle(name) -> "ParagraphStyle":
+        return cast("ParagraphStyle", doc.styles[name])
+
+    normal = pstyle("Normal")
+    font(normal, 10.5)
+    normal.paragraph_format.space_after = Pt(4)
+    normal.paragraph_format.line_spacing = 1.1
+    for name, size in (("Title", 25), ("Heading 1", 12.5)):
+        st = pstyle(name)
+        font(st, size, bold=True)
+        st.font.color.rgb = None
+        st.font.all_caps = name == "Heading 1"
+    title_st = pstyle("Title")
+    title_st.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    title_st.paragraph_format.space_after = Pt(2)
+    # Word's Title style ships a bottom border; a resume header has none.
+    tpPr = title_st.element.pPr
+    if tpPr is not None and tpPr.find(qn("w:pBdr")) is not None:
+        tpPr.remove(tpPr.find(qn("w:pBdr")))
+    h1 = pstyle("Heading 1").paragraph_format
+    h1.space_before, h1.space_after = Pt(11), Pt(4)
+    bullet = pstyle("List Bullet")
+    font(bullet, 10.5)
+    bullet.paragraph_format.space_after = Pt(3)
+
+    for kind, *payload in resume_blocks(data, tailor):
+        if kind == "name":
+            doc.add_paragraph(payload[0], style="Title")
+        elif kind == "contact":
+            p = doc.add_paragraph(payload[0])
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.space_after = Pt(8)
+            p.runs[0].font.size = Pt(10)
+        elif kind == "h2":
+            doc.add_paragraph(payload[0], style="Heading 1")
+        elif kind == "skill":
+            p = doc.add_paragraph()
+            p.add_run(payload[0] + ": ").bold = True
+            p.add_run(payload[1])
+            p.paragraph_format.space_after = Pt(3)
+        elif kind == "role":
+            p = doc.add_paragraph()
+            p.add_run(payload[0]).bold = True
+            p.paragraph_format.space_before = Pt(5)
+            p.paragraph_format.space_after = Pt(2)
+            p.paragraph_format.keep_with_next = True
+        elif kind in ("note", "inprog"):
+            p = doc.add_paragraph()
+            p.add_run(payload[0]).italic = True
+            p.paragraph_format.space_after = Pt(2)
+            p.paragraph_format.keep_with_next = kind == "note"
+        elif kind == "ul":
+            for item in payload[0]:
+                doc.add_paragraph(item, style="List Bullet")
+        else:
+            doc.add_paragraph(payload[0])
+
+    cp = doc.core_properties
+    cp.title, cp.author, cp.last_modified_by = title, author, author
+    cp.comments = cp.subject = cp.keywords = ""
+    doc.save(out_path)
 
 
 def build_cover_html(data, body_md, company):
@@ -315,7 +422,9 @@ def main():
 
     pr = sub.add_parser("resume", help="Build a resume (canonical or tailored).")
     pr.add_argument("--tailor", help="Path to a tailoring JSON (surgical overrides).")
-    pr.add_argument("--out", help="Output PDF path (default ~/Downloads/Alex_Hedtke_Resume[_Tag].pdf).")
+    pr.add_argument("--out", help="Output path (default ~/Downloads/Alex_Hedtke_Resume[_Tag].pdf|.docx).")
+    pr.add_argument("--docx", action="store_true",
+                    help="Write an editable Word file instead of a PDF (same content, Word styles).")
 
     pc = sub.add_parser("cover", help="Build a cover letter from a markdown body.")
     pc.add_argument("--md", required=True, help="Markdown file: letter from the date line down.")
@@ -337,8 +446,13 @@ def main():
         tag = tailor.get("tag")
         if args.tailor:
             _factcheck(args, args.tailor, tag or "")
-        out = args.out or str(DOWNLOADS / (f"Alex_Hedtke_Resume_{tag}.pdf" if tag else "Alex_Hedtke_Resume.pdf"))
+        ext = "docx" if args.docx else "pdf"
+        out = args.out or str(DOWNLOADS / (f"Alex_Hedtke_Resume_{tag}.{ext}" if tag else f"Alex_Hedtke_Resume.{ext}"))
         title = f"Resume - {data['name']}"
+        if args.docx:
+            build_resume_docx(data, tailor, out, title)
+            print(f"Resume (editable) -> {out}")
+            return
         render_pdf(build_resume_html(data, tailor), out, title)
         print(f"Resume -> {out}\n  metadata: {_verify(out)}")
         _check_pages(out, "resume")
