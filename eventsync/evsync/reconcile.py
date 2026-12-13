@@ -123,8 +123,12 @@ class Adapter:
         return events
 
     def due(self, events: list[Event], now: int) -> set[str]:
+        """Events close enough to post. "early" in the target's config (Luma slugs or api ids)
+        names events the owner wants posted now, whatever "lead_days" says."""
         lead = self.cfg.get("lead_days")
-        return {e.api_id for e in events if lead is None or e.start - now <= lead * 86400}
+        early = set(self.cfg.get("early") or ())
+        return {e.api_id for e in events
+                if lead is None or e.start - now <= lead * 86400 or e.slug in early or e.api_id in early}
 
     def pace(self, ledger: Ledger, now: int) -> dict[str, int] | None:
         """Writes this run may make, as {"create": n, "urgent": n}. None means no limit.

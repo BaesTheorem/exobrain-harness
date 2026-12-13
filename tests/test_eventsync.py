@@ -372,6 +372,13 @@ def test_lead_days_keeps_a_far_event_back(ledger):
     assert [c for c in fake.calls if c[0] == "create"] == [("create", near.api_id)]
 
 
+def test_early_list_posts_a_far_event_now(ledger):
+    far = event(2, days=40)
+    fake = Fake(cfg={"lead_days": 14, "early": [far.slug]})
+    go([far], fake, ledger)
+    assert [c for c in fake.calls if c[0] == "create"] == [("create", far.api_id)]
+
+
 def announcer(**cfg):
     fake = Fake(cfg={"announce_days": 14, **cfg})
     fake.announces = True
