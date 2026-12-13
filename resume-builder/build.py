@@ -174,20 +174,28 @@ def resume_blocks(data, tailor):
             text = text + " " + extra
         skills.append(("skill", row["label"], text))
 
-    b.append(("h2", "Professional Experience"))
+    experience: list[tuple] = [("h2", "Professional Experience")]
     for job in data["experience"]:
-        b.append(("role", _with_suffix(job["title"], title_suffix.get(job.get("id")))))
+        experience.append(("role", _with_suffix(job["title"], title_suffix.get(job.get("id")))))
         if job.get("note"):
-            b.append(("note", job["note"]))
-        b.append(("ul", exp_override.get(job.get("id"), job["bullets"])))
+            experience.append(("note", job["note"]))
+        experience.append(("ul", exp_override.get(job.get("id"), job["bullets"])))
 
     projects = tailor.get("projects") or [
         pr for pr in data.get("projects", [])
         if pr.get("id") not in set(tailor.get("projects_exclude", []))]
+    project_blocks: list[tuple] = []
     if projects:
-        b.append(("h2", "Projects"))
+        project_blocks.append(("h2", "Projects"))
         for pr in projects:
-            b += [("role", pr["title"]), ("ul", pr["bullets"])]
+            project_blocks += [("role", pr["title"]), ("ul", pr["bullets"])]
+
+    # "projects_first": for a developer role the projects are the evidence, so they
+    # go above the IT experience. The default order stays experience first.
+    if tailor.get("projects_first"):
+        b += project_blocks + experience
+    else:
+        b += experience + project_blocks
 
     b.append(("h2", "Education and Certifications"))
     if data.get("education_inprogress"):

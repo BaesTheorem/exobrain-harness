@@ -66,9 +66,12 @@ one-page letter. `tailoring/example_cover.md` shows the correct shape.
   "experience_bullets": { "job1": ["reordered / polished bullet", "..."] },
   "title_suffix": { "job1": " (contract ended)" },
   "leadership_include": ["ea_kc"],
-  "projects_exclude": ["project1"]
+  "projects_exclude": ["project1"],
+  "projects_first": true
 }
 ```
+`projects_first` puts Projects above Professional Experience, for developer roles where the projects carry the evidence.
+
 Job ids for `experience_bullets` and `title_suffix` are the `id` fields in `data/resume_data.json` (e.g. `job1`, `job2`).
 
 Canonical experience entries can carry an optional `"note"` string. It prints in italics on its own line under the role line, for employment context such as a contract-to-hire conversion. It lives in `data/resume_data.json`, so every build shows it.
