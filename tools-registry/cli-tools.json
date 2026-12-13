@@ -40,6 +40,14 @@
     "notes": "Scans govinfo BILLSTATUS bulk zips for a whole Congress and returns every AI-related bill plus a per-member index (sponsor/cosponsor, party, date, bucket). Primary-source whip lists without an API key or rate limit. Zips: https://www.govinfo.gov/bulkdata/BILLSTATUS/119/{s,hr}/BILLSTATUS-119-{s,hr}.zip"
   },
   {
+    "name": "aldovia-map pipeline",
+    "command": "venv/bin/python build_final.py out",
+    "repo_dir": "/Users/alexhedtke/Documents/aldovia-map",
+    "source": "built",
+    "added": "2026-12-12",
+    "notes": "Order: register.py, chroma.py, segment.py, seg_green.py, fix_regions.py, then build_final.py. Settings in params.json. sidebyside.py, compare2.py and sweep.py compare a render with the frames after the film blur (sigma ~1.35 on the 0.5 grid) and gamma 1.25. The output SVG is ~15 MB, over librsvg's default 10 MB cap (use rsvg-convert --unlimited). Frames and the plate raster are gitignored; the README says how to recover them."
+  },
+  {
     "name": "alltrails",
     "command": "alltrails/bin/alltrails {search,trail,reviews,gpx,weather,auth,upload,delete-map} ...",
     "repo_dir": "alltrails",
