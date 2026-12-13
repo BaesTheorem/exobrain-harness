@@ -1138,6 +1138,14 @@
     "notes": "Needs a built engine (--build build2 or build) and the staged game. Runs muted through scripts/run-test.sh; --patrol mode reports cats that stand still 4 s in patrol. Without --patrol it runs each jump once, which is a weaker check."
   },
   {
+    "name": "obsidian-open",
+    "command": "https://baestheorem.github.io/obsidian-open/#vault=Exobrain&file=<url-encoded path>",
+    "repo_dir": "~/Documents/obsidian-open",
+    "source": "built",
+    "added": "2026-12-13",
+    "notes": "Fragment is the obsidian://open query string; never sent to GitHub. Page builds only obsidian://open, so no open redirect."
+  },
+  {
     "name": "ocgcore-bridge",
     "command": "~/Documents/duel-rpg/build/bridge/ocgcore-bridge --scripts ~/Documents/duel-rpg/data/CardScripts --cdb ~/Documents/duel-rpg/data/BabelCDB/cards.cdb",
     "repo_dir": "~/Documents/duel-rpg",
