@@ -154,8 +154,11 @@ def resume_blocks(data, tailor):
     title_suffix = tailor.get("title_suffix", {})
 
     b = [("name", data["name"]), ("contact", data["contact"]),
-         ("h2", "Professional Summary"), ("p", summary),
-         ("h2", "Technical Skills")]
+         ("h2", "Professional Summary"), ("p", summary)]
+
+    # Technical Skills goes last (Alex, 2026-12-13): it is keyword coverage for the
+    # ATS parser, not reading for a person, so it must not push Experience down.
+    skills: list[tuple] = [("h2", "Technical Skills")]
     for row in data["skills"]:
         text = row["text"]
         extra = skills_append.get(row["label"])
@@ -169,7 +172,7 @@ def resume_blocks(data, tailor):
             if not extra.endswith("."):
                 extra += "."
             text = text + " " + extra
-        b.append(("skill", row["label"], text))
+        skills.append(("skill", row["label"], text))
 
     b.append(("h2", "Professional Experience"))
     for job in data["experience"]:
@@ -197,7 +200,7 @@ def resume_blocks(data, tailor):
         b.append(("h2", "Leadership and Community"))
         for ld in leadership:
             b += [("role", ld["title"]), ("ul", ld["bullets"])]
-    return b
+    return b + skills
 
 
 def build_resume_html(data, tailor):

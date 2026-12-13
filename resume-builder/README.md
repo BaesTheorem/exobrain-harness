@@ -80,6 +80,9 @@ Altruism Kansas City) for the EA / nonprofit / AI-policy lane. This adds nothing
 reveals what the canonical data already holds, so the surgical-tailoring rules still hold.
 It costs about four lines, so trim bullets elsewhere to keep the two-page layout.
 
+Section order: Summary, Experience, Projects, Education, Leadership, then Technical Skills
+last (it is ATS keyword coverage, not reading for a person).
+
 Canonical `projects` entries (personal apps, security research, agent tooling) print in a
 Projects section between Experience and Education. `projects_exclude` drops one by id when a
 JD gives it no weight and the two-page budget needs the lines; `projects` replaces the list.
