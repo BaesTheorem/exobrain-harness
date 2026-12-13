@@ -86,6 +86,10 @@ Current rules (Alex, 2026-11-29):
   when the event is 14 days out or less, one announcement per run at most 15 minutes apart
   (`announce_days` and `announce_gap_minutes` in `eventsync/config.json`). A refusal is kept
   on the ledger link as `announce_refused`, reported one time, and not retried.
+- **Each Meetup mirror RSVPs Alex as going** (Alex, 2026-12-13), one time for each mirror
+  (`"attend": true` in `eventsync/config.json`, kept as `attending` on the ledger link).
+  Meetup stops RSVPs after approximately 30 in a short time ("You've RSVP'd to a lot of events
+  recently"). The rest then wait for the next run.
 - **Luma blasts are still per-send.** They are not built, and each send needs Alex's go-ahead.
 - **The Facebook Page lane has its own pace** (one new event a day, any network with the VPN
   off, stop on any checkpoint). Any other use of Alex's Facebook session still needs his say-so

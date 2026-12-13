@@ -131,8 +131,9 @@ for confirmation, and refuses to run non-interactively without `--yes`.
 **Status:** every read command was verified live against meetup.com on 2026-09-06, and the
 cookie lane (`auth import` from Chrome, `whoami`, `my-events`, `my-calendar`, `my-groups`) on
 2026-09-07. `payments --invoices` was verified live on 2026-09-07 against 27 invoices, whose
-totals matched the API's charged amounts exactly. `rsvp` and `save` are written from the schema and have not been run on a real
-event yet.
+totals matched the API's charged amounts exactly. `save` is written from the schema and has not been run on a real event yet. `rsvp` was
+verified live on 2026-12-13: Meetup refused it after 30 RSVPs in approximately 2 minutes
+("You've RSVP'd to a lot of events recently. Please try again later.").
 
 ## Organizer writes
 

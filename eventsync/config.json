@@ -15,7 +15,8 @@
       "timezone": "America/Chicago",
       "max_publishes_per_run": 25,
       "announce_days": 14,
-      "announce_gap_minutes": 15
+      "announce_gap_minutes": 15,
+      "attend": true
     },
     "lesswrong": {
       "enabled": true,

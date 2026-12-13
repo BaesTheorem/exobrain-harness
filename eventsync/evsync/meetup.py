@@ -50,6 +50,7 @@ class Meetup(Adapter):
     name = "meetup"
     label = "Meetup"
     announces = True
+    attends = True
     loud = ("start", "minutes", "venue")
     quiet = ("title", "description", "how_to_find_us")
 
@@ -206,6 +207,14 @@ class Meetup(Adapter):
         if failed.stop or failed.offline or "HTTP " in err:
             raise failed
         raise ByHand(f"Meetup refused the announcement: {err[:200]}")
+
+    def attend(self, remote: Remote) -> bool:
+        code, _, err = self._call(["rsvp", remote.id, "yes", "--yes", "--json"])
+        if code == 0:
+            return True
+        if "RSVP'd to a lot of events" in err or "try again later" in err.lower():
+            return False
+        raise self._error(f"rsvp {remote.id}", code, err)
 
     def public_view(self, remote_id: str) -> dict[str, Any] | None:
         rows = self._json(["group-events", self.group, "--json", "--limit", "500"], anon=True) or []

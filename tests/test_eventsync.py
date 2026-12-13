@@ -86,6 +86,7 @@ class Fake(Adapter):
         self.budget: dict[str, int] | None = None
         self.by_hand = False
         self.refuse_announce = False
+        self.attend_limit: int | None = None
         for key, value in over.items():
             setattr(self, key, value)
 
@@ -137,6 +138,14 @@ class Fake(Adapter):
         if self.refuse_announce:
             raise ByHand("too late to announce")
         self.calls.append(("announce", remote.id))
+
+    def attend(self, remote):
+        if self.attend_limit is not None and self.attend_limit <= 0:
+            return False
+        if self.attend_limit is not None:
+            self.attend_limit -= 1
+        self.calls.append(("attend", remote.id))
+        return True
 
 
 def mirror(ev: Event, rid: str = "m1", *, status: str = "published", marked: bool = True, **fields) -> Remote:
@@ -377,6 +386,41 @@ def test_early_list_posts_a_far_event_now(ledger):
     fake = Fake(cfg={"lead_days": 14, "early": [far.slug]})
     go([far], fake, ledger)
     assert [c for c in fake.calls if c[0] == "create"] == [("create", far.api_id)]
+
+
+def attender(**over):
+    fake = Fake(cfg={"attend": True}, **over)
+    fake.attends = True
+    return fake
+
+
+def test_attend_rsvps_once_for_each_published_mirror(ledger):
+    fake = attender()
+    a, b = event(1, days=5), event(2, days=9)
+    go([a, b], fake, ledger)
+    assert [c[0] for c in fake.calls].count("attend") == 2
+    fake.calls.clear()
+    go([a, b], fake, ledger)
+    assert not [c for c in fake.calls if c[0] == "attend"]
+
+
+def test_attend_rate_limit_waits_for_the_next_run(ledger):
+    fake = attender(attend_limit=1)
+    evs = [event(i, days=3 + i) for i in range(1, 4)]
+    run = go(evs, fake, ledger)
+    assert [c[0] for c in fake.calls].count("attend") == 1
+    assert run.waiting.get("fake") == 2
+    fake.attend_limit = None
+    fake.calls.clear()
+    go(evs, fake, ledger)
+    assert [c[0] for c in fake.calls].count("attend") == 2
+
+
+def test_attend_is_off_without_the_config_switch(ledger):
+    fake = Fake()
+    fake.attends = True
+    go([event(1, days=5)], fake, ledger)
+    assert not [c for c in fake.calls if c[0] == "attend"]
 
 
 def announcer(**cfg):

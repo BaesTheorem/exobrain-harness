@@ -108,6 +108,7 @@ class Adapter:
     text: tuple[str, ...] = ("description", "contents")  # the fields made from Luma's rich text
     drafts = True  # False: create makes the event public in one step
     announces = False  # True: the platform can announce a published event to its group
+    attends = False  # True: the platform can RSVP the owner as going (config "attend": true turns it on)
     ledger: Ledger | None = None  # set by Run, for a platform whose only memory is the ledger
 
     def __init__(self, cfg: dict[str, Any], venues: dict[str, dict[str, Any]]):
@@ -179,6 +180,10 @@ class Adapter:
         """Send the group announcement of a published event. ByHand = the platform refused it."""
         raise NotImplementedError
 
+    def attend(self, remote: Remote) -> bool:
+        """RSVP the owner as going. False = the platform asks to try later (a rate limit)."""
+        raise NotImplementedError
+
 
 class Run:
     def __init__(self, *, cfg: dict[str, Any], venues: dict[str, dict[str, Any]], ledger: Ledger,
@@ -196,6 +201,7 @@ class Run:
         self.notes: list[str] = []  # new this run: these go in the digest
         self.held: dict[tuple[str, str, str], list[str]] = {}  # (title, when, reason) -> targets
         self.waiting: dict[str, int] = {}
+        self.attend_later: set[str] = set()  # lanes whose RSVPs wait for the next run
         self.index: dict[str, dict[str, Remote]] = {}
         self.shaped: dict[str, list[Event]] = {}
         self.free: dict[str, list[Remote]] = {}
@@ -490,6 +496,8 @@ class Run:
             self._publish(ev, ad, link, remote)
         if ad.announces and link.get("state") == "published":
             self._announce(ev, ad, link, remote)
+        if ad.attends and link.get("state") == "published":
+            self._attend(ev, ad, link, remote)
 
     def _update(self, ev: Event, ad: Adapter, link: dict[str, Any], remote: Remote,
                 changes: dict[str, Any], want: dict[str, Any]) -> None:
@@ -579,6 +587,29 @@ class Run:
                 act.outcome, act.error = FAILED, str(e)
                 raise
         link["announced"] = pace["last"] = iso_z(self.now)
+        self._done(act, remote_id=remote.id, url=link.get("url"))
+
+    def _attend(self, ev: Event, ad: Adapter, link: dict[str, Any], remote: Remote) -> None:
+        """RSVP the owner as going, one time for each mirror. A rate limit stops the RSVPs of
+        this run only. The next run continues, so a backlog clears over a small number of runs."""
+        if not ad.cfg.get("attend") or link.get("attending") or ev.start <= self.now:
+            return
+        if ad.name in self.attend_later:
+            self.waiting[ad.name] = self.waiting.get(ad.name, 0) + 1
+            return
+        act = self._act("rsvp", ad, ev.title, ev.when, "the owner is going")
+        if self.apply:
+            try:
+                ok = ad.attend(remote)
+            except LaneError as e:
+                act.outcome, act.error = FAILED, str(e)
+                raise
+            if not ok:
+                self.actions.remove(act)
+                self.attend_later.add(ad.name)
+                self.waiting[ad.name] = self.waiting.get(ad.name, 0) + 1
+                return
+        link["attending"] = iso_z(self.now)
         self._done(act, remote_id=remote.id, url=link.get("url"))
 
     # -- events that left the feed -------------------------------------------------------------
