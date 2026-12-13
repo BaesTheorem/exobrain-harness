@@ -1106,6 +1106,14 @@
     "notes": "Narrate a note or piped text in Alex's cloned MIST voice. Slower than real time, so pre-render only. Needs serve.py running."
   },
   {
+    "name": "ncu-wiki pipeline",
+    "command": "python3 scripts/ncu_build.py .",
+    "repo_dir": "/Users/alexhedtke/Documents/ncu-wiki",
+    "source": "built",
+    "added": "2026-12-13",
+    "notes": "Order: os_search, os_download, srt2script, extraction agents (briefs/EXTRACT_BRIEF.md), ncu_names, edit registry/aliases.json, ncu_merge, writer agents (briefs/WRITE_BRIEF.md), ncu_build, ncu_check (cites, overlap, links, style, sample). ncu_build rewrites the managed NCU folders and deletes stale pages there: edit drafts/, never the vault pages. Badges render with the aldovia-map venv Python (Pillow). Never give a page key the name claude: drafts/claude.md equals CLAUDE.md on case-insensitive APFS and loads as instructions. Subtitles, reading copies and cue windows are gitignored. The OpenSubtitles legacy API wants the header X-User-Agent: TemporaryUserAgent."
+  },
+  {
     "name": "nearby-fit",
     "command": "python3 job-search/nearby_fit.py {calibrate,text,live,score,report} --run <date>",
     "repo_dir": "job-search",
