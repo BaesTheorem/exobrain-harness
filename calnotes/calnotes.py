@@ -4,7 +4,7 @@ Each run reads the primary calendar for a window (yesterday to +30 days) and,
 for each real event:
   1. writes Calendar/<year>/<Title> (<date>).md, with the daily note in its
      frontmatter (`daily`) and in a `**Day**:` line in the body;
-  2. puts an `obsidian://` link to that note at the end of the event description;
+  2. puts a link to that note (https page that opens `obsidian://`) at the end of the event description;
   3. puts a line for the event in a `### Calendar` section of that day's daily note,
      when the daily note exists (Templater makes daily notes, this script never does).
 
@@ -106,8 +106,22 @@ def note_rel(e: dict) -> str:
     return f"{NOTE_ROOT}/{d.year}/{safe_title(e.get('summary', ''))} ({d.isoformat()}).md"
 
 
+# Google Calendar renders only http(s) links as clickable, so the description link
+# goes through a static page that turns its #fragment into obsidian://open?<fragment>.
+# The fragment never reaches the server. Source: github.com/BaesTheorem/obsidian-open
+OPEN_PAGE = "https://baestheorem.github.io/obsidian-open/#"
+
+
 def obsidian_url(rel: str) -> str:
-    return "obsidian://open?" + urllib.parse.urlencode(
+    return "obsidian://open?" + obsidian_query(rel)
+
+
+def desc_url(rel: str) -> str:
+    return OPEN_PAGE + obsidian_query(rel)
+
+
+def obsidian_query(rel: str) -> str:
+    return urllib.parse.urlencode(
         {"vault": "Exobrain", "file": rel.removesuffix(".md")}, quote_via=urllib.parse.quote)
 
 
@@ -185,20 +199,22 @@ def render_note(e: dict, existing: str | None) -> str:
     return "---\n" + "\n".join(kept) + "\n---\n" + body
 
 
-LINK_RE = re.compile(r'(?:<br>|\s)*<a href="obsidian://[^"]*">' + re.escape(DESC_MARK) + r"</a>")
+# Matches the current https link and the older obsidian:// link, so old events get rewritten.
+LINK_RE = re.compile(r'(?:<br>|\s)*<a href="(?:obsidian://|' + re.escape(OPEN_PAGE) + r')[^"]*">' + re.escape(DESC_MARK) + r"</a>")
 
 
 def with_desc_link(desc: str, rel: str) -> str:
     base = LINK_RE.sub("", desc)
     base = re.sub(r"(<br>|\s)+$", "", base)
-    href = obsidian_url(rel).replace("&", "&amp;")
+    href = desc_url(rel).replace("&", "&amp;")
     link = f'<a href="{href}">{DESC_MARK}</a>'
     return f"{base}<br><br>{link}" if base else link
 
 
 def desc_has_link(desc: str, rel: str) -> bool:
     found = LINK_RE.findall(desc)
-    return len(found) == 1 and urllib.parse.quote(rel.removesuffix(".md"), safe="") in found[0]
+    href = desc_url(rel).replace("&", "&amp;")
+    return len(found) == 1 and f'href="{href}"' in found[0]
 
 
 def daily_line(e: dict, rel: str) -> str:

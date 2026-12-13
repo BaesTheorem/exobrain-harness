@@ -2,7 +2,7 @@
 
 Each Google Calendar event gets a note in the Obsidian vault, and the links go in both directions:
 
-- The event description ends with a `📓 Obsidian note` link (`obsidian://open?...`) to the note.
+- The event description ends with a `📓 Obsidian note` link to the note. Google Calendar makes only http(s) links clickable, so the link goes to [obsidian-open](https://github.com/BaesTheorem/obsidian-open), a static page that sends the browser on to `obsidian://open`. The note path is in the `#` fragment, so GitHub does not see it.
 - The note (`Calendar/<year>/<Title> (<date>).md`) has the daily note in its `daily` property and in a `**Day**:` line.
 - The daily note gets a line in its `### Calendar` section that links to the event note.
 

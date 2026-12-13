@@ -97,3 +97,14 @@ def test_daily_section_keeps_alex_lines_and_removes_moved():
 def test_cancelled_line_is_struck():
     rel = "Calendar/2026/X (2026-12-12).md"
     assert cn.daily_line(ev(status="cancelled"), rel).startswith("- ~~10:00 AM")
+
+
+def test_desc_link_is_https_and_replaces_old_obsidian_link():
+    rel = "Calendar/2026/A B (2026-12-15).md"
+    old = 'Hi<br><br><a href="obsidian://open?vault=Exobrain&amp;file=Calendar%2F2026%2FA%20B%20%282026-12-15%29">📓 Obsidian note</a>'
+    assert not cn.desc_has_link(old, rel)
+    new = cn.with_desc_link(old, rel)
+    assert new.startswith("Hi<br><br>") and new.count("📓 Obsidian note") == 1
+    assert 'href="https://baestheorem.github.io/obsidian-open/#vault=Exobrain&amp;file=Calendar%2F2026' in new
+    assert cn.desc_has_link(new, rel)
+    assert cn.with_desc_link(new, rel) == new
