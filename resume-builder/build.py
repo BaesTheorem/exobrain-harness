@@ -154,7 +154,7 @@ def resume_blocks(data, tailor):
     title_suffix = tailor.get("title_suffix", {})
 
     b = [("name", data["name"]), ("contact", data["contact"]),
-         ("h2", "Professional Summary"), ("p", summary)]
+         ("p", summary)]  # no "Professional Summary" heading: its place says what it is
 
     # Technical Skills goes last (Alex, 2026-12-13): it is keyword coverage for the
     # ATS parser, not reading for a person, so it must not push Experience down.

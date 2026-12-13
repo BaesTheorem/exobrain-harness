@@ -80,7 +80,7 @@ Altruism Kansas City) for the EA / nonprofit / AI-policy lane. This adds nothing
 reveals what the canonical data already holds, so the surgical-tailoring rules still hold.
 It costs about four lines, so trim bullets elsewhere to keep the two-page layout.
 
-Section order: Summary, Experience, Projects, Education, Leadership, then Technical Skills
+Section order: summary (no heading), Experience, Projects, Education, Leadership, then Technical Skills
 last (it is ATS keyword coverage, not reading for a person).
 
 Canonical `projects` entries (personal apps, security research, agent tooling) print in a
