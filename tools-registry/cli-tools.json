@@ -304,6 +304,14 @@
     "notes": "Needs the repo's history, Playwright Python with headless Chromium and, for merge and books, a local 5etools mirror (FIVETOOLS_ROOT, default ~/My Drive/5etools). The mirror's scripts and data loader run in a blank headless page that gets the mirror's data files and no network. PREV names the control commit, read with git show, and that build must FAIL the named facts. It imports test_choices and test_textfix. Exit code 1 on any FAIL."
   },
   {
+    "name": "D&D sheet speed and size numbers",
+    "command": "python3 tests/perf.py [--copy \"/path/to/a saved sheet.html\"] [--all] [--no-save]",
+    "repo_dir": "~/Documents/dnd-character-sheet",
+    "source": "built",
+    "added": "2026-12-14",
+    "notes": "It asserts nothing. The times move with the machine load, so it prints the load average: compare two runs made one after the other. Sizes and pass counts are exact. --copy copies the saved file to a temporary folder first, so the original gets no write (SHEET_COPY in the environment works as --copy). Needs Playwright Python with headless Chromium."
+  },
+  {
     "name": "D&D sheet test runner",
     "command": "tests/run_all.sh [races choices features weights tags textfix saveas landing pdf] ; python3 tests/pdf_pages.py [revision]",
     "repo_dir": "~/Documents/dnd-character-sheet",
