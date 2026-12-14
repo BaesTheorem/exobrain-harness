@@ -1603,6 +1603,22 @@
     "notes": "Workday-direct job discovery lane. Polls each tenant CXS API, diffs vs snapshot, gates all 4 gates mechanically (comp parsed from JD, canApply verified). --add pins a filtered board URL. Sibling of ats-watchlist.py (Greenhouse/Lever/Ashby)."
   },
   {
+    "name": "world-goldfish",
+    "command": "goldfish/world_goldfish.py DECK.txt [-n N]",
+    "repo_dir": "/Users/alexhedtke/Documents/duelbot",
+    "source": "built",
+    "added": "2026-12-14",
+    "notes": "Opponent does nothing and a turn it takes clears our non-World monsters. Fixed greedy policy keeps Venus while Shine Balls remain. Controls run on each call."
+  },
+  {
+    "name": "world-lock-odds",
+    "command": "goldfish/world_lock_odds.py DECK.txt [-n N]",
+    "repo_dir": "/Users/alexhedtke/Documents/duelbot",
+    "source": "built",
+    "added": "2026-12-14",
+    "notes": "Opponent does nothing; access only, no turns played. Reads the main deck only; full or short card names. Controls run on each call."
+  },
+  {
     "name": "yt-transcript",
     "command": "bin/yt-transcript <url|id> [--timestamps] [--lang es] [--auto] [--list-langs] [-o out.md]",
     "repo_dir": "/Users/alexhedtke/Documents/Exobrain harness",
