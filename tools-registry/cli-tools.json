@@ -1066,6 +1066,14 @@
     "notes": "Live progress bar in the MIST Console. Wrap ANY download/upload/install/clone that takes more than a few seconds. Also start/set/done for progress you compute yourself."
   },
   {
+    "name": "mo-ai-bill-scan",
+    "command": "python3 congress/mo_ai_bill_scan.py --year 2027 -o tmp/mo-ai-bills-2027.json [--since old.json]",
+    "repo_dir": "congress",
+    "source": "built",
+    "added": "2026-12-14",
+    "notes": "Scrapes house.mo.gov billlist.aspx (current session only) and senate.mo.gov BillTracking BillList. House text = documents.house.mo.gov/billtracking/bills{yy}1/hlrbillspdf/{LR}.pdf; Senate = {yy}info/pdf-bill/intro/SB{n}.pdf. Senate bills can be listed before text posts (text_status none). Needs pdftotext."
+  },
+  {
     "name": "modalkit",
     "command": "uv run mist-music/modal/private/<piece>.py [--dump] [--control] [--tag vN]",
     "repo_dir": "mist-music/modal",
