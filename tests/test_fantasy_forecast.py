@@ -142,6 +142,10 @@ def test_model_block_reads_the_kickoff_view_and_is_none_without_a_model():
     assert fc.model_block({}) is None and fc.model_block({"win": {}}) is None
     # without a capture table the headline is the lineups as set, and the block says so
     assert fc.model_block({"win": {"p": 0.6}})["view"] == "as set"
+    assert m["error"] is None
+    # a fault in the kickoff view (`horizon_error` from cli.kickoff_or_error) is named in the block
+    bad = fc.model_block({"win": {"p": 0.71}, "win_set": {"p": 0.71}, "horizon_error": "KeyError: 'slotId'"})
+    assert (bad["view"], bad["error"], bad["horizon"]) == ("as set", "KeyError: 'slotId'", None)
 
 
 def dossier(model: dict | None = None) -> dict:
@@ -168,6 +172,19 @@ def test_record_files_the_models_number_and_marks_its_source(tmp_path, monkeypat
     # a forecast that repeats the model to two places is accepted, and the model's own number is what is filed
     rec = json.loads(fc.record(api, {**good_forecast(), "win_prob": 0.58}, dossier(model)).read_text())
     assert rec["forecast"]["win_prob"] == 0.584
+
+
+def test_record_files_a_number_for_the_lineups_as_set_under_its_own_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(fc, "FORECASTS", tmp_path)
+    api = SimpleNamespace(season=2026)
+    model = {"win_prob": 0.71, "view": "as set", "error": "KeyError: 'slotId'", "our_total": 124.0, "our_sd": 24.0,
+             "opp_total": 109.0, "opp_sd": 25.5}
+    rec = json.loads(fc.record(api, good_forecast(), dossier(model)).read_text())
+    assert rec["win_prob_source"] == "model-as-set" and rec["forecast"]["win_prob"] == 0.71
+    assert rec["model"]["error"] == "KeyError: 'slotId'"
+    # it is computed all the same: a stated number is refused
+    with pytest.raises(SystemExit):
+        fc.record(api, {**good_forecast(), "win_prob": 0.6}, dossier(model))
 
 
 def test_record_refuses_a_hand_override_and_a_dossier_without_a_model(tmp_path, monkeypatch, capsys):
@@ -258,12 +275,28 @@ def _settled(source, p, won, horizon=None):
                         "horizon": horizon}}
 
 
+def test_a_settled_week_says_how_its_win_probability_came_to_be(tmp_path, monkeypatch, capsys):
+    oddslog = pytest.importorskip("espncli.oddslog")
+    monkeypatch.setattr(oddslog, "LOG", tmp_path)
+    model = {"win_prob": 0.584, "our_total": 121.4, "our_sd": 24.0, "opp_total": 116.2, "opp_sd": 25.5}
+    for source, said in (("model", "(computed, Brier"), ("model-as-set", "(computed for the lineups as set, Brier"),
+                         (None, "(judged, Brier")):
+        rec = {**filed(model if source else None, source), "team": "Us"}
+        rec["settled"] = settle(tmp_path, monkeypatch, rec)
+        fc.render_settled(rec)
+        assert said in capsys.readouterr().out, source
+
+
 def test_win_by_source_keeps_the_two_forecasters_apart():
     recs = [_settled("judgment", 0.62, 0), _settled("judgment", 0.8, 1), _settled("model", 0.55, 1)]
     recs[0]["settled"]["result"].pop("win_prob_source")      # a file from before the change has no source
     by = fc.win_by_source(recs)
     assert by["judgment"] == {"n": 2, "brier": round((0.62 ** 2 + 0.2 ** 2) / 2, 4)}
     assert by["model"] == {"n": 1, "brier": round(0.45 ** 2, 4)}
+    # a week filed from the lineups as set is a third forecaster, and it stays out of the kickoff view's score
+    by = fc.win_by_source([*recs, _settled("model-as-set", 0.71, 0)])
+    assert by["model"] == {"n": 1, "brier": round(0.45 ** 2, 4)}
+    assert by["model-as-set"] == {"n": 1, "brier": round(0.71 ** 2, 4)}
 
 
 def test_horizon_summary_is_the_drift_test():
@@ -450,6 +483,14 @@ def test_rebuild_is_idempotent_and_places_forecast_blocks():
     assert ("Win probability through the week: filed 0.70; Tue 0.70, Sat 0.67; "
             "last before the first lock 0.66 (change -0.04).") in fourth
     assert fc.rebuild_log(fourth, [rec], START) == fourth
+    # a week filed from the lineups as set says so in the table and in the line below it
+    rec["win_prob_source"] = "model-as-set"
+    rec["model"] = {**rec["model"], "view": "as set", "error": "KeyError: 'slotId'"}
+    fifth = fc.rebuild_log(fourth, [rec], START)
+    assert "| **Win probability (computed for the lineups as set)** | 0.70 |" in fifth
+    assert ("for the lineups as set at issue (us 121.4, them 116.2), because the kickoff view did not run "
+            "(KeyError: 'slotId'). It does not count the moves that managers make before kickoff.") in fifth
+    assert "that will play at kickoff" not in fifth
 
 
 def _week(us_med, opp_med, us, them, half=6.745):

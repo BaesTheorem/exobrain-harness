@@ -31,6 +31,11 @@ sent. FLEX takes any RB, WR or TE, so a late scratch there has the widest
 cover, and while the FLEX player is unlocked a fill can enter through him
 (`espncli.value.flex_route`; the write lane's `swap` makes that route itself).
 
+A fault in the kickoff view stops none of this (2026-12-14). `espn check`
+then reports `horizon_error` and gives the win probability for the lineups
+as set (espncli.cli.kickoff_or_error), and the watch pings once for each
+week and kind of fault (horizon_ping).
+
 Every run also holds the Mac awake across the next lock's ping window, on the
 clock alone and never on whether a problem already exists. See hold_awake() for
 why that window is the only thing sleep actually destroys, and for the limits
@@ -310,6 +315,26 @@ def notify(msg: str, final: bool, dry: bool, ident: str) -> None:
     subprocess.run(args, check=False, capture_output=True, timeout=20)
 
 
+def horizon_ping(d: dict, st: dict, dry: bool) -> bool:
+    """One ping for each week and kind of fault when `espn check` reports
+    `horizon_error`: the kickoff view raised, and the win probability in the
+    check, the forecast and the odds log is the lineups as set until the
+    fault is repaired. The fixes take the lineups as set in every case, so
+    they run as before. True when the ping went out."""
+    err = d.get("horizon_error")
+    if not err:
+        return False
+    key, kind = f"{d.get('week')}:horizon_error", str(err).split(":", 1)[0]
+    if st.get(key) == kind:
+        return False
+    notify(f"Kickoff view failed ({err}). The lineup fixes still run. The win probability is the lineups as set "
+           "until the fault is repaired.", final=False, dry=dry, ident=f"lineup-{d.get('week')}-kickoff-view")
+    if not dry:
+        st[key] = kind
+        save_state(st)
+    return True
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--window", type=int, default=75, help="minutes before lock to ping")
@@ -412,6 +437,8 @@ def main() -> int:
     logged = "" if args.dry_run else oddslog.run(d)
     if logged:
         hold = f"{hold}; {logged}"
+    if horizon_ping(d, st, args.dry_run):
+        print(f"{stamp} PING kickoff view failed: {d.get('horizon_error')}")
     if not problems:
         win = d.get("win") or {}
         odds = f", win {win['p']:.0%}" if win.get("p") is not None else ""

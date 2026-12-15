@@ -16,7 +16,10 @@ and how many starters have locked. `me` and `them` hold one entry for each
 starter ([player id, slot id, mean, ESPN projection, chance to play, tag,
 betting line 0/1, locked 0/1]); they are written when a starter, a tag or a
 slot changed and at least every HEARTBEAT hours, so a reader carries the
-last ones forward.
+last ones forward. When the kickoff view did not run (no capture table, or a
+fault that `espn check` reports as `horizon_error`), `p` is the lineups as
+set and the line says `"view": "as set"`. time_points() leaves such a line
+out, because the drift test is a test of the kickoff view.
 
 What the two logs are for:
 - forecast.py history scores each time point (Brier by day of the week) and
@@ -116,6 +119,8 @@ def record(check: dict, now: datetime | None = None, log: Path | None = None) ->
         "ends": [check.get("win_if_opp_unfixed"), check.get("win_if_opp_fixed")],
         "locked": sum(e[7] for e in me + them), "starters": len(me) + len(them),
     }
+    if win.get("view") != "kickoff":
+        row["view"] = "as set"
     past = [r for r in lines(log) if r.get("week") == week and r.get("opp") == row["opp"]]
     last = past[-1] if past else None
     detail = next((r for r in reversed(past) if "me" in r), None)
@@ -125,7 +130,8 @@ def record(check: dict, now: datetime | None = None, log: Path | None = None) ->
         gap = _hours(last["at"], now)
         moved = abs(float(row["p"]) - float(last["p"]))
         small = moved > 0 or row["p_set"] != last.get("p_set")
-        if not (new_shape or moved >= STEP or (gap >= MIN_GAP and small) or (gap >= HEARTBEAT and live)):
+        flipped = row.get("view") != last.get("view")      # `p` became the other number: write the line now
+        if not (new_shape or flipped or moved >= STEP or (gap >= MIN_GAP and small) or (gap >= HEARTBEAT and live)):
             return False
     if new_shape or (detail is not None and live and _hours(detail["at"], now) >= HEARTBEAT):
         row["me"], row["them"] = me, them
@@ -213,8 +219,10 @@ def run(check: dict) -> str:
 def time_points(rows: list[dict], week: int, opp: int | None = None) -> dict:
     """What the log says about one week before its first lock: `first` and
     `last` (the earliest and latest lines with no starter locked), and
-    `days`, the last such line of each day of the week by name."""
-    pre = [r for r in rows if r.get("week") == week and (opp is None or r.get("opp") == opp) and not r.get("locked")]
+    `days`, the last such line of each day of the week by name. A line
+    whose `p` is the lineups as set is not a time point of the kickoff view."""
+    pre = [r for r in rows if r.get("week") == week and (opp is None or r.get("opp") == opp) and not r.get("locked")
+           and r.get("view") != "as set"]
     days: dict[str, dict] = {}
     for r in pre:
         days[DAYS[datetime.fromisoformat(r["at"]).weekday()]] = r
@@ -232,7 +240,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"week {w}")
         for r in rows:
             if r.get("week") == w:
-                print(f"  {r['at'][:16]}  kickoff view {r['p']:.3f}  as set {r['p_set'] if r['p_set'] is not None else float('nan'):.3f}  "
+                what = "no kickoff view, as set" if r.get("view") == "as set" else "kickoff view"
+                print(f"  {r['at'][:16]}  {what} {r['p']:.3f}  as set {r['p_set'] if r['p_set'] is not None else float('nan'):.3f}  "
                       f"totals {r['mu'][0]} to {r['mu'][1]}  locked {r['locked']}/{r['starters']}" + ("  *" if "me" in r else ""))
     return 0
 

@@ -239,6 +239,16 @@ Follow `fantasy/routines/COMMON.md` first. If today is not Tuesday, stop.
    holes at the league's rate and our pending claims. If your total
    disagrees with the model's, give the reason in the forecast note
    (`forecast note --forecast`). The filed win probability does not move.
+   If the dossier prints "with the lineups AS SET", the kickoff view did not
+   run and `record` files the number under the source `model-as-set`. Do not
+   adjust it. Quote the reason that the dossier gives in the forecast note
+   and in the briefing: the number does not count the moves that managers
+   make before kickoff, and the fault needs a repair in an interactive
+   session. Also run `grep "kickoff view failed"
+   ~/Library/Logs/exobrain/ff-dash-error.log | tail -1`. The line starts
+   with its time. Report it when it is from the last 7 days: the Scorebug
+   publisher runs the view for each game of the league, so a fault can show
+   there in a week when our own matchup has none.
    ESPN is one vote; move off the consensus whenever you have a
    reason the lines could not price when they were set (news after the line
    moved, a role change confirmed by two weeks of volume) and say the reason

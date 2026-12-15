@@ -74,8 +74,10 @@ fifteen minutes before the reports it existed to read.)
    will play, not the lineups as set now. The model draws who is active and
    what each manager does before the locks, at the league's measured rates
    for this hour of the week (`horizon`: `hour`, `k_hole`, `k_up`). `win_set`
-   is the number for the lineups as set now, and the two are equal at the
-   last lock. In each lineup every unlocked starter is a normal around `mean`, 0.75 of
+   is the number for the lineups as set now, and the two are equal after the
+   last lock. If the JSON carries `horizon_error`, the kickoff view raised
+   and `win` is the lineups as set: the swaps do not change, so go on, and
+   quote the error in the log line. In each lineup every unlocked starter is a normal around `mean`, 0.75 of
    the betting market's `market` and 0.25 of ESPN's projection when the
    books post a line (ESPN alone otherwise), with a measured spread by
    position and tier, and starters in the same NFL game correlated as

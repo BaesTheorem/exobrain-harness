@@ -720,17 +720,27 @@ _MIXTURE_KEYS = ("p_play", "fallback_mean", "fallback_rate")
 
 
 def p_active(r: dict) -> float:
-    """The chance that a player takes the field, as known now: 1 once the
-    game has started; 0 on a bye, for an OUT, IR or suspended player and for
-    an empty slot; the measured `p_play` for a player on the injury report
-    (espncli.cli.attach_injury); 0 for a doubtful player with no measured
-    cell, as with_fallbacks() reads that row; and 1 minus `hazard`
-    (espncli.cli.attach_hazard) for a player with no tag."""
-    if not unlocked(r):
+    """The chance that a player takes the field, as known now: 1 with points
+    on the board; 0 on a bye, for an OUT, IR or suspended player and for an
+    empty slot, before the kickoff and after it; 1 once the game has started
+    for a player whom no tag rules out; the measured `p_play` for a player
+    on the injury report (espncli.cli.attach_injury); 0 for a doubtful
+    player with no measured cell, as with_fallbacks() reads that row; and 1
+    minus `hazard` (espncli.cli.attach_hazard) for a player with no tag.
+
+    Until 2026-12-14 the lock was read before the tag. ESPN gives an
+    inactive player 0 points when his game is in progress, but between the
+    scheduled kickoff and that first 0 the row is locked with no points, and
+    it counted at its full projection. On week 15 rosters with the clock
+    moved to Monday 10 PM, a rival's OUT receiver (projection 15.06) put the
+    headline at 0.512 where the lineups as set gave 0.681."""
+    if r.get("actual") is not None:
         return 1.0
     status = r.get("status") or ""
     if r.get("opp") == "BYE" or status in ("OUT", "IR", "SUSP", "EMPTY"):
         return 0.0
+    if r.get("locked"):
+        return 1.0
     if r.get("p_play") is not None:
         return min(1.0, max(0.0, float(r["p_play"])))
     if status == "D":
@@ -881,7 +891,7 @@ def _side(rows: list[dict], counts: dict[int, int], rates: tuple[float, float], 
                 if r.get("wire"):
                     m = float(r["mean"])
                     s = player_sd(r.get("pos", "?"), m)
-                elif r.get("phantom") or (unlocked(r) and (active.get(i, 1.0) <= 0 or i in absent)):
+                elif r.get("phantom") or active.get(i, 1.0) <= 0 or (unlocked(r) and i in absent):
                     m = s = 0.0
                 else:
                     m, s = mom[i]
@@ -916,8 +926,9 @@ def kickoff_view(me: list[dict], opp: list[dict], counts: dict[int, int],
     (espncli.dynamics.rates): with probability k_up the manager sets the best
     lineup and fills every hole the news makes; with k_hole - k_up the manager only
     fills holes; else the lineup stays as it is set now. We are (1, 1):
-    lineup-watch --fix fills a hole at the inactives, and the lineup routine
-    sets the best lineup by this model's mean. For holes that is measured: in
+    lineup-watch --fix fills a hole on sight and applies a swap whose `d_net`
+    is +1 or more, and the lineup routine sets the best lineup by this
+    model's mean. For holes that is measured: in
     the 6 weeks of 2026 with a hole in our lineup at Tuesday 6 PM we gained
     74.9 points against 74.6 open (research/horizon_backtest.py, `ours`). For
     upgrades it has no test yet, because the replay ranks by ESPN's
@@ -929,8 +940,14 @@ def kickoff_view(me: list[dict], opp: list[dict], counts: dict[int, int],
     the worlds; `sd_me`, `sd_opp` and `sd_diff` include the spread between
     worlds.
 
-    At the last lock every rate is 0 by measurement and no player is left to
-    draw, so this is win_prob() of the lineups as set."""
+    After the last lock every rate is 0 by measurement and no player is left
+    to draw, so with points on the board for each starter this is win_prob()
+    of the lineups as set. Between a kickoff and ESPN's first points for a
+    player the two can differ: win_prob() still holds a locked starter with a
+    `p_play` as a mixture with his cover, and here a locked player with no
+    ruling tag is active (p_active). On the week 15 rosters of 2026-12-14
+    with every starter locked and no points that was 0.010 on average and
+    0.023 at most (research/kickoff_clock.py)."""
     mults = mults or {}
     corr = corr or {}
     a = _side(me, counts, me_rates, wire_me or {}, me_key, mults, remaining, corr, f"{seed}|me", draws)
@@ -990,7 +1007,7 @@ def branch_points(rows: list[dict], counts: dict[int, int], wire: dict[int, floa
                 continue
             if r.get("wire"):
                 total += float(r["mean"])
-            elif not r.get("phantom") and not (unlocked(r) and active.get(r.get("id"), 1.0) <= 0):
+            elif not r.get("phantom") and active.get(r.get("id"), 1.0) > 0:
                 total += key(r)
         out.append(total)
     return out[0], out[1], max(out[2], out[1])

@@ -219,7 +219,12 @@ the site by hand.
   projection, with a variance-matched spread by position and tier and
   same-game correlations; locked players are banked. `win_set` is the same
   model on the lineups as set now, with a rival's holes at that manager's
-  bye fix rate (`opp_fix`); the two numbers are equal at the last lock.
+  bye fix rate (`opp_fix`); the two numbers are equal after the last lock.
+  If the JSON carries `horizon_error`, the kickoff view raised: `win` is
+  then the lineups as set, the swaps and the fills are as before, and the
+  fault needs a repair in an interactive session (`cli.kickoff_or_error`;
+  `research/kickoff_clock.py --week N` runs the view through a simulated
+  week). Say so when you quote the number.
   `swaps` (every swap with a positive `d_net`, best first; apply at `d_net`
   +1, at this week's exchange rate from `--leverage`) reads `win_set`.
   `opp_problems` names the rival's holes, and `win_if_opp_fixed` /

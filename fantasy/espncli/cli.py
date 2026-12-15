@@ -400,22 +400,11 @@ def matchup_view(api: Espn, week: int, data: dict, team_id: int) -> dict | None:
         # above, which is what the two become at the last lock; best_swaps
         # and the scorebug stay on it. Without a capture table (first run
         # with ESPN down and no tracked prior) the headline is `win_set`.
+        # It is also `win_set` when the kickoff view raises, and then
+        # `horizon_error` names the fault (kickoff_or_error).
         out["win_set"] = out["win"]
-        hz = horizon(api, week)
-        if hz:
-            ours, theirs = team_id == mine, opp["team_id"] == mine
-            sides = (model_me, opp_rows, slot_counts(data), (1.0, 1.0) if ours else hz["rates"],
-                     (1.0, 1.0) if theirs else hz["rates"])
-            attach_hazard(model_me + opp_rows)
-            kw: dict[str, Any] = {"wire_me": hz["wire"], "wire_opp": hz["wire"], "remaining": rem, "corr": corr,
-                                  "seed": f"{api.season}-{week}-{team_id}", "me_key": mean_rank if ours else espn_rank,
-                                  "opp_key": mean_rank if theirs else espn_rank}
-            out["win"] = kickoff_view(*sides, **kw)
-            out["horizon"] = {"hour": hz["hour"], "k_hole": round(hz["rates"][0], 3), "k_up": round(hz["rates"][1], 3),
-                              "team_weeks": hz["team_weeks"]}
-            if not theirs:
-                out["win_if_opp_fixed"] = kickoff_view(*sides[:4], (1.0, 1.0), **kw)["p"]
-                out["win_if_opp_unfixed"] = kickoff_view(*sides[:4], (0.0, 0.0), **kw)["p"]
+        out.update(kickoff_or_error(api, week, slot_counts(data), team_id, mine, model_me, opp["team_id"],
+                                    opp_rows, rem, corr))
         out["rule"] = variance_line(out["margin"], out["win"]["p"])
         out["points_per_win_pct"] = load_points_per_win_pct(week)
         out["swaps"] = best_swaps(me_rows, opp_rows, mults, remaining=rem, corr=corr,
@@ -607,6 +596,46 @@ def horizon(api: Espn, week: int) -> dict | None:
     return {"rates": r, "hour": round(hour, 1), "wire": wire_cached(api, week), "team_weeks": tab.get("team_weeks", 0)}
 
 
+def kickoff_keys(api: Espn, week: int, counts: dict[int, int], team_id: int, mine: int | None,
+                 me_rows: list[dict], opp_id: int, opp_rows: list[dict], rem: dict, corr: dict) -> dict:
+    """What the kickoff view sets on a matchup: `win` (the headline),
+    `horizon` (the rates and the hour behind it) and, when the other side is
+    a rival, the two ends for that rival. Empty without a capture table. Our
+    own side is priced at (1, 1) and ranked by the blended mean."""
+    hz = horizon(api, week)
+    if not hz:
+        return {}
+    ours, theirs = team_id == mine, opp_id == mine
+    sides = (me_rows, opp_rows, counts, (1.0, 1.0) if ours else hz["rates"], (1.0, 1.0) if theirs else hz["rates"])
+    attach_hazard(me_rows + opp_rows)
+    kw: dict[str, Any] = {"wire_me": hz["wire"], "wire_opp": hz["wire"], "remaining": rem, "corr": corr,
+                          "seed": f"{api.season}-{week}-{team_id}", "me_key": mean_rank if ours else espn_rank,
+                          "opp_key": mean_rank if theirs else espn_rank}
+    out: dict[str, Any] = {"win": kickoff_view(*sides, **kw),
+                           "horizon": {"hour": hz["hour"], "k_hole": round(hz["rates"][0], 3),
+                                       "k_up": round(hz["rates"][1], 3), "team_weeks": hz["team_weeks"]}}
+    if not theirs:
+        out["win_if_opp_fixed"] = kickoff_view(*sides[:4], (1.0, 1.0), **kw)["p"]
+        out["win_if_opp_unfixed"] = kickoff_view(*sides[:4], (0.0, 0.0), **kw)["p"]
+    return out
+
+
+def kickoff_or_error(api: Espn, week: int, counts: dict[int, int], team_id: int, mine: int | None,
+                     me_rows: list[dict], opp_id: int, opp_rows: list[dict], rem: dict, corr: dict) -> dict:
+    """kickoff_keys(), or only `horizon_error` when it raises. bin/lineup-watch
+    fills a hole at the inactives from the same check that carries the win
+    probability, so a fault in the kickoff view must cost the headline (it
+    stays the lineups as set) and not the fill. The watch pings on the key,
+    forecast.py labels the number and the odds log marks the line. An ESPN
+    failure is a SystemExit and passes through, as at every other call."""
+    try:
+        return kickoff_keys(api, week, counts, team_id, mine, me_rows, opp_id, opp_rows, rem, corr)
+    except Exception as e:  # noqa: BLE001 -- any fault here must leave the check, and the fill that reads it, alive
+        err = f"{type(e).__name__}: {e}"[:200]
+        print(f"kickoff view failed, the lineups as set stand: {err}", file=sys.stderr)
+        return {"horizon_error": err}
+
+
 def lineup_problems(rows: list[dict]) -> list[dict]:
     """Starters who will score zero unless someone acts: OUT, IR, suspended,
     doubtful, on bye, an empty slot, or already zeroed. Used for both sides
@@ -710,6 +739,8 @@ def print_win(out: dict, indent: str = "") -> None:
     if not w:
         return
     print(f"{indent}Win probability {w['p']:.0%}  (us {w['mu_me']} sd {w['sd_me']}, them {w['mu_opp']} sd {w['sd_opp']})")
+    if out.get("horizon_error"):
+        print(f"{indent}  the lineups as set: the kickoff view failed ({out['horizon_error']})")
     hz, ws = out.get("horizon"), out.get("win_set")
     if hz and ws and w.get("view") == "kickoff" and (ws["p"], ws["mu_me"], ws["mu_opp"]) != (w["p"], w["mu_me"], w["mu_opp"]):
         print(f"{indent}  the lineups that will play at kickoff; as set now {ws['p']:.0%} "
@@ -967,6 +998,7 @@ def cmd_check(api: Espn, args: argparse.Namespace) -> None:
            "slot_order": order,
            "win": mv.get("win") if mv else None, "win_set": mv.get("win_set") if mv else None,
            "horizon": mv.get("horizon") if mv else None, "swaps": mv.get("swaps") if mv else None,
+           "horizon_error": mv.get("horizon_error") if mv else None,
            "opp_problems": mv.get("opp_problems") if mv else None,
            "win_if_opp_unfixed": mv.get("win_if_opp_unfixed") if mv else None,
            "win_if_opp_fixed": mv.get("win_if_opp_fixed") if mv else None,

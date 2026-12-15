@@ -56,7 +56,10 @@ INVARIANTS:
   a direction that was known on Tuesday (research/horizon_backtest.py; the
   playbook's Corrections ledger has the numbers). A disagreement with the
   model is a line in the forecast note, which the review can score; it is
-  never a second number.
+  never a second number. When the kickoff view did not run (no capture
+  table, or a fault that `espn check` reports as `horizon_error`), the
+  dossier says so and `record` files the number for the lineups as set
+  under the source `model-as-set`, which `history` scores apart.
 - The player lines, the two totals and the standing are MIST's judgment.
   The baseline is a yardstick for them, never a substitute, and `record`
   refuses a forecast that is missing them.
@@ -637,7 +640,7 @@ def model_block(mv: dict) -> dict | None:
             "our_total": w.get("mu_me"), "our_sd": w.get("sd_me"), "opp_total": w.get("mu_opp"), "opp_sd": w.get("sd_opp"),
             "margin_sd": w.get("sd_diff"), "as_set": (mv.get("win_set") or {}).get("p"), "horizon": mv.get("horizon"),
             "if_opp_unfixed": mv.get("win_if_opp_unfixed"), "if_opp_fixed": mv.get("win_if_opp_fixed"),
-            "pending_claims": mv.get("pending_claims")}
+            "pending_claims": mv.get("pending_claims"), "error": mv.get("horizon_error")}
 
 
 def held(p: float) -> float:
@@ -737,7 +740,9 @@ def render_dossier(d: dict) -> None:
         hz = m.get("horizon") or {}
         rates = (f"; the league fills holes at {hz['k_hole']:.2f} and upgrades at {hz['k_up']:.2f} from hour {hz['hour']:.0f} of the week"
                  if hz.get("k_hole") is not None else "")
-        print(f"     {m['win_prob']:.3f}  with the lineups that will play at kickoff: us {m['our_total']} (sd {m['our_sd']}), "
+        basis = ("with the lineups that will play at kickoff" if m.get("view") == "kickoff" else
+                 f"with the lineups AS SET, because the kickoff view did not run ({m.get('error') or 'no capture table'})")
+        print(f"     {m['win_prob']:.3f}  {basis}: us {m['our_total']} (sd {m['our_sd']}), "
               f"them {m['opp_total']} (sd {m['opp_sd']}){rates}")
         if m.get("as_set") is not None:
             print(f"     lineups as set now {m['as_set']:.3f}; if the rival fixes nothing {m.get('if_opp_unfixed')}, "
@@ -773,6 +778,10 @@ def interval_ok(p50: list, p90: list) -> bool:
 
 
 WIN_PROB_SLACK = 0.0051   # a forecast that repeats the model's number to two places is not an override
+# `win_prob_source` of a computed forecast: the kickoff view, or the lineups
+# as set in a week when the kickoff view did not run. Any other source is a
+# number that MIST stated by hand (through week 14 of 2026).
+COMPUTED = {"model": "computed", "model-as-set": "computed for the lineups as set"}
 
 
 def validate_forecast(f: dict, roster_names: list[str], model_p: float | None = None) -> list[str]:
@@ -860,7 +869,7 @@ def record(api: Espn, forecast: dict, dossier: dict) -> Path:
         "team_id": dossier["team_id"], "team": dossier["team"],
         "opponent": dossier["opponent"], "opponent_id": dossier["opponent_id"],
         "forecast": forecast,
-        "win_prob_source": "model",
+        "win_prob_source": "model" if model.get("view") == "kickoff" else "model-as-set",
         "model": {**model, "built": dossier.get("built")},
         "baseline": dossier["baseline"],
         "sources": {"ok": dossier["sources_ok"], "failed": dossier["sources_failed"]},
@@ -1062,7 +1071,7 @@ def render_settled(rec: dict) -> None:
     s = rec["settled"]
     r = s["result"]
     print(f"{rec['team']} -- week {rec['week']} review (settled {s['settled_at']})")
-    who = "computed" if r.get("win_prob_source") == "model" else "judged"
+    who = COMPUTED.get(r.get("win_prob_source"), "judged")
     print(f"  result: {'WON' if r['won'] else 'LOST'} {r['us']:.1f} to {r['them']:.1f} vs {rec['opponent']}   "
           f"win prob {r['mist_win_prob']} ({who}, Brier {r['mist_brier']})   baseline {r['baseline_win_prob']} (Brier {r['baseline_brier']})")
     hz = s.get("horizon")
@@ -1138,7 +1147,7 @@ def horizon_summary(settled: list[dict]) -> dict:
 
 def render_horizon(settled: list[dict]) -> None:
     by = win_by_source(settled)
-    names = {"judgment": "stated by hand", "model": "computed"}
+    names = {"judgment": "stated by hand", **COMPUTED}
     print("  win probability by source: " + "; ".join(f"{names.get(k, k)} Brier {v['brier']:.3f} on {v['n']} weeks"
                                                       for k, v in sorted(by.items())))
     hs = horizon_summary(settled)
@@ -1164,7 +1173,7 @@ def render_history(recs: list[dict]) -> None:
         result = ("W" if res["won"] else "L") + f" {res['us']:.0f}-{res['them']:.0f}"
         print(f"  {r['week']:4} {result:10} "
               f"{c['mist']['cov50']:10.2f} {c['mist']['cov90']:6.2f} {c['mist']['mae']:6.2f} {res['mist_brier']:6.3f}"
-              f"{'c' if res.get('win_prob_source') == 'model' else ' '} "
+              f"{ {'model': 'c', 'model-as-set': 's'}.get(res.get('win_prob_source'), ' ')} "
               f"{c['baseline']['cov50']:10.2f} {c['baseline']['cov90']:6.2f} {c['baseline']['mae']:6.2f} {res['baseline_brier'] if res['baseline_brier'] is not None else float('nan'):6.3f}  "
               f"#{st['rank']} {st['mist']['where']}/{st['baseline']['where']}")
     settled = [r for r in recs if r.get("settled")]
@@ -1343,14 +1352,21 @@ def render_forecast_md(rec: dict) -> str:
     out.append(f"| **Our total** | {tt['median']:g} | {fmt_iv(tt['p50'])} | {fmt_iv(tt['p90'])} | {bq.get('q25', '')} to {bq.get('q75', '')} |")
     bq = b.get("opp_total") or {}
     out.append(f"| **{rec['opponent']}** | {ot['median']:g} | {fmt_iv(ot['p50'])} | {fmt_iv(ot['p90'])} | {bq.get('q25', '')} to {bq.get('q75', '')} |")
-    computed = rec.get("win_prob_source") == "model"
-    out.append(f"| **Win probability{' (computed)' if computed else ''}** | {f['win_prob']:.2f} | | | {b.get('win_prob', '')} |")
+    src = rec.get("win_prob_source")
+    how = f" ({COMPUTED[src]})" if src in COMPUTED else ""
+    out.append(f"| **Win probability{how}** | {f['win_prob']:.2f} | | | {b.get('win_prob', '')} |")
     rq = b.get("rank") or {}
     out.append(f"| **Standing after the week** | {st['median']} | {fmt_iv(st['p50'])} | {fmt_iv(st['p90'])} | {rq.get('q25', '')} to {rq.get('q75', '')} |")
     out.append(f"| **P(first) / P(top two)** | {st['p_first']:.2f} / {st['p_top2']:.2f} | | | {b.get('p_first', '')} / {b.get('p_top2', '')} |")
     out.append("")
     m = rec.get("model") or {}
-    if computed and m.get("our_total") is not None:
+    if src == "model-as-set" and m.get("our_total") is not None:
+        out.append(f"The win probability is the lineup model's for the lineups as set at issue "
+                   f"(us {m['our_total']:g}, them {m['opp_total']:g}), because the kickoff view did not run "
+                   f"({m.get('error') or 'no capture table'}). It does not count the moves that managers make "
+                   f"before kickoff.")
+        out.append("")
+    if src == "model" and m.get("our_total") is not None:
         ends = (f" If the rival fixes nothing {m['if_opp_unfixed']:.2f}, if the rival fixes all {m['if_opp_fixed']:.2f}."
                 if m.get("if_opp_unfixed") is not None and m.get("if_opp_fixed") is not None else "")
         as_set = f" The lineups as set at issue: {m['as_set']:.2f}." if m.get("as_set") is not None else ""

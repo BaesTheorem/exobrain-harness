@@ -90,12 +90,24 @@ week. Then it fits the share of the open points that rivals gain by
 kickoff: 0.95 of the points in holes and 0.67 of those in upgrades at
 Tuesday 6 PM, and 0 after Sunday 3 PM. Only a team-week with a game counts,
 because one of the 13 teams is idle each week. `win_set` in the JSON is the
-number for the lineups as set, and the two numbers are equal at the last
-lock. The tracked file `espncli/capture_prior.json` holds the rates as sums
-with no team id, for a fresh clone and for the cloud run. `python3 -m
-espncli.dynamics prior` writes it again. Tests: `pytest
-tests/test_fantasy_kickoff.py`. The backtest is
-`research/horizon_backtest.py`.
+number for the lineups as set. The two numbers are equal after the last
+lock, when ESPN shows points for each starter. The tracked file
+`espncli/capture_prior.json` holds the rates as sums with no team id, for a
+fresh clone and for the cloud run. `python3 -m espncli.dynamics prior`
+writes it again. Tests: `pytest tests/test_fantasy_kickoff.py`. The backtest
+is `research/horizon_backtest.py`. `research/kickoff_clock.py --week N` runs
+the view on the live rosters at ten simulated moments of a week: run it
+after a change to the view.
+
+**A fault in the kickoff view does not stop the check**
+(`cli.kickoff_or_error`). The check, the swaps and the watch's lineup fixes
+read the lineups as set, so they run as before. `win` and the two ends are
+then the numbers for the lineups as set, and `horizon_error` in the JSON
+names the fault.
+The lineup watch sends one alert for each week and kind of fault. The odds
+log marks the line `"view": "as set"` and keeps it out of the drift test.
+`forecast record` files the number under the source `model-as-set`, and
+`forecast history` scores that source apart from `model`.
 
 ## Tool 3: `bin/espn-tx` (the one that writes)
 
@@ -529,3 +541,14 @@ The dashboard runs in the cloud: see `scorebug/README.md`. `bin/ff-dash`
 (launchd `com.exobrain.ff-dash`) is now the Mac's publisher of the model
 snapshot, and <http://127.0.0.1:5023> redirects to the cloud app. Design
 tokens are in `dashboard/DESIGN.md`.
+
+A snapshot run can exit 0 and still report a fault that it survived: the
+kickoff view raised in a game (that game then shows the lineups as set), or
+the season table or the Wire analysis was skipped. The publisher writes one
+line to `~/Library/Logs/exobrain/ff-dash-error.log` when such a fault
+appears and one when the faults clear, and <http://127.0.0.1:5023/status>
+holds the current ones in `faults`. A kickoff-view fault also sends one
+banner and one Discord DM for each kind of fault in a fantasy week. No run
+ends the publisher thread: a snapshot that passes its 600 s timeout is
+logged and the next run goes out. Tests: `pytest
+tests/test_fantasy_dashboard.py`.

@@ -1,6 +1,7 @@
 """The kickoff view: fantasy/espncli/value.py (kickoff_view and its parts),
 espncli/dynamics.py (the capture rates), espncli/oddslog.py (the odds log),
-ffmodel/hazard.py (lookup) and the final-report time in espncli/cli.py.
+ffmodel/hazard.py (lookup), the final-report time in espncli/cli.py, and
+what a fault in the kickoff view is permitted to cost (cli.kickoff_or_error).
 
 Until 2026-12-14 a week's win probability was stated from the two lineups as
 set on Tuesday, and it fell toward the rival before kickoff. The kickoff
@@ -11,10 +12,15 @@ roster whose answer is arithmetic, in both directions, and the view must
 give win_prob() back when nobody can act and nobody is in doubt. No network.
 """
 
+import argparse
+import copy
+import importlib.machinery
+import importlib.util
 import json
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -22,7 +28,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "fantasy"))
 
 from espncli import cli, dynamics, oddslog, value  # noqa: E402
-from espncli.client import TZ  # noqa: E402
+from espncli.client import TZ, EspnError  # noqa: E402
 from ffmodel import hazard  # noqa: E402
 
 COUNTS = {0: 1, 2: 2, 4: 2, 6: 1, 23: 1, 16: 1, 17: 1, 20: 7, 21: 1}
@@ -118,6 +124,9 @@ def test_p_active_reads_what_is_known_now():
     # once the game has started there is nothing left to draw
     assert value.p_active(row(1, "WR", 4, 10.0, status="Q", p_play=0.5, locked=True)) == 1.0
     assert value.p_active(row(1, "WR", 4, 10.0, status="OUT", actual=0.0)) == 1.0
+    # a tag that rules a player out holds after the kickoff too, until ESPN posts his points
+    for st in ("OUT", "IR", "SUSP"):
+        assert value.p_active(row(1, "WR", 4, 10.0, status=st, locked=True)) == 0.0
     assert value.p_active(row(1, "WR", 4, 10.0, p_play=1.4)) == 1.0
     assert value.p_active(row(1, "WR", 4, 10.0, hazard=1.7)) == 0.0
 
@@ -145,6 +154,10 @@ def test_branch_points_are_as_set_holes_filled_and_best():
     # the bench back (16) covers the receiver's hole through FLEX: 109. The best lineup starts that back at RB,
     # the bench receiver (11) at WR and the third back (12) at FLEX: 110.
     assert value.branch_points(both, COUNTS) == pytest.approx((93.0, 109.0, 110.0))
+    # a ruled-out starter whose game has started counts nothing, and nobody can take a locked slot
+    late = lineup() + [row(201, "WR", 20, 9.0)]
+    late[3].update(status="OUT", locked=True)
+    assert value.branch_points(late, COUNTS) == pytest.approx((93.0, 93.0, 93.0))
 
 
 def test_a_hole_is_covered_through_flex_only_when_the_flex_player_can_move():
@@ -325,6 +338,27 @@ def test_at_the_lock_the_view_is_the_lineups_as_set():
     me[6].update(actual=None, locked=False)
     assert value.kickoff_view(me, opp, COUNTS, me_rates=(0.0, 0.0))["mu_me"] == 100.0
     assert value.kickoff_view(me, opp, COUNTS)["mu_me"] == 120.0
+
+
+def test_a_ruled_out_starter_is_a_zero_after_his_kickoff_too():
+    # Between the scheduled kickoff and ESPN's first points a row is locked with no points.
+    me, opp = lineup(100), lineup(300)
+    for r in me + opp:
+        r["locked"] = True
+    opp[3]["status"] = "OUT"                          # the receiver worth 15: inactive, and never replaced
+    got = value.kickoff_view(me, opp, COUNTS, opp_rates=(1.0, 1.0))
+    want = value.win_prob(me, opp)
+    assert got["mu_opp"] == want["mu_opp"] == 93.0
+    assert {k: got[k] for k in KEYS} == {k: want[k] for k in KEYS}
+    # nobody takes the slot: it is locked, whatever the bench holds and whatever the rates are
+    opp.append(row(401, "WR", 20, 14.0))
+    assert value.kickoff_view(me, opp, COUNTS, opp_rates=(1.0, 1.0))["mu_opp"] == 93.0
+    # with points on the board the points count, tag or no tag
+    opp[3]["actual"] = 4.0
+    assert value.kickoff_view(me, opp, COUNTS, opp_rates=(1.0, 1.0))["mu_opp"] == 97.0
+    # and a questionable starter whose game has started plays
+    opp[4].update(status="Q", p_play=0.5)
+    assert value.kickoff_view(me, opp, COUNTS, opp_rates=(1.0, 1.0))["mu_opp"] == 97.0
 
 
 # ---- the capture rates (espncli.dynamics) -----------------------------------
@@ -748,7 +782,8 @@ T0 = datetime(2026, 12, 22, 18, 0, tzinfo=TZ)        # a Tuesday
 
 
 def check(p=0.60, p_set=0.70, me=None, them=None, week=16, opp=7):
-    return {"week": week, "win": {"p": p, "mu_me": 120.0, "mu_opp": 115.0, "sd_diff": 33.0}, "win_set": {"p": p_set},
+    return {"week": week, "win": {"p": p, "mu_me": 120.0, "mu_opp": 115.0, "sd_diff": 33.0, "view": "kickoff"},
+            "win_set": {"p": p_set},
             "horizon": {"hour": 18.0, "k_hole": 0.868, "k_up": 0.576, "team_weeks": 144},
             "win_if_opp_unfixed": 0.74, "win_if_opp_fixed": 0.55,
             "odds": {"season": 2026, "opp": opp, "me": me or [[1, 0, 20.0, 19.5, 0.958, "", 1, 0]],
@@ -881,6 +916,36 @@ def test_time_points_stop_at_the_first_lock():
     assert oddslog.time_points(rows, 14, 7) == {"first": None, "last": None, "days": {}}
 
 
+def as_set(c):
+    """The check that `espn check` gives when the kickoff view did not run:
+    the headline is the as-set number, and there is no `horizon`."""
+    return {**c, "win": {"p": c["win_set"]["p"], "mu_me": 124.0, "mu_opp": 109.0, "sd_diff": 33.0}, "horizon": None,
+            "horizon_error": "KeyError: 'slotId'"}
+
+
+def test_a_line_that_is_the_lineups_as_set_says_so_and_is_written_at_once(tmp_path):
+    log = tmp_path / "odds-2026.jsonl"
+    assert oddslog.record(check(p=0.60, p_set=0.60), T0, log)
+    # 15 minutes later the same number comes from the lineups as set: inside MIN_GAP, and a line all the same
+    assert oddslog.record(as_set(check(p=0.60, p_set=0.60)), hours(0.25), log) is True
+    assert oddslog.record(as_set(check(p=0.60, p_set=0.60)), hours(0.5), log) is False     # idempotent in that state too
+    assert oddslog.record(check(p=0.60, p_set=0.60), hours(0.75), log) is True            # and the way back is a line
+    rows = oddslog.lines(log)
+    assert [r.get("view") for r in rows] == [None, "as set", None]
+    assert rows[1]["hour"] is None and rows[1]["k"] == [None, None]
+
+
+def test_time_points_leave_out_a_line_that_is_the_lineups_as_set():
+    def line(at_, p, **kw):
+        return {"at": at_, "week": 16, "opp": 7, "p": p, "locked": 0, **kw}
+
+    rows = [line("2026-12-22T18:00-06:00", 0.58), line("2026-12-23T09:00-06:00", 0.71, view="as set"),
+            line("2026-12-24T19:00-06:00", 0.72, view="as set")]
+    tp = oddslog.time_points(rows, 16, 7)
+    assert tp["first"]["p"] == 0.58 and tp["last"]["p"] == 0.58 and set(tp["days"]) == {"Tue"}
+    assert oddslog.time_points(rows[1:], 16, 7) == {"first": None, "last": None, "days": {}}
+
+
 def test_run_writes_on_the_mac_only_and_never_stops_the_watch(tmp_path, monkeypatch):
     monkeypatch.setattr(oddslog, "LOG", tmp_path)
     monkeypatch.setattr(oddslog, "snapshot_due", lambda *a, **kw: False)
@@ -994,3 +1059,201 @@ def test_attach_hazard_sets_the_level_for_the_time_and_skips_who_needs_none(monk
 
 def test_no_horizon_under_the_suites_switch():
     assert cli.horizon(NoEspn(), 16) is None
+
+
+# ---- a fault in the kickoff view (cli.kickoff_or_error) ---------------------
+# bin/lineup-watch fills a hole at the inactives from the same `espn check`
+# that carries the win probability. A fault in the kickoff view is permitted
+# to cost the headline, which stays the lineups as set. It is not permitted
+# to cost the check.
+
+HZ = {"rates": (0.9, 0.5), "hour": 18.0, "wire": {}, "team_weeks": 133}
+
+
+class Entries(list):
+    """A roster's entries in these tests: no entry, and the team they are for."""
+
+    def __init__(self, tid: int):
+        super().__init__()
+        self.tid = tid
+
+
+API: Any = SimpleNamespace(season=2026, roster_entries=lambda data, tid: Entries(tid), my_team_id=lambda data: 12,
+                           pro_teams=dict, league=lambda *views, period=None: DATA,
+                           resolve_team=lambda data, team: DATA["teams"][0])
+DATA = {"schedule": [{"matchupPeriodId": 16, "id": 3, "home": {"teamId": 12}, "away": {"teamId": 7}}],
+        "teams": [{"id": 12, "name": "Us"}, {"id": 7, "name": "Them"}],
+        "settings": {"rosterSettings": {"lineupSlotCounts": {str(k): v for k, v in COUNTS.items()}}}}
+
+
+def rival():
+    """A rival with a bye at RB and a bench RB who can fill it."""
+    rows = lineup(200)
+    bye(rows[1])
+    return [*rows, row(210, "RB", 20, 11.0)]
+
+
+def boom(*a, **kw):
+    raise KeyError("slotId")
+
+
+def keys(mine=12):
+    return cli.kickoff_or_error(API, 16, COUNTS, 12, mine, lineup(), 7, rival(), {}, {})
+
+
+def test_the_kickoff_keys_are_the_headline_the_rates_and_the_two_ends(monkeypatch):
+    monkeypatch.setattr(cli, "horizon", lambda api, week: HZ)
+    out = keys()
+    assert set(out) == {"win", "horizon", "win_if_opp_fixed", "win_if_opp_unfixed"}
+    assert out["win"]["view"] == "kickoff"
+    assert out["horizon"] == {"hour": 18.0, "k_hole": 0.9, "k_up": 0.5, "team_weeks": 133}
+    assert out["win_if_opp_fixed"] < out["win"]["p"] < out["win_if_opp_unfixed"]
+    # seen from the rival's side the other team is us, and what we fix is not a question
+    assert set(keys(mine=7)) == {"win", "horizon"}
+
+
+def test_our_side_is_priced_at_rate_one_and_a_rival_at_the_leagues_rates(monkeypatch):
+    seen = []
+
+    def view(me, opp, counts, rates_me, rates_opp, **kw):
+        seen.append((rates_me, rates_opp, kw["me_key"], kw["opp_key"], kw["seed"]))
+        return {"p": 0.5, "view": "kickoff"}
+
+    monkeypatch.setattr(cli, "horizon", lambda api, week: HZ)
+    monkeypatch.setattr(cli, "kickoff_view", view)
+    keys()                                                                  # team 12 is ours, against team 7
+    assert seen[0] == ((1.0, 1.0), (0.9, 0.5), cli.mean_rank, cli.espn_rank, "2026-16-12")
+    assert [(a, b) for a, b, *_ in seen[1:]] == [((1.0, 1.0), (1.0, 1.0)), ((1.0, 1.0), (0.0, 0.0))]   # the ends move the rival alone
+    seen.clear()
+    keys(mine=7)                                                            # the same matchup from the rival's side
+    assert seen == [((0.9, 0.5), (1.0, 1.0), cli.espn_rank, cli.mean_rank, "2026-16-12")]
+    seen.clear()
+    keys(mine=3)                                                            # two rivals
+    assert seen[0][:4] == ((0.9, 0.5), (0.9, 0.5), cli.espn_rank, cli.espn_rank)
+
+
+def test_a_fault_in_the_kickoff_view_leaves_its_name_and_nothing_else(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "horizon", lambda api, week: HZ)
+    monkeypatch.setattr(cli, "kickoff_view", boom)
+    assert keys() == {"horizon_error": "KeyError: 'slotId'"}
+    assert "kickoff view failed, the lineups as set stand: KeyError: 'slotId'" in capsys.readouterr().err
+
+
+def test_a_fault_in_the_rates_is_caught_and_an_espn_failure_passes_through(monkeypatch):
+    def fault(api, week):
+        raise ZeroDivisionError("division by zero")
+
+    def down(api, week):
+        raise EspnError("espn: 503")
+
+    monkeypatch.setattr(cli, "horizon", fault)
+    assert keys() == {"horizon_error": "ZeroDivisionError: division by zero"}
+    monkeypatch.setattr(cli, "horizon", down)
+    with pytest.raises(SystemExit):
+        keys()
+
+
+def test_no_capture_table_is_no_keys_and_no_error(monkeypatch):
+    monkeypatch.setattr(cli, "horizon", lambda api, week: None)
+    assert keys() == {}
+
+
+def league(monkeypatch, ours, fault=None):
+    """A week 16 league of two planted rosters, team 12 (`ours`) at home
+    against rival(), with every ESPN read of cli.matchup_view and
+    cli.cmd_check stubbed (API, DATA)."""
+    sides = {12: ours, 7: rival()}
+    monkeypatch.setattr(cli, "side_entries", lambda api, data, side: (Entries(side["teamId"]), "lineup"))
+    monkeypatch.setattr(cli, "roster_rows", lambda api, entries, week: copy.deepcopy(sides[entries.tid]))
+    monkeypatch.setattr(cli, "bye_hole_counts_cached", lambda api, week: {})
+    monkeypatch.setattr(cli, "pending_claims", lambda api, week: None)
+    monkeypatch.setattr(cli, "wire_cached", lambda api, week: {})
+    monkeypatch.setattr(cli, "horizon", lambda api, week: HZ)
+    monkeypatch.setattr(cli, "kickoff_view", fault or value.kickoff_view)
+
+
+def matchup(monkeypatch, fault=None):
+    league(monkeypatch, lineup(), fault)
+    m = cli.matchup_view(API, 16, DATA, 12)
+    assert m is not None
+    return m
+
+
+def test_the_matchups_headline_is_the_kickoff_view_beside_the_lineups_as_set(monkeypatch):
+    m = matchup(monkeypatch)
+    assert m["win"]["view"] == "kickoff" and "horizon_error" not in m
+    assert m["win_set"].get("view") is None and m["win_set"]["p"] != m["win"]["p"]
+    assert m["horizon"]["k_hole"] == 0.9
+    assert m["win_if_opp_fixed"] < m["win"]["p"] < m["win_if_opp_unfixed"]
+
+
+def test_a_fault_in_the_kickoff_view_costs_the_headline_and_not_the_check(monkeypatch):
+    good = matchup(monkeypatch)
+    m = matchup(monkeypatch, boom)
+    assert m["horizon_error"] == "KeyError: 'slotId'" and "horizon" not in m
+    assert m["win"] is m["win_set"] and m["win"]["p"] == good["win_set"]["p"]
+    # the ends are the as-set ones, and what the fixes read is whole
+    assert m["win_if_opp_fixed"] < m["win"]["p"] < m["win_if_opp_unfixed"]
+    assert [p["kind"] for p in m["opp_problems"]] == ["BYE"]
+    assert m["swaps"] == good["swaps"] and m["rule"] and m["opp_fix"] == good["opp_fix"]
+
+
+def checked(monkeypatch, capsys, fault=None, as_json=True):
+    """`espn check` for a lineup of ours with an OUT starter at RB and a
+    bench RB who can take the slot: the JSON, or the text."""
+    ours = [*lineup(), row(110, "RB", 20, 11.0)]
+    ours[1]["status"] = "OUT"
+    for r in ours:
+        r["kick"] = "Sun 12:00 PM"
+    league(monkeypatch, ours, fault)
+    cli.cmd_check(API, argparse.Namespace(week=16, team=None, json=as_json))
+    out = capsys.readouterr().out
+    return json.loads(out) if as_json else out
+
+
+def test_the_check_lists_the_hole_and_its_fill_with_or_without_the_kickoff_view(monkeypatch, capsys):
+    good = checked(monkeypatch, capsys)
+    assert good["horizon_error"] is None and good["win"]["view"] == "kickoff" and good["horizon"]["k_hole"] == 0.9
+    bad = checked(monkeypatch, capsys, boom)
+    assert bad["horizon_error"] == "KeyError: 'slotId'" and bad["horizon"] is None
+    assert bad["win"] == bad["win_set"] == good["win_set"]
+    # what bin/lineup-watch --fix reads is the same in both
+    assert [(p["kind"], p["slot"], p["player"]) for p in bad["problems"]] == [("OUT", "RB", "P102")]
+    assert bad["problems"][0]["fix"].startswith("swap in P110 (")
+    assert bad["problems"] == good["problems"] and bad["swaps"] == good["swaps"]
+    assert bad["odds"]["me"] == good["odds"]["me"]
+    # and the text says which number the reader has
+    text = checked(monkeypatch, capsys, boom, as_json=False)
+    assert "the lineups as set: the kickoff view failed (KeyError: 'slotId')" in text and "swap in P110 (" in text
+    assert "kickoff view failed" not in checked(monkeypatch, capsys, as_json=False)
+
+
+def watch():
+    path = Path(__file__).resolve().parent.parent / "fantasy" / "bin" / "lineup-watch"
+    loader = importlib.machinery.SourceFileLoader("lineup_watch_k", str(path))
+    spec = importlib.util.spec_from_loader("lineup_watch_k", loader)
+    assert spec is not None
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def test_the_watch_pings_once_for_a_week_and_a_kind_of_fault(monkeypatch):
+    mod = watch()
+    sent, saved = [], []
+    monkeypatch.setattr(mod, "notify", lambda msg, final, dry, ident: sent.append((msg, final, dry, ident)))
+    monkeypatch.setattr(mod, "save_state", lambda st: saved.append(dict(st)))
+    st: dict = {}
+    assert mod.horizon_ping({"week": 16, "horizon_error": None}, st, False) is False and not sent     # no fault, no ping
+    d = {"week": 16, "horizon_error": "KeyError: 'slotId'"}
+    assert mod.horizon_ping(d, st, False) is True
+    assert "KeyError: 'slotId'" in sent[0][0] and sent[0][1:] == (False, False, "lineup-16-kickoff-view")
+    assert saved == [{"16:horizon_error": "KeyError"}]
+    # the same kind of fault with other words is the same fault, 15 minutes later
+    assert mod.horizon_ping({"week": 16, "horizon_error": "KeyError: 'opp'"}, st, False) is False
+    assert mod.horizon_ping({"week": 16, "horizon_error": "TypeError: no"}, st, False) is True       # a new kind
+    assert mod.horizon_ping({"week": 17, "horizon_error": "TypeError: no"}, st, False) is True       # a new week
+    assert len(sent) == 3
+    # a dry run says what it would send and keeps no state
+    dry: dict = {}
+    assert mod.horizon_ping(d, dry, True) is True and dry == {} and sent[-1][2] is True and len(saved) == 3
