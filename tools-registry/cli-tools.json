@@ -953,6 +953,14 @@
     "notes": "KC Urbex forum: index site reports to Obsidian (Areas/Adventure & Creativity/Urbex), sync board meetups to Google Calendar. Account is Tier 1, so only f=30 and f=109 are visible; the archive is gated and Tier 2 is granted socially at meetups. Watcher: com.exobrain.kcurbex-watch, every 12h."
   },
   {
+    "name": "kickoff_clock",
+    "command": "cd fantasy && python3 research/kickoff_clock.py --week N",
+    "repo_dir": "~/Documents/Exobrain harness/fantasy",
+    "source": "built",
+    "added": "2026-12-14",
+    "notes": "Reads ESPN with the stored cookies, writes nothing. About 60 s for 120 matchups. It replaces cli.now and cli.find_matchup in its own process. The rosters do not change in the trial, so the kickoff number falls to the lineups as set near the end of the simulated week. Exit 1 when a matchup raised or reported horizon_error."
+  },
+  {
     "name": "lane-runlog",
     "command": "python3 job-search/runlog.py wrap dice -- python3 job-search/dice.py \"IT analyst\" --days 3",
     "repo_dir": "~/Documents/Exobrain harness/job-search",
