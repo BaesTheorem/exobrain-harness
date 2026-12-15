@@ -157,6 +157,7 @@ Furthermore, never build graphics or any other assets from scratch what you can 
 | [hls.js](https://github.com/video-dev/hls.js) | HLS (`.m3u8`) video playback in browsers without native HLS. Use the `hls.light` build. Added 2026-10-24 for a local video web app | Apache-2.0 |
 | [Plotly.js](https://github.com/plotly/plotly.js) | Interactive 3D scatter and surface charts (WebGL), for a chart that needs a third axis. Observable Plot stays the default for 2D. Added 2026-11-06 for the KC side-business Pareto frontiers (v4.2.0 released 2026-10-29) | MIT |
 | [inapp-spy](https://github.com/shalanah/inapp-spy) | Finds a browser inside another app (Facebook, Instagram, LinkedIn web views), where a web app cannot install. No UI. Added 2026-11-24 for the Home Screen offer of Switchboard KC. v5.0.10 released 2026-06-14 and no commit since, so check upstream again before the next use | MIT |
+| [fflate](https://github.com/101arrowz/fflate) | Gzip, zlib and zip in the browser with no wait: synchronous calls, for a page that cannot use the asynchronous `CompressionStream` at each place. Vendor the UMD build (34 kB), and wrap it so that it sets `window.fflate`. Added 2026-12-15 for the saved file of the D&D sheet. v0.8.4 released 2026-12-07, one maintainer | MIT |
 
 Retired, do not cite in new work: material-web (maintenance mode), Shoelace (sunset, replaced by Web Awesome), Pico CSS (archived). Before you adopt a library that is not on this list, check that its upstream is alive and that people, not a generator, wrote it, then add it here.
 
