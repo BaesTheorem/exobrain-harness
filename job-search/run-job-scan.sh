@@ -54,8 +54,24 @@ fi
 # on those mornings while the API was not, so the gate passed and the run died
 # anyway. Probing the API is also safe now: wait-for-network.sh dropped its -f
 # flag, so a 401 from an unauthenticated probe counts as reachable.
+# Catch-up (2026-12-15): the plist fires several slots a day. The first run
+# that completes stamps today's date here, and later slots exit at once. Before
+# this, one 09:00 slot that found no network skipped the whole day (12/15), and
+# the morning briefing then tried to kickstart the job (the guard refused).
+# Lanes read a 3-day window, so a scan after a gap still covers the missed day.
+DONE_FILE="$SCRIPT_DIR/job-search/state/last-scan-ok"
+TODAY=$(date +%Y-%m-%d)
+if [ "$(cat "$DONE_FILE" 2>/dev/null)" = "$TODAY" ]; then
+    exit 0
+fi
+
 if ! "$SCRIPT_DIR/scripts/wait-for-network.sh" api.anthropic.com 300; then
-    echo "[$(date)] No network after 300s. Skipping job scan." >> "$LOG_DIR/job-scan-failures.log"
+    echo "[$(date)] No network after 300s. Deferring job scan to the next slot." >> "$LOG_DIR/job-scan-failures.log"
+    # Offline is a deferral. Alert only when the last good scan is 2+ days old.
+    LAST_OK=$(cat "$DONE_FILE" 2>/dev/null)
+    if [ -n "$LAST_OK" ] && [ "$LAST_OK" \< "$(date -v-1d +%Y-%m-%d)" ]; then
+        "$NOTIFY" --discord "Job scan has not completed since $LAST_OK (no network at each slot)." "MIST job scan" Basso "$LOG_DIR/job-scan-failures.log" || true
+    fi
     exit 0
 fi
 
@@ -164,6 +180,11 @@ done
 # ledger and fold loose notes into folders. Notes touched in the last 30 minutes
 # are left alone in case a session is still writing them.
 python3 "$HARNESS_DIR/job-search/listings.py" tidy --min-age 30 >> "$LOG_DIR/job-scan-tidy.log" 2>&1
+
+if [ $EXIT_CODE -eq 0 ]; then
+    mkdir -p "$(dirname "$DONE_FILE")"
+    echo "$TODAY" > "$DONE_FILE.tmp" && mv "$DONE_FILE.tmp" "$DONE_FILE"
+fi
 
 if [ $EXIT_CODE -ne 0 ]; then
     # Clickable failure notification (opens the failed attempt's log). The old
