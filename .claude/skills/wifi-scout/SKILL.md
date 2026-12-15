@@ -2,8 +2,9 @@
 name: wifi-scout
 description: "Forecast and measure the Wi-Fi of cafes, libraries, coworking spaces, bookstores and hotel lobbies with the wifi-scout CLI: rank venues by the chance of a good work session before a visit, show the evidence for one venue, measure a network on site, compare the home network with venues, name the networks that the automatic job measured, find where the Mac was when it measured an unknown network, record a closed venue, and check the forecasts against measurements. Use when Alex says 'where should I cowork', 'where can I work today', 'somewhere new to work', 'good wifi near me', 'how is the wifi at X', 'is X good for a video call', 'wifi scout', 'rank the cafes', 'how does my home wifi compare', 'what network was that', 'where was I on that network', 'that place closed', answers a wifi-scout banner with a venue name, or asks about the wifi-scout launchd job, its WiGLE quota or its forecasts."
 metadata:
-  repo: "wifi-scout/ in the harness repo (public: BaesTheorem/exobrain-harness)"
-  cli: "wifi-scout/bin/wifi-scout (a uv script)"
+  repo: "~/Documents/wifi-scout (public: BaesTheorem/wifi-scout, moved out of the harness 2026-12-15)"
+  cli: "~/Documents/bin/wifi-scout (a uv script)"
+  page: "becomingstronger.github.io/wifi-scout/ (daily sync: harness wifi-scout-ops/sync.sh)"
   job: "com.exobrain.wifi-scout-auto (WatchPaths on the resolver file, and each 15 minutes)"
   state: "~/Library/Application Support/exobrain/wifi-scout/ (not in the repo)"
 ---
@@ -17,7 +18,7 @@ then a Monte Carlo model gives the chance of a good session with a range. A
 good session has Wi-Fi for visitors, 25 Mbps down and 5 Mbps up, and no dropout
 (`config --need-down N --need-up N` changes the speeds).
 
-Read `wifi-scout/README.md` before deep work. It has the source table, each
+Read `~/Documents/wifi-scout/README.md` before deep work. It has the source table, each
 value of the open factor and where it came from, the limits, and the licenses.
 This skill is the fast start and the procedures.
 
@@ -39,22 +40,22 @@ This skill is the fast start and the procedures.
 
 ## Commands
 
-Run each command from the harness root. `WIFI_SCOUT_OFFLINE=1` stops all
+Run each command from `~/Documents/wifi-scout`. `WIFI_SCOUT_OFFLINE=1` stops all
 network access, and is correct for `rank`, `show`, `validate` and `auto --list`.
 
 ```bash
-wifi-scout/bin/wifi-scout rank --within 5 --top 12   # best venues, km from home
-wifi-scout/bin/wifi-scout rank --kind cafe --no-chains
-wifi-scout/bin/wifi-scout show "messenger"           # forecast, what each source adds, quotes
-wifi-scout/bin/wifi-scout status "NAME" --closed "news page, February 2024"
-wifi-scout/bin/wifi-scout status "NAME" --not-closed
-wifi-scout/bin/wifi-scout measure "NAME"             # on site, with Alex's agreement
-wifi-scout/bin/wifi-scout validate                   # forecasts against measurements, home baseline
-wifi-scout/bin/wifi-scout sources                    # the state of each source
-wifi-scout/bin/wifi-scout auto --list                # home baseline and each measured network
-wifi-scout/bin/wifi-scout auto --assign KEY "VENUE"  # the venue of a measured network
-wifi-scout/bin/wifi-scout auto --ignore KEY          # a network that is not a venue
-wifi-scout/bin/wifi-scout wigle "NAME"               # one WiGLE question for one venue
+bin/wifi-scout rank --within 5 --top 12   # best venues, km from home
+bin/wifi-scout rank --kind cafe --no-chains
+bin/wifi-scout show "messenger"           # forecast, what each source adds, quotes
+bin/wifi-scout status "NAME" --closed "news page, February 2024"
+bin/wifi-scout status "NAME" --not-closed
+bin/wifi-scout measure "NAME"             # on site, with Alex's agreement
+bin/wifi-scout validate                   # forecasts against measurements, home baseline
+bin/wifi-scout sources                    # the state of each source
+bin/wifi-scout auto --list                # home baseline and each measured network
+bin/wifi-scout auto --assign KEY "VENUE"  # the venue of a measured network
+bin/wifi-scout auto --ignore KEY          # a network that is not a venue
+bin/wifi-scout wigle "NAME"               # one WiGLE question for one venue
 ```
 
 Setup or a new city: `discover` (venue list around a public landmark), `pull`
@@ -150,7 +151,7 @@ Run `status "NAME" --closed "HOW YOU KNOW"`. The record stays through a later
 - `auto.json`, `measurements.jsonl`, network keys, distances from home and
   WiGLE answers are personal data. They stay in the state directory and in the
   chat. Do not put them in the repo, a commit message or this skill.
-- The WiGLE credentials are in the gitignored harness `.env`
+- The WiGLE credentials are in the gitignored harness `.env` (the repo's `.env` is a link to it)
   (`WIGLE_API_NAME`, `WIGLE_API_TOKEN`). Do not print them.
 - The WiGLE quota of a new account is small (4 queries each day on
   2026-12-11) and a refusal is HTTP 429 or a "too many" message. The tool keeps
@@ -168,7 +169,14 @@ Run `status "NAME" --closed "HOW YOU KNOW"`. The record stays through a later
 
 ## Tests
 
-`pytest tests/test_wifi_scout.py` runs offline in a temporary state directory.
+`pytest` in `~/Documents/wifi-scout` runs offline in a temporary state directory.
 The fixture removes the `WIGLE_*` variables and points `wigle.HARNESS` at the
 temporary directory. Thus no test reads the credentials in `.env`. Keep that
 fixture in each new test that calls the command line.
+
+## Public page and crowd tests (2026-12-15)
+
+- Page: becomingstronger.github.io/wifi-scout/, under the site's "Tools and Resources" tab. `wifi-scout-ops/sync.sh` (launchd `com.exobrain.wifi-scout-sync`, each hour, works one time a day) pulls crowd tests, runs `publish` into the site repo, commits only `wifi-scout/` and pushes.
+- The page shows one row per venue: no time of day, no distance from home. Alex's own runs wait 7 days (`OWN_HOLD_DAYS`) before they count on the page. Residences are never venues: `auto --ignore` them, and never write a resident's name anywhere.
+- Crowd tests: Worker `wifi-scout` on Cloudflare (KV namespace `wifi-scout-submissions`), deploy with `worker/bin/deploy`. Keys in the harness `.env`: `WIFI_SCOUT_CF_TOKEN`, `WIFI_SCOUT_SYNC_TOKEN`, `WIFI_SCOUT_SALT`, `WIFI_SCOUT_ORIGINS`. Turnstile is off until `WIFI_SCOUT_TURNSTILE_SECRET` and `WIFI_SCOUT_TURNSTILE_SITEKEY` exist (no token here can create a widget; Alex makes one in the dashboard).
+- New venues from visitors wait in `crowd review`; the sync DMs a digest when any wait.

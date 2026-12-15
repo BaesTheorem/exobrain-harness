@@ -158,6 +158,7 @@ EXTRA_INCLUDES=(
     "Library/Application Support/exobrain/wifi-scout/measurements.jsonl"  # every wifi-scout speed test; no other copy
     "Library/Application Support/exobrain/wifi-scout/auto.json"           # network -> venue answers
     "Library/Application Support/exobrain/wifi-scout/venues.json"         # venue list with hand-added venues and closed records
+    "Library/Application Support/exobrain/wifi-scout/crowd.json"          # visitors' speed tests pulled from the Worker
 )
 
 # Optional second backup destination OFF Google Drive (external disk or another
