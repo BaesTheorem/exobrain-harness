@@ -472,6 +472,14 @@
     "notes": "Read-only against ESPN. History caches in .cache/dynamics-<season>.json. 'prior' writes espncli/capture_prior.json (sums over rivals, no team id), which the cloud run and a fresh clone read. Only a team-week with a game counts (13 teams, one idle each week). FANTASY_CLOUD=1 reads the prior only."
   },
   {
+    "name": "fantasy carry table",
+    "command": "cd fantasy && python3 -m ffmodel.carry",
+    "repo_dir": "fantasy",
+    "source": "built",
+    "added": "2026-12-14",
+    "notes": "Writes ffmodel/carry_table.json (tracked). Build ffmodel.injury first: the ratios read its clean_ratio. Needs polars and nflreadpy. espncli.cli.attach_injury reads the before and played blocks only until the final report for the coming game is out. Mutation spec: bin/plant-faults tests/faults/fantasy_carry.py."
+  },
+  {
     "name": "fantasy consensus judge",
     "command": "python3 fantasy/consensus.py && python3 fantasy/draftbot/grade.py --judge both",
     "repo_dir": "fantasy",
