@@ -963,7 +963,8 @@ def cmd_check(api: Espn, args: argparse.Namespace) -> None:
     order = flex_order(rows)
     if order:
         order = {**order, "flex_kick": when(order["flex_kickoff"]), "late_kick": when(order["late_kickoff"])}
-    out = {"week": week, "team": team_name(t), "problems": problems, "nudges": nudges[:5], "slot_order": order,
+    out = {"week": week, "season": api.season, "team": team_name(t), "problems": problems, "nudges": nudges[:5],
+           "slot_order": order,
            "win": mv.get("win") if mv else None, "win_set": mv.get("win_set") if mv else None,
            "horizon": mv.get("horizon") if mv else None, "swaps": mv.get("swaps") if mv else None,
            "opp_problems": mv.get("opp_problems") if mv else None,

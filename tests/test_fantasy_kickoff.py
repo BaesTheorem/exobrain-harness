@@ -918,6 +918,22 @@ def test_run_takes_the_days_status_line_when_it_is_due(tmp_path, monkeypatch):
     assert seen == [("api", 16)]
 
 
+def test_run_takes_the_status_line_in_a_week_with_no_matchup(tmp_path, monkeypatch):
+    from espncli import client
+
+    monkeypatch.delenv("FANTASY_CLOUD", raising=False)
+    monkeypatch.setattr(oddslog, "LOG", tmp_path)
+    monkeypatch.setattr(oddslog, "snapshot_due", lambda *a, **kw: True)
+    seen = []
+    monkeypatch.setattr(client, "Espn", lambda: "api")
+    monkeypatch.setattr(oddslog, "snapshot", lambda api, week: seen.append((api, week)) or True)
+    bye = {"week": 15, "season": 2026, "win": None, "odds": None}        # our playoff bye: no rival, so no odds block
+    assert oddslog.run(bye) == "status logged" and seen == [("api", 15)]
+    assert list(tmp_path.iterdir()) == []                                # and no odds line
+    assert oddslog.run({"week": 15, "win": None, "odds": None}) == ""    # no season on the check: no file to name
+    assert seen == [("api", 15)]
+
+
 # ---- the no-tag hazard (ffmodel.hazard, espncli.cli) ------------------------
 
 PLANTED = {"pos": {"WR": {"report": {"n": 5000, "p_out": 0.0377}, "surprise": {"n": 5000, "p_out": 0.0068}},

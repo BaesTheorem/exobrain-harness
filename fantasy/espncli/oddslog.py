@@ -193,7 +193,9 @@ def run(check: dict) -> str:
     try:
         if record(check):
             said.append("odds logged")
-        season = (check.get("odds") or {}).get("season")
+        # `season` is on every check. `odds` is absent in a week with no matchup (our
+        # playoff bye), and the league's tags are wanted for that week too.
+        season = check.get("season") or (check.get("odds") or {}).get("season")
         if season and check.get("week") and snapshot_due(int(season)):
             from .client import Espn  # noqa: PLC0415
 
