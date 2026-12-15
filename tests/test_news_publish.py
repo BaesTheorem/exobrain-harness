@@ -661,11 +661,12 @@ def test_command_site_writes_the_site_to_a_local_folder(w, tmp_path):
 
 
 def test_command_publish_is_off_without_a_config_and_status_names_no_channel(w):
-    w.write()
+    today = datetime.now().strftime("%Y-%m-%d")       # `status` reads the real clock: it shows today and the two days before
+    w.write(today)
     cfg = json.loads((w.state / "share-config.json").read_text())
     r = run(w, "news-share", "status")
     assert r.returncode == 0 and r.stdout.startswith("publish: on. Discord link: on. 0 private terms. Site: https://site.example/news/.")
-    assert f"{DAY}: note ready" in r.stdout and cfg["discord"]["channel"] not in r.stdout.replace("Clone", "")
+    assert f"{today}: note ready" in r.stdout and cfg["discord"]["channel"] not in r.stdout.replace("Clone", "")
     (w.state / "share-config.json").unlink()
     r = run(w, "news-share", "publish")
     assert (r.returncode, r.stdout.strip()) == (0, 'publish: off (share-config.json has "publish": false)')
