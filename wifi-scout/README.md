@@ -63,6 +63,7 @@ The model reads the sources as follows.
   - A new WiGLE account gets a small number of queries each day (4 on 2026-12-11). The tool asks one question for a venue and keeps the rows for 180 days. `wigle` with no name asks for the best venues near home first. The launchd job asks for 5 venues each day.
 - Testimony moves the bad-session rate, and a report of "no Wi-Fi" moves the chance that Wi-Fi exists at all. Each report loses half of its weight in two years.
 - The mobile tile shows what a phone hotspot gives at that position, as a fallback.
+- `rank` sorts a measured venue by its speed runs, not by the forecast throughput. Its chance of a good session is the share of runs that met the needed speeds, times the forecast chance of no dropout. The basis column shows `meas k/n`, and the forecast value is at the end of the line. The forecast itself never sees a measurement, so `validate` stays a fair test.
 - A place source can keep a venue after it closes. Thus the forecast has a factor for "open under this name", from two checks.
   - The venue list can have a different name of the same kind at the same street number. The factor is then 30% when two sources have the other name, and 60% when one source has each name.
   - The place search of Apple Maps, with the venue's name at the venue's position. It gives one of four answers:

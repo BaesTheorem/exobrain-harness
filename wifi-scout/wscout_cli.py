@@ -198,6 +198,20 @@ def _forecasts(cfg: dict, venues: dict[str, dict], n: int, only_scanned: bool = 
     return rows
 
 
+def rank_score(fc: dict, runs: list[dict], need: dict[str, float], closed: bool) -> dict[str, Any]:
+    """The chance of a good session that `rank` sorts by. A venue with speed runs uses its measured throughput in
+    place of the forecast throughput: the share of runs that met the needed speeds. A visit shows that the venue is
+    open and has Wi-Fi, unless the user later recorded it as closed. The chance of a dropout stays from the forecast,
+    because one speed run cannot show it. The forecast itself does not change, so `validate` still compares the
+    model with data that it did not see."""
+    if not runs:
+        return {"p_good": fc["p_good"], "basis": "forecast"}
+    met = sum(1 for r in runs if r["down_mbps"] >= need["down"] and (r.get("up_mbps") or 0.0) >= need["up"])
+    still_open = fc["p_open"] if closed else 1.0
+    return {"p_good": round(still_open * (1.0 - fc["p_trouble"]) * met / len(runs), 3), "basis": "measured",
+            "runs": len(runs), "runs_met": met}
+
+
 def cmd_rank(a: argparse.Namespace) -> int:
     cfg = V.config()
     venues = V.load()
@@ -205,6 +219,14 @@ def cmd_rank(a: argparse.Namespace) -> int:
     if not rows:
         print("No scanned venues. Run `wifi-scout discover`, then `wifi-scout scan`.")
         return 1
+    need = _need(cfg)
+    runs: dict[str, list[dict]] = {}
+    for rec in wscout_measure.load():
+        if rec.get("down_mbps") is not None and rec.get("venue"):
+            runs.setdefault(rec["venue"], []).append(rec)
+    for r in rows:
+        r["score"] = rank_score(r["fc"], runs.get(r["venue"]["id"], []), need, bool(r["venue"].get("closed")))
+    rows.sort(key=lambda r: (-r["score"]["p_good"], -r["fc"]["down"]["p10"]))
     total = len(rows)
     if a.kind:
         rows = [r for r in rows if r["venue"]["kind"] == a.kind]
@@ -219,21 +241,28 @@ def cmd_rank(a: argparse.Namespace) -> int:
     _, origin = _origin(cfg)
     if a.json:
         print(json.dumps([{"id": r["venue"]["id"], "name": r["venue"]["name"], "address": r["venue"].get("address", ""),
-                           "kind": r["venue"]["kind"], "km": r["km"], "measured": r["measured"],
+                           "kind": r["venue"]["kind"], "km": r["km"], "measured": r["measured"], "rank": r["score"],
                            "lines": [f"{k}: {t}" for k, t in E.describe(r["ev"])], **r["fc"]} for r in rows], indent=1))
         return 0
-    need = _need(cfg)
     print(f"{len(rows)} of {total} scanned venues. Good session: {need['down']:g} Mbps down, {need['up']:g} up, no dropout. "
           f"Distance from {origin}.")
-    print(f"{'#':>3} {'good':>5} {'conf':6} {'down p10/p50/p90':>18} {'up p50':>7} {'km':>5}  {'kind':9} venue")
+    print(f"{'#':>3} {'good':>5} {'basis':9} {'down p10/p50/p90':>18} {'up p50':>7} {'km':>5}  {'kind':9} venue")
     for i, r in enumerate(rows, 1):
-        fc, v = r["fc"], r["venue"]
-        d = fc["down"]
-        seen = f"   measured {r['measured']['down']:g}/{r['measured']['up']} (n={r['measured']['n']})" if r["measured"] else ""
-        mark = " (closed)" if v.get("closed") else " (closed?)" if fc["p_open"] < CLOSED_MARK else ""
-        print(f"{i:3d} {fc['p_good']:5.0%} {M.confidence_word(fc['confidence']):6} {d['p10']:5.0f}/{d['p50']:4.0f}/{d['p90']:5.0f}"
-              f"  {fc['up']['p50']:7.0f} {r['km']:5.1f}  {v['kind']:9} {V.label(v)[:64]}{mark}{seen}")
-    if any(r["fc"]["p_open"] < CLOSED_MARK and not r["venue"].get("closed") for r in rows):
+        fc, v, sc = r["fc"], r["venue"], r["score"]
+        if sc["basis"] == "measured":
+            m = r["measured"]
+            basis, speeds = f"meas {sc['runs_met']}/{sc['runs']}", f"{'':>5} {m['down']:4.0f} {'':>6}  {m['up'] or 0:7.0f}"
+            seen = f"   forecast {fc['p_good']:.0%}"
+        else:
+            d = fc["down"]
+            basis, speeds = M.confidence_word(fc["confidence"]), f"{d['p10']:5.0f}/{d['p50']:4.0f}/{d['p90']:5.0f}  {fc['up']['p50']:7.0f}"
+            seen = ""
+        mark = " (closed)" if v.get("closed") else " (closed?)" if sc["basis"] == "forecast" and fc["p_open"] < CLOSED_MARK else ""
+        print(f"{i:3d} {sc['p_good']:5.0%} {basis:9} {speeds} {r['km']:5.1f}  {v['kind']:9} {V.label(v)[:64]}{mark}{seen}")
+    if any(r["measured"] for r in rows):
+        print("meas k/n: the venue has n speed runs and k met the needed speeds. Its rank uses those runs in place of the "
+              "forecast throughput, and keeps the forecast chance of a dropout.")
+    if any(r["score"]["basis"] == "forecast" and r["fc"]["p_open"] < CLOSED_MARK and not r["venue"].get("closed") for r in rows):
         print("(closed?): the place sources do not agree that the venue is open under this name. "
               "`wifi-scout show` gives the evidence.")
     return 0

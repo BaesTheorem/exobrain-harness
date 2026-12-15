@@ -308,6 +308,19 @@ def test_add_returns_the_known_venue_at_the_same_address(monkeypatch):
     assert v is not None and v["id"] == "caf-coraz-n-553b" and v["existing"]
     assert list(venues.load()) == ["caf-coraz-n-553b"]
 
+
+def test_rank_uses_measured_throughput_in_place_of_the_forecast():
+    need = {"down": 25.0, "up": 5.0}
+    fc = {"p_good": 0.48, "p_open": 0.6, "p_trouble": 0.1}
+    assert cli.rank_score(fc, [], need, closed=False) == {"p_good": 0.48, "basis": "forecast"}
+    fast = {"down_mbps": 445.4, "up_mbps": 282.3}
+    slow = {"down_mbps": 5.4, "up_mbps": 50.9}
+    one = cli.rank_score(fc, [fast], need, closed=False)
+    assert one["basis"] == "measured" and one["p_good"] == 0.9            # a visit settles open; the dropout chance stays
+    assert cli.rank_score(fc, [slow], need, closed=False)["p_good"] == 0.0
+    assert cli.rank_score(fc, [fast, slow], need, closed=False)["p_good"] == 0.45
+    assert cli.rank_score(fc, [fast], need, closed=True)["p_good"] == 0.54   # a later closed record still counts
+
 # ---------------------------------------------------------------- testimony
 
 @pytest.mark.parametrize("text,tags", [
