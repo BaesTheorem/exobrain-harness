@@ -321,6 +321,19 @@ def test_rank_uses_measured_throughput_in_place_of_the_forecast():
     assert cli.rank_score(fc, [fast, slow], need, closed=False)["p_good"] == 0.45
     assert cli.rank_score(fc, [fast], need, closed=True)["p_good"] == 0.54   # a later closed record still counts
 
+
+def test_export_keeps_every_run_in_date_order_and_leaves_out_home():
+    recs = [{"at": "2026-12-15T19:18:58Z", "venue": "c", "down_mbps": 5.4, "up_mbps": 50.9, "link": {"rssi_dbm": -73}},
+            {"at": "2026-12-11T20:25:12Z", "venue": "", "skipped": "a login page is in the way"},
+            {"at": "2026-12-12T07:17:27Z", "venue": auto.HOME, "down_mbps": 133.7}]
+    vs = {"c": {"id": "c", "name": "Café Corazón", "address": "110 Southwest Boulevard"}}
+    rows = cli.export_rows(recs, vs)
+    assert [r["date_utc"] for r in rows] == ["2026-12-11T20:25:12Z", "2026-12-15T19:18:58Z"]
+    assert rows[0]["venue"] == "(no venue)" and rows[0]["result"] == "a login page is in the way"
+    assert rows[1]["venue"] == "Café Corazón" and rows[1]["result"] == "ok" and rows[1]["rssi_dbm"] == -73
+    assert set(rows[1]) == set(cli.EXPORT_COLUMNS)
+    assert len(cli.export_rows(recs, vs, home=True)) == 3
+
 # ---------------------------------------------------------------- testimony
 
 @pytest.mark.parametrize("text,tags", [

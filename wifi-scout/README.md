@@ -9,6 +9,7 @@ bin/wifi-scout scan                # collect the evidence (approximately 2 s for
 bin/wifi-scout status              # is each venue open under its name (Apple Maps, approximately 2 s for each venue)
 bin/wifi-scout status "plexpod westport" --closed "news page, February 2024"   # record a venue that you know is closed
 bin/wifi-scout rank --within 5     # best chance of a good session, 5 km from home
+bin/wifi-scout export > runs.csv   # every logged speed test, with its date and results
 bin/wifi-scout show "messenger"    # one venue: forecast, what each source adds, quotes
 bin/wifi-scout measure "messenger" # on site: measure the network, keep the result as ground truth
 bin/wifi-scout validate            # forecasts against the measurements
@@ -123,7 +124,7 @@ On-site measurements are not an input to a forecast. Thus the first check compar
 - A WiGLE query sends the position of a venue with your account. It does not send the home coordinates.
 - `auto.json` and `measurements.jsonl` show where the computer was and when. They stay in the state directory.
 - The tool does not select the E-Rate contact columns (names, e-mail, phone).
-- `measurements.jsonl` records where you were and when. It stays in the state directory. It keeps the provider of a venue's line. It does not keep the public address or the network name.
+- `measurements.jsonl` records where you were and when. It stays in the state directory, and the nightly harness backup holds a copy. `export` writes it as CSV for a person you choose to share it with. The home baseline stays out of an export unless you add `--home`. It keeps the provider of a venue's line. It does not keep the public address or the network name.
 - Reddit text has no author names (the search tool does not keep them).
 
 ## State

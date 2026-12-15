@@ -155,6 +155,9 @@ EXTRA_INCLUDES=(
     "Documents/home-assistant/config"           # HA hand-built config (history DB excluded below)
     "My Drive/Supernote"                        # handwritten notes; Drive is the only other copy (account-lockout hedge)
     "My Drive/Plaud"                            # raw transcripts; same reason
+    "Library/Application Support/exobrain/wifi-scout/measurements.jsonl"  # every wifi-scout speed test; no other copy
+    "Library/Application Support/exobrain/wifi-scout/auto.json"           # network -> venue answers
+    "Library/Application Support/exobrain/wifi-scout/venues.json"         # venue list with hand-added venues and closed records
 )
 
 # Optional second backup destination OFF Google Drive (external disk or another

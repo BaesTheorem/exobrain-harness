@@ -14,6 +14,7 @@
     wifi-scout show QUERY            one venue: forecast, what each source adds, the evidence, the quotes
     wifi-scout measure QUERY         on site: measure the network and keep the result as ground truth
     wifi-scout validate              forecasts against measurements, and blind line guesses against contracts
+    wifi-scout export > runs.csv     every logged speed test with its date and results, to share
     wifi-scout probe QUERY           ping the venue's own address from here, when a public record leaks one
     wifi-scout sources               each source: what it gives, how fresh it is, what is blocked
     wifi-scout config                show or change the center, the radius and the definition of a good session
@@ -355,6 +356,46 @@ def cmd_measure(a: argparse.Namespace) -> int:
         lo, hi = fc["down"]["p10"], fc["down"]["p90"]
         where = "inside" if lo <= rec["down_mbps"] <= hi else "outside"
         print(f"Forecast for download was {lo:g} to {hi:g} Mbps (typical {fc['down']['p50']:g}): the measurement is {where} that range.")
+    return 0
+
+
+EXPORT_COLUMNS = ("date_utc", "venue", "address", "result", "down_mbps", "up_mbps", "rtt_ms", "rpm", "data_mb",
+                  "internet_loss_pct", "internet_ping_ms", "router_loss_pct", "band_ghz", "channel", "width_mhz", "phy",
+                  "rssi_dbm", "link_rate_mbps", "router_vendor", "router_class", "line_provider", "line_asn")
+
+
+def export_rows(records: list[dict], venues: dict[str, dict], home: bool = False) -> list[dict[str, Any]]:
+    """One row for each logged run, oldest first, in the columns of EXPORT_COLUMNS. A run with no speed test keeps
+    its reason in `result`, so the export is the whole log. The home baseline stays out unless `home` is set."""
+    rows = []
+    for r in sorted(records, key=lambda x: x.get("at", "")):
+        vid = r.get("venue") or ""
+        if vid == wscout_auto.HOME and not home:
+            continue
+        v = venues.get(vid) or {}
+        link, router, line = r.get("link") or {}, r.get("router") or {}, r.get("line") or {}
+        wan, lan = r.get("internet_ping") or {}, r.get("router_ping") or {}
+        result = "ok" if r.get("down_mbps") is not None else r.get("skipped") or r.get("error") or "no speed test"
+        rows.append({"date_utc": r.get("at", ""), "venue": v.get("name") or vid or "(no venue)", "address": v.get("address", ""),
+                     "result": result, "down_mbps": r.get("down_mbps"), "up_mbps": r.get("up_mbps"), "rtt_ms": r.get("rtt_ms"),
+                     "rpm": r.get("rpm"), "data_mb": r.get("data_mb"), "internet_loss_pct": wan.get("loss_pct"),
+                     "internet_ping_ms": wan.get("avg_ms"), "router_loss_pct": lan.get("loss_pct"),
+                     "band_ghz": link.get("band_ghz"), "channel": link.get("channel"), "width_mhz": link.get("width_mhz"),
+                     "phy": link.get("phy"), "rssi_dbm": link.get("rssi_dbm"), "link_rate_mbps": link.get("rate_mbps"),
+                     "router_vendor": router.get("vendor"), "router_class": router.get("cls"),
+                     "line_provider": line.get("provider"), "line_asn": line.get("asn")})
+    return rows
+
+
+def cmd_export(a: argparse.Namespace) -> int:
+    import csv
+    rows = export_rows(wscout_measure.load(), V.load(), home=a.home)
+    if a.json:
+        print(json.dumps(rows, indent=1))
+        return 0
+    w = csv.DictWriter(sys.stdout, fieldnames=list[str](EXPORT_COLUMNS), lineterminator="\n")
+    w.writeheader()
+    w.writerows({k: ("" if val is None else val) for k, val in row.items()} for row in rows)
     return 0
 
 
@@ -723,6 +764,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--list", action="store_true", help="the networks that the job knows")
     s.add_argument("--quiet", action="store_true", help="print only when a measurement ran")
     s.set_defaults(func=cmd_auto)
+    s = sub.add_parser("export", help="every logged run (date, venue, speeds, link) as CSV on stdout")
+    s.add_argument("--home", action="store_true", help="also the home baseline runs")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_export)
     s = sub.add_parser("validate", help="check the forecasts")
     s.set_defaults(func=cmd_validate)
     s = sub.add_parser("probe", help="ping a venue's leaked address")
