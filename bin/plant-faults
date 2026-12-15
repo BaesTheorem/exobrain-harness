@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""plant-faults: count the planted faults that a test file catches.
+
+A test that passes shows that the code agrees with the test. It does not show
+that the test can fail. This puts one wrong line at a time into a scratch
+copy of the code, runs the tests there, and counts the faults that make a
+test fail. A fault that no test catches is a line with no test behind it.
+
+    plant-faults SPEC.py [--root DIR] [--keep]
+
+SPEC.py is a Python file with three names:
+
+    TESTS  = ["tests/test_x.py"]                  # what pytest runs
+    COPY   = ["pkg/mod.py", "tests/test_x.py"]    # files or folders that the tests need, paths from the root
+    FAULTS = [("the name of the fault", "pkg/mod.py", "the exact old text", "the wrong new text"), ...]
+
+Paths are relative to --root (default: the current folder). The spec is
+code and it runs: use your own.
+
+The count is evidence only with a control, so the tool runs two. The clean
+copy must pass before the first fault and again after the last one. When the
+control fails, the tool prints no count and exits 2. On 2026-12-14 a runner
+with no control called `python -m pytest` under an interpreter that has no
+pytest: each run died at import, and the runner reported 34 of 34 faults
+caught where the real count was 31. Each `old` text must occur one time in
+its file, for the same reason: a replacement that changes nothing would
+leave a clean copy that the tests pass, and it would read as a missed fault.
+
+Exit 0 when each fault is caught, 1 when a fault is missed, 2 when the
+control fails or the spec is wrong.
+
+INVARIANTS
+- The source tree is read and never written. Each fault goes into a copy
+  in a temp folder, which is removed at the end (--keep leaves it).
+- A file whose name looks like a credential (credentials, token, secret,
+  .env, .pem, .key) is not copied.
+- The runner is the `pytest` executable on PATH, never `python -m pytest`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SECRET = re.compile(r"credential|token|secret|\.env|\.pem$|\.key$", re.I)
+
+
+def copy_in(root: Path, scratch: Path, rel: str) -> int:
+    """Copy one file or folder into the scratch tree. Returns the number of files copied."""
+    src = root / rel
+    if not src.exists():
+        raise SystemExit(f"plant-faults: {rel} is not in {root}")
+    files = [src] if src.is_file() else [p for p in src.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+    n = 0
+    for f in files:
+        if SECRET.search(f.name):
+            continue
+        dst = scratch / f.relative_to(root)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, dst)
+        n += 1
+    return n
+
+
+def run_tests(pytest: str, scratch: Path, tests: list[str], timeout: int) -> tuple[bool, str]:
+    r = subprocess.run([pytest, *tests, "-q", "-x", "-p", "no:cacheprovider"], cwd=scratch, capture_output=True,
+                       text=True, timeout=timeout, check=False)
+    lines = (r.stdout.strip() or r.stderr.strip()).splitlines()
+    return r.returncode == 0, lines[-1][:120] if lines else "no output"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    ap.add_argument("spec", help="a Python file that defines TESTS, COPY and FAULTS")
+    ap.add_argument("--root", default=".", help="the folder that the paths in the spec start from")
+    ap.add_argument("--keep", action="store_true", help="leave the scratch folder in place")
+    ap.add_argument("--timeout", type=int, default=300, help="seconds for one pytest run")
+    args = ap.parse_args()
+    pytest = shutil.which("pytest")
+    if not pytest:
+        print("plant-faults: no `pytest` executable on PATH", file=sys.stderr)
+        return 2
+    root = Path(args.root).resolve()
+    spec = runpy.run_path(args.spec)
+    tests, copy, faults = spec.get("TESTS"), spec.get("COPY"), spec.get("FAULTS")
+    if not (tests and copy and faults):
+        print("plant-faults: the spec must define TESTS, COPY and FAULTS", file=sys.stderr)
+        return 2
+    scratch = Path(tempfile.mkdtemp(prefix="plant-faults-"))
+    try:
+        copied = sum(copy_in(root, scratch, rel) for rel in copy)
+        clean = {rel: (scratch / rel).read_text() for rel in {f[1] for f in faults}}
+        bad = [name for name, rel, old, new in faults if clean[rel].count(old) != 1 or old == new]
+        if bad:
+            print(f"plant-faults: `old` must occur one time and differ from `new`: {bad}", file=sys.stderr)
+            return 2
+        ok, tail = run_tests(pytest, scratch, tests, args.timeout)
+        print(f"control (clean copy, {copied} files): {'PASS' if ok else 'FAIL'} | {tail}")
+        if not ok:
+            print("plant-faults: the control failed, so no count is valid", file=sys.stderr)
+            return 2
+        missed = []
+        for name, rel, old, new in faults:
+            (scratch / rel).write_text(clean[rel].replace(old, new))
+            ok, tail = run_tests(pytest, scratch, tests, args.timeout)
+            (scratch / rel).write_text(clean[rel])
+            if ok:
+                missed.append(name)
+            print(f"{'MISSED' if ok else 'caught'} {name} | {tail}")
+        ok, tail = run_tests(pytest, scratch, tests, args.timeout)
+        print(f"control again: {'PASS' if ok else 'FAIL'} | {tail}")
+        if not ok:
+            print("plant-faults: the control failed after the faults, so no count is valid", file=sys.stderr)
+            return 2
+        print(f"{len(faults) - len(missed)} of {len(faults)} planted faults caught")
+        return 1 if missed else 0
+    finally:
+        if args.keep:
+            print(f"scratch folder kept: {scratch}")
+        else:
+            shutil.rmtree(scratch, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

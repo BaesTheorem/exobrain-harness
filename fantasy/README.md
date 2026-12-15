@@ -107,7 +107,9 @@ names the fault.
 The lineup watch sends one alert for each week and kind of fault. The odds
 log marks the line `"view": "as set"` and keeps it out of the drift test.
 `forecast record` files the number under the source `model-as-set`, and
-`forecast history` scores that source apart from `model`.
+`forecast history` scores that source apart from `model`. `bin/plant-faults
+tests/faults/fantasy_kickoff_guard.py` plants 29 faults in this code and
+counts the ones that the tests catch (29 on 2026-12-14).
 
 ## Tool 3: `bin/espn-tx` (the one that writes)
 
@@ -551,4 +553,5 @@ holds the current ones in `faults`. A kickoff-view fault also sends one
 banner and one Discord DM for each kind of fault in a fantasy week. No run
 ends the publisher thread: a snapshot that passes its 600 s timeout is
 logged and the next run goes out. Tests: `pytest
-tests/test_fantasy_dashboard.py`.
+tests/test_fantasy_dashboard.py`, and `bin/plant-faults
+tests/faults/fantasy_dashboard.py` for the 27 planted faults behind them.
