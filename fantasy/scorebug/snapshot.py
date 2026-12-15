@@ -136,7 +136,12 @@ def matchup(api: Espn, week: int, data: dict, team_id: int, corr: dict, rem: dic
     return {"id": m["matchup_id"],
             "me": {"team_id": m["me"]["team_id"], "team": m["me"]["team"], "rows": p["me"], "bench": bench(m["me"]["rows"])},
             "opp": {"team_id": m["opp"]["team_id"], "team": m["opp"]["team"], "rows": p["opp"], "bench": bench(m["opp"]["rows"])},
-            "pairs": p["pairs"], "check": {"frac": rem, "win": m.get("win")}}
+            # `check.win` is what model.js computes from these rows: the lineups as set, on the
+            # roster as ESPN shows it (`win_now` when we have pending claims). `kickoff` is the
+            # headline, the lineups that will play (espncli.value.kickoff_view); the Worker shows
+            # its own live number moved by the distance between the two (worker.js compute).
+            "pairs": p["pairs"], "check": {"frac": rem, "win": m.get("win_now") or m.get("win_set") or m.get("win")},
+            "kickoff": m.get("win") if (m.get("win") or {}).get("view") == "kickoff" else None}
 
 
 def build() -> dict:

@@ -20,6 +20,15 @@ The win probability has two parts.
 So the dashboard stays live with no Mac. Only a new snapshot needs Python, and
 only before a game locks.
 
+The number on the page is the kickoff view: the lineups that will play
+(2026-12-14). `espncli.value.kickoff_view` is a simulation, and the Worker
+does not have it. Thus the snapshot holds its result for each game
+(`kickoff`) and the as-set result for the same rows. The Worker computes
+its live as-set number and moves it by the distance between those two
+results in log odds (`shown()` in `model.js`). At the snapshot the page
+thus shows the kickoff view. After the snapshot only the scores move the
+number, and the distance goes to zero as the starters lock.
+
 | Part | Where | What it does |
 | --- | --- | --- |
 | `snapshot.py` | Mac (`ff-dash`, launchd `com.exobrain.ff-dash`) or GitHub Actions | Runs the model for all six games and posts it to `/ingest`. The Mac posts every 2 minutes on game days and every 30 minutes on other days. |
@@ -32,7 +41,7 @@ only before a game locks.
 | `/api/chat`, `/api/chat/send`, `/api/chat/open` | Worker | ESPN Fantasy Chat in the app: the league threads and the DMs (read every 10 s), a send, and a new DM. A send is always Alex's own tap. It is split at 240 characters and checked by a read-back, as `espn-tx chat` does (`espncli/chat.py`, `espncli/tx.py`). People show by team name, with the owner's name beside it (from ESPN's member records at request time; the repo holds no names). App sends do not count toward the Mac's six-a-day cap, because that cap is for messages MIST starts. |
 | Chat alerts | Worker cron | Each minute the cron reads the chat. Any message from someone else newer than the `chat:last` mark goes to the phone as one alert, or one digest when several arrived together. KV is written only when a message arrived. A tap opens the thread (`#v=chat&t=<topic>`). The app registers its device token as kind `device`. |
 | Website icons | Worker | `/favicon.png`, `/apple-touch-icon.png`, `/icon-192.png` and `/manifest.webmanifest`, all from `icon/make_icon.py`, served without the key. |
-| `test_model.py` | Mac | Compares `model.js` with the Python `win_prob` on random game clocks. It must print PASS after any edit to either side. |
+| `test_model.py` | Mac | Compares `model.js` with the Python `win_prob` on random game clocks, and the headline (`shown()`) with the Python kickoff view. It must print PASS after any edit to either side. |
 | `/api/wire`, `wire.js` | Worker | The WIRE tab: every team's adds, drops, claims (won, lost, canceled), trades, votes and offers, our pending moves, and other teams' trades in their veto review. The Worker reads the activity feed, the last two weeks of `mTransactions2` and the pending rows itself (60 s memo) and normalizes them with `wire.js`, the twin of `espncli/league_log.py`. Lineup moves come only with `?lineups=1`. |
 | `/ingest/wire` | Mac (`snapshot.py --post`) | The rival analysis from `espncli/rivals.py` (`fantasy/bin/rival-scan`): each team's needs, behavior, the wire's claim odds, the opponent, the brief, the names, and the claims and votes of older weeks. The Mac rebuilds it at most hourly; the Worker stores it only when it changed, at most every 15 minutes. |
 | Trade alerts | Worker cron | Each 5 minutes: a trade that two other teams accepted shows while it waits out the veto review. A new one goes to the phone once (KV `wire:alerted`), and the tap opens the WIRE tab (the app sends `#v=chat&t=wire`, which the page routes). |
@@ -73,3 +82,6 @@ KV namespace id are in the gitignored `scorebug.json`.
   add shows after the next snapshot (6 hours at most on a quiet day).
 - A player in a live game keeps his projected scoring rate for the share of
   the game that is left (the same limit as `espn check`).
+- The move to the kickoff view applies to the game total. The rows below
+  the total show each starter as set, so before the locks the rows do not
+  add up to the "model final" line.

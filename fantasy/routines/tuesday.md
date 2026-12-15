@@ -13,7 +13,14 @@ Follow `fantasy/routines/COMMON.md` first. If today is not Tuesday, stop.
    moves off it are on probation (playbook, 2026-10-15). It also prints the weighted interval score (MIST against the
    baseline on the same lines), where results landed in six slices of each
    forecast, and the closing line value of MIST's leans off the market;
-   quote all three in the review. Two alarms, sized so a calibrated
+   quote all three in the review. It also prints the win probability by
+   source (stated by hand through week 14 of 2026, computed after it) and
+   the drift test: the mean change from the filed number to the last number
+   before the first lock, with its se, and the Brier score by day of the
+   week. Quote the drift line. A calibrated forecast has a mean change of
+   zero. If the mean is outside +/- 2 se, write that in the review as a
+   model fault for an interactive session. Do not adjust a number by hand
+   (playbook, *Weekly forecast and review*, 2026-12-14). Two alarms, sized so a calibrated
    forecaster trips them about 1 season in 20 (backtest R88, 2026-10-15):
    season-to-date 50% coverage outside 0.50 +/- 1.25 / sqrt(lines), checked
    from week 3; and from week 6, one middle landing slice at 35% or more.
@@ -193,35 +200,53 @@ Follow `fantasy/routines/COMMON.md` first. If today is not Tuesday, stop.
    and lost, weeks with a lineup move, when the manager acts, last seen),
    `fantasy/bin/league-scan` (zeros started, bench points left per week,
    adds, offers sent and received and how they ended, per manager, from
-   every closed week) and `fantasy/bin/espn activity --json` since last
+   every closed week in which the team had a game: an idle week is counted
+   apart, 2026-12-14) and `fantasy/bin/espn activity --json` since last
    Tuesday: who is active, who leaves holes (the opponent model in the
    lineup routine counts on a hole only for a manager with a record of
    them), who answers offers, who streams which position, and any vote or
    proposal between other teams that ESPN has shown. Update the playbook's
    league observations from the numbers, not just the log.
+   **On the Mac only, also `cd fantasy && python3 -m espncli.dynamics
+   prior`** (2026-12-14). It writes `espncli/capture_prior.json`: the
+   league's capture rates with last week added, as sums with no team id. The
+   cloud run and a fresh clone read that file, because they cannot build
+   the league history.
 6. Notify Alex with a compact summary (result, record, claims filed, priority,
    last week's coverage, this week's win probability, and the league read:
    the rival-moves, opponent and bye-race lines of `rival-scan --brief`),
    linked to the league page.
-7. **Forecast the new week, last, on the roster as it stands.** This is
-   MIST's judgment call, not a script's number: `fantasy/bin/forecast
+7. **Forecast the new week, last, on the roster as it stands.** The
+   intervals are MIST's judgment call, not a script's number. The win
+   probability is the model's number, not MIST's (2026-12-14; playbook,
+   *Weekly forecast and review*). `fantasy/bin/forecast
    dossier --save /tmp/fc-dossier.json` assembles the evidence (five
    projection sources unit-normalized per position plus the betting market's
    prop-implied points, consensus and spread,
    season logs, injuries, Vegas totals, the historical error distribution by
-   position and projection tier, and a mechanical baseline for comparison).
+   position and projection tier, a mechanical baseline for comparison, and
+   the `model` block: the kickoff view's `win_prob`, `our_total` and
+   `opp_total` for the lineups that will play, `as_set` for the lineups as
+   they are now, and the two ends `if_opp_fixed` and `if_opp_unfixed`).
    Read it, then write a JSON forecast with, for every rostered player, a
    median, `p50`, `p90` and a one-sentence `why`; a `team_total` and
-   `opp_total` with the same shape; `win_prob`; and a `standing` block
+   `opp_total` with the same shape; and a `standing` block
    (`median`, `p50`, `p90` on our rank after the week, `p_first`, `p_top2`,
-   `why`). ESPN is one vote; move off the consensus whenever you have a
+   `why`). **Leave `win_prob` out.** `record` files `model.win_prob`. It
+   refuses a forecast that states a different number, and it refuses a
+   dossier with no `model` block. Start the two totals from
+   `model.our_total` and `model.opp_total`: they already hold the rival's
+   holes at the league's rate and our pending claims. If your total
+   disagrees with the model's, give the reason in the forecast note
+   (`forecast note --forecast`). The filed win probability does not move.
+   ESPN is one vote; move off the consensus whenever you have a
    reason the lines could not price when they were set (news after the line
    moved, a role change confirmed by two weeks of volume) and say the reason
    (the playbook's probation rule, 2026-10-15: on weeks 2-5 hand moves lost
    to the consensus and the market). Anchor medians and widths on the tier
    quantiles in the pack (`settle` rebuilds them each week). File it with `fantasy/bin/forecast record /tmp/fc-mist.json
    --dossier /tmp/fc-dossier.json`; it refuses a 50 outside its 90, a missing
-   player, or a probability of 0 or 1, and it regenerates the playbook's
+   player, or a stated win probability, and it regenerates the playbook's
    Season log so the new week's Forecast table sits at the top of its
    section. Pending claims are not on the roster yet, so they are not in the
    forecast; say so with `fantasy/bin/forecast note --week <week> --forecast

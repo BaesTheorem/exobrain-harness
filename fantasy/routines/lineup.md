@@ -20,9 +20,9 @@ fifteen minutes before the reports it existed to read.)
    **Every run, also `fantasy/bin/rival-scan --brief --record`** (COMMON
    rule 2). `--record` saves the wire's claim odds before the overnight
    waiver run, and the Tuesday routine scores them. Its opponent line is the
-   read on the rival's holes: `win.p` already prices them at the measured
-   fix rate (`opp_fix`), so quote the last-seen time as context and do not
-   apply it again.
+   read on the rival's holes: `win.p` already prices them at the league's
+   measured rates for this hour of the week (`horizon`), so quote the
+   last-seen time as context and do not apply a rate again.
    **From week 15 with the bye held, and in week 14 once the bye odds pass
    95%, every run, also `fantasy/bin/playoff-scan`** (2026-12-10). The
    Tuesday run comes one time each week, and in the playoff weeks the news
@@ -70,7 +70,12 @@ fifteen minutes before the reports it existed to read.)
    (a ruling, a confirmed role), and quote `p_play` in the log line.
 4. The variance rule, as a number (from 2026-09-20). `fantasy/bin/espn
    check --json` (and `matchup`) reports `win` (P(win) with both sides' means
-   and spreads: every unlocked starter is a normal around `mean`, 0.75 of
+   and spreads. From 2026-12-14 `win` is the kickoff view: the lineups that
+   will play, not the lineups as set now. The model draws who is active and
+   what each manager does before the locks, at the league's measured rates
+   for this hour of the week (`horizon`: `hour`, `k_hole`, `k_up`). `win_set`
+   is the number for the lineups as set now, and the two are equal at the
+   last lock. In each lineup every unlocked starter is a normal around `mean`, 0.75 of
    the betting market's `market` and 0.25 of ESPN's projection when the
    books post a line (ESPN alone otherwise), with a measured spread by
    position and tier, and starters in the same NFL game correlated as
@@ -87,11 +92,18 @@ fifteen minutes before the reports it existed to read.)
    in the log line and cite `win.p` before and after. `margin_source` still
    says whether the margin is pre-game or live; a banked Thursday score can
    flip the side, as 2026-09-19 showed. `win.p` already prices the
-   opponent's holes (bye, OUT) and questionable starters at that manager's
-   measured fix rate (`opp_fix`: bye holes fixed over faced, shrunk as
-   (fixed + 1) / (faced + 2), in code since 2026-10-15). Do not apply the
-   rate again. Quote `win.p` and its two ends, `win_if_opp_fixed` and
-   `win_if_opp_unfixed`, in the log line; `opp_problems` names the holes.
+   opponent's holes (bye, OUT), questionable starters and possible upgrades
+   at the league's measured rates for this hour of the week (`horizon`, in
+   code since 2026-12-14). Do not apply a rate again, and do not move
+   `win.p` by hand. Quote `win.p` and its two ends in the log line:
+   `win_if_opp_fixed` (the rival sets the best lineup) and
+   `win_if_opp_unfixed` (the rival changes nothing). `opp_problems` names
+   the holes. Early in the week `win.p` is lower than `win_set` when the
+   rival has open holes, because the model expects the rival to fill them.
+   Do not report that difference as news. `swaps` and `d_net` still come
+   from `win_set` with the rival's
+   holes at that manager's bye fix rate (`opp_fix`, in code since
+   2026-10-15).
    **Idle week (week 8), or any week ESPN shows no opponent:** the week is
    worth nothing (idle-week points do not count toward Points For). Fill the
    nine slots by projection, with no variance adjustment, escalation or ping.

@@ -7,7 +7,9 @@ the league standing, written by MIST as a judgment call; every week closes
 with a review of where reality fell against those intervals and a strategy
 change only where the reasoning, not the outcome, failed.
 
-This file is the deterministic half of that loop. It never predicts. It:
+This file is the deterministic half of that loop. The win probability is
+its own: the lineup model's kickoff view, computed and filed, never stated by
+hand (2026-12-14, see INVARIANTS). Everything else it leaves to MIST. It:
 
   dossier    assembles the evidence pack MIST reads before predicting: every
              source's weekly projection per player (ESPN, Sleeper, CBS,
@@ -21,10 +23,13 @@ This file is the deterministic half of that loop. It never predicts. It:
              matchup in the league) so the review can tell whether MIST's
              judgment beats the average of the sources or only adds noise.
   record     validates MIST's forecast (nested intervals, every player
-             resolvable) and files it with the baseline beside it.
+             resolvable) and files it with the baseline beside it, with the
+             model's win probability in the `win_prob` field.
   settle     pulls the week's actuals and scores both forecasts: inside the
              50, inside the 90, or outside; error against the median; Brier on
-             the win probability; cumulative coverage across the season.
+             the win probability; cumulative coverage across the season; and
+             the win probability at each day of the week from the odds log
+             (espncli/oddslog.py), with its change from the filed number.
   calibrate  rebuilds the residual library (Sleeper 2025 weekly projections vs
              actuals, plus every 2026 week played) in .cache/residuals.json.
   history    the coverage table so far.
@@ -43,8 +48,18 @@ consensus, never the model; that was Alex's second instruction the same day.
 INVARIANTS:
 - Read-only against ESPN and every other source. Nothing here writes to a
   league. The only files written are forecasts/*.json and .cache/*.
-- The baseline is a yardstick for MIST's judgment, never a substitute for
-  it. `record` refuses a forecast that is missing the judgment fields.
+- The win probability is computed, never judged (2026-12-14). `record`
+  files the dossier's `model.win_prob` (espncli.value.kickoff_view: the
+  lineups that will play at kickoff) and refuses a forecast that states a
+  different number. Through week 14 of 2026 MIST stated it by hand from the
+  lineups as set, and those numbers fell toward the rival before kickoff in
+  a direction that was known on Tuesday (research/horizon_backtest.py; the
+  playbook's Corrections ledger has the numbers). A disagreement with the
+  model is a line in the forecast note, which the review can score; it is
+  never a second number.
+- The player lines, the two totals and the standing are MIST's judgment.
+  The baseline is a yardstick for them, never a substitute, and `record`
+  refuses a forecast that is missing them.
 - A 50% interval sits inside its 90% interval, always; `record` rejects
   anything else, because a prediction that cannot fail is not one.
 """
@@ -609,6 +624,28 @@ def baseline(api: Espn, me: list[dict], opp: list[dict], league: list[dict],
     }
 
 
+def model_block(mv: dict) -> dict | None:
+    """The computed half of the forecast, from the lineup model's kickoff
+    view (espncli.value.kickoff_view through matchup_view): P(win) and the
+    two expected totals with the lineups that will play, beside the number
+    for the lineups as set now and the two ends for the rival. None when
+    the matchup has no model."""
+    w = mv.get("win") or {}
+    if w.get("p") is None:
+        return None
+    return {"win_prob": w["p"], "view": w.get("view") or "as set",
+            "our_total": w.get("mu_me"), "our_sd": w.get("sd_me"), "opp_total": w.get("mu_opp"), "opp_sd": w.get("sd_opp"),
+            "margin_sd": w.get("sd_diff"), "as_set": (mv.get("win_set") or {}).get("p"), "horizon": mv.get("horizon"),
+            "if_opp_unfixed": mv.get("win_if_opp_unfixed"), "if_opp_fixed": mv.get("win_if_opp_fixed"),
+            "pending_claims": mv.get("pending_claims")}
+
+
+def held(p: float) -> float:
+    """A probability one can hold: the model rounds a sure thing to 0 or 1,
+    and those are not probabilities."""
+    return min(0.999, max(0.001, round(float(p), 3)))
+
+
 def build_dossier(api: Espn, week: int) -> dict:
     data = api.league("mTeam", "mRoster", "mMatchup", "mMatchupScore", "mSettings", "mStatus", period=week)
     my_id = api.my_team_id(data)
@@ -657,6 +694,7 @@ def build_dossier(api: Espn, week: int) -> dict:
         "unit_factors": unit_factors,
         "me": me, "opp": opp,
         "espn_margin": mv.get("margin"),
+        "model": model_block(mv),
         "league": [{"home": g["home"]["team"], "away": g["away"]["team"],
                     "home_consensus": round(sum(center_for(r, sources, api) for r in g["home"]["starters"]), 1),
                     "away_consensus": round(sum(center_for(r, sources, api) for r in g["away"]["starters"]), 1)}
@@ -693,8 +731,21 @@ def render_dossier(d: dict) -> None:
         for band, q in tiers.items():
             if q:
                 print(f"     {p:5} proj {band:>8} {q['q05']:5.2f} {q['q25']:5.2f} {q['q50']:5.2f} {q['q75']:5.2f} {q['q95']:5.2f}")
+    m = d.get("model")
+    if m:
+        print("  -- the win probability (computed; `record` files this number and takes no other)")
+        hz = m.get("horizon") or {}
+        rates = (f"; the league fills holes at {hz['k_hole']:.2f} and upgrades at {hz['k_up']:.2f} from hour {hz['hour']:.0f} of the week"
+                 if hz.get("k_hole") is not None else "")
+        print(f"     {m['win_prob']:.3f}  with the lineups that will play at kickoff: us {m['our_total']} (sd {m['our_sd']}), "
+              f"them {m['opp_total']} (sd {m['opp_sd']}){rates}")
+        if m.get("as_set") is not None:
+            print(f"     lineups as set now {m['as_set']:.3f}; if the rival fixes nothing {m.get('if_opp_unfixed')}, "
+                  f"if the rival fixes all {m.get('if_opp_fixed')}")
+        if m.get("pending_claims"):
+            print(f"     our pending claims are in it: {', '.join(m['pending_claims'])}")
     b = d["baseline"]
-    print("  -- mechanical baseline (consensus x bootstrapped ratios, every matchup simulated)")
+    print("  -- mechanical baseline (consensus x bootstrapped ratios, every matchup simulated, lineups as set)")
     print(f"     our total   q05 {b['team_total']['q05']:6.1f}  q25 {b['team_total']['q25']:6.1f}  q50 {b['team_total']['q50']:6.1f}  q75 {b['team_total']['q75']:6.1f}  q95 {b['team_total']['q95']:6.1f}")
     if b["opp_total"]:
         print(f"     their total q05 {b['opp_total']['q05']:6.1f}  q25 {b['opp_total']['q25']:6.1f}  q50 {b['opp_total']['q50']:6.1f}  q75 {b['opp_total']['q75']:6.1f}  q95 {b['opp_total']['q95']:6.1f}")
@@ -721,12 +772,19 @@ def interval_ok(p50: list, p90: list) -> bool:
     return c <= a <= b <= d and (a < b or c < d)
 
 
-def validate_forecast(f: dict, roster_names: list[str]) -> list[str]:
-    """Every reason the forecast cannot be filed. Empty means file it."""
+WIN_PROB_SLACK = 0.0051   # a forecast that repeats the model's number to two places is not an override
+
+
+def validate_forecast(f: dict, roster_names: list[str], model_p: float | None = None) -> list[str]:
+    """Every reason the forecast cannot be filed. Empty means file it.
+    `model_p` is the dossier's computed win probability: the forecast leaves
+    `win_prob` out, and one that states a different number is refused."""
     errs = []
-    for k in ("week", "players", "team_total", "opp_total", "win_prob", "standing"):
+    for k in ("week", "players", "team_total", "opp_total", "standing"):
         if k not in f:
             errs.append(f"missing field: {k}")
+    if model_p is None:
+        errs.append("the dossier has no computed win probability (`model.win_prob`): rebuild it with `forecast dossier --save`")
     if errs:
         return errs
     want = {slug(n) for n in roster_names}
@@ -752,12 +810,14 @@ def validate_forecast(f: dict, roster_names: list[str]) -> list[str]:
             errs.append(f"{k}: bad intervals")
         if not isinstance(f[k].get("median"), (int, float)):
             errs.append(f"{k}: needs a numeric median")
-    try:
-        wp = float(f["win_prob"])
-        if not 0 < wp < 1:
-            errs.append("win_prob must be strictly between 0 and 1 (0 and 1 are not probabilities you can hold)")
-    except (TypeError, ValueError):
-        errs.append("win_prob must be a number")
+    if f.get("win_prob") is not None and model_p is not None:
+        try:
+            stated = float(f["win_prob"])
+        except (TypeError, ValueError):
+            stated = None
+        if stated is None or abs(stated - float(model_p)) > WIN_PROB_SLACK:
+            errs.append(f"win_prob is computed, not stated: the model says {float(model_p):.3f} and the forecast says "
+                        f"{f['win_prob']}. Leave the field out. A disagreement goes in the forecast note.")
     s = f["standing"]
     if not interval_ok(s.get("p50", []), s.get("p90", [])):
         errs.append("standing: bad intervals")
@@ -781,11 +841,13 @@ def week_file(season: int, week: int) -> Path:
 
 def record(api: Espn, forecast: dict, dossier: dict) -> Path:
     names = [r["name"] for r in dossier["me"]]
-    errs = validate_forecast(forecast, names)
+    model = dossier.get("model") or {}
+    errs = validate_forecast(forecast, names, model.get("win_prob"))
     if errs:
         for e in errs:
             print("forecast: " + e, file=sys.stderr)
         raise SystemExit(2)
+    forecast["win_prob"] = held(model["win_prob"])
     by_name = {slug(r["name"]): r for r in dossier["me"]}
     for p in forecast["players"]:
         r = by_name[slug(p["name"])]
@@ -798,6 +860,8 @@ def record(api: Espn, forecast: dict, dossier: dict) -> Path:
         "team_id": dossier["team_id"], "team": dossier["team"],
         "opponent": dossier["opponent"], "opponent_id": dossier["opponent_id"],
         "forecast": forecast,
+        "win_prob_source": "model",
+        "model": {**model, "built": dossier.get("built")},
         "baseline": dossier["baseline"],
         "sources": {"ok": dossier["sources_ok"], "failed": dossier["sources_failed"]},
         "market_at_forecast": {str(p["id"]): (dossier.get("market_lines") or {}).get(str(p["id"]))
@@ -832,6 +896,30 @@ def score_interval(actual: float, p50: list, p90: list, median: float | None) ->
 
 def baseline_intervals(q: dict) -> tuple[list, list, float]:
     return [q["q25"], q["q75"]], [q["q05"], q["q95"]], q["q50"]
+
+
+def model_intervals(mu: float | None, sd: float | None) -> tuple[list, list, float] | None:
+    """The model's total as the 50 and 90 bands of a normal."""
+    if mu is None or not sd:
+        return None
+    return ([round(mu - 0.6745 * sd, 1), round(mu + 0.6745 * sd, 1)],
+            [round(mu - 1.6449 * sd, 1), round(mu + 1.6449 * sd, 1)], float(mu))
+
+
+def horizon_block(season: int, week: int, opp_id: int | None, filed: float) -> dict | None:
+    """The filed win probability against the odds log (espncli/oddslog.py):
+    the number on each day of the week before the first lock, the last one
+    before that lock, and its change from the filed number. A forecast that
+    is right about what is to come changes by zero on average."""
+    from espncli import oddslog  # noqa: PLC0415
+
+    tp = oddslog.time_points(oddslog.lines(oddslog.path(season)), week, opp_id)
+    if not tp["last"]:
+        return None
+    return {"filed": filed, "at_lock": tp["last"]["p"], "at_lock_time": tp["last"]["at"],
+            "change": round(tp["last"]["p"] - filed, 3), "as_set_at_lock": tp["last"].get("p_set"),
+            "days": {d: r["p"] for d, r in tp["days"].items()},
+            "days_as_set": {d: r.get("p_set") for d, r in tp["days"].items()}}
 
 
 def settle_week(api: Espn, path: Path) -> dict:
@@ -879,6 +967,7 @@ def settle_week(api: Espn, path: Path) -> dict:
         "opp_total": {"mist": score_interval(opp_tot, f["opp_total"]["p50"], f["opp_total"]["p90"], f["opp_total"].get("median")),
                       "baseline": score_interval(opp_tot, *baseline_intervals(b["opp_total"])) if b.get("opp_total") else None},
         "result": {"won": won, "us": my_tot, "them": opp_tot,
+                   "win_prob_source": rec.get("win_prob_source") or "judgment",
                    "mist_win_prob": f["win_prob"], "baseline_win_prob": b.get("win_prob"),
                    "mist_brier": round((f["win_prob"] - won) ** 2, 4),
                    "baseline_brier": round((b["win_prob"] - won) ** 2, 4) if b.get("win_prob") is not None else None},
@@ -892,6 +981,13 @@ def settle_week(api: Espn, path: Path) -> dict:
                      "first_brier_baseline": round((b["p_first"] - (rank == 1)) ** 2, 4)},
         "standings_after": standings,
     }
+    mdl = rec.get("model") or {}
+    for key, tot, mu, sd in (("team_total", my_tot, mdl.get("our_total"), mdl.get("our_sd")),
+                             ("opp_total", opp_tot, mdl.get("opp_total"), mdl.get("opp_sd"))):
+        iv = model_intervals(mu, sd)
+        if iv:
+            out[key]["model"] = score_interval(tot, *iv)
+    out["horizon"] = horizon_block(rec["season"], week, rec.get("opponent_id"), float(f["win_prob"]))
     out["source_error"] = source_error(f["players"], actual_by_id)
     out["coverage"] = coverage([{"settled": out}])
     rec["settled"] = out
@@ -966,8 +1062,13 @@ def render_settled(rec: dict) -> None:
     s = rec["settled"]
     r = s["result"]
     print(f"{rec['team']} -- week {rec['week']} review (settled {s['settled_at']})")
+    who = "computed" if r.get("win_prob_source") == "model" else "judged"
     print(f"  result: {'WON' if r['won'] else 'LOST'} {r['us']:.1f} to {r['them']:.1f} vs {rec['opponent']}   "
-          f"MIST win prob {r['mist_win_prob']} (Brier {r['mist_brier']})   baseline {r['baseline_win_prob']} (Brier {r['baseline_brier']})")
+          f"win prob {r['mist_win_prob']} ({who}, Brier {r['mist_brier']})   baseline {r['baseline_win_prob']} (Brier {r['baseline_brier']})")
+    hz = s.get("horizon")
+    if hz:
+        print(f"  through the week: filed {hz['filed']}, " + ", ".join(f"{d} {v}" for d, v in hz["days"].items())
+              + f"; last before the first lock {hz['at_lock']} (change {hz['change']:+.3f})")
     print(f"  {'PLAYER':24} {'POS':4} {'SLOT':5} {'ACT':>6}  {'MIST 50%':>14} {'MIST 90%':>14} {'where':6} {'err':>6}  {'BASE 50%':>14} {'where':6}")
     f = {p["name"]: p for p in rec["forecast"]["players"]}
     for p in s["players"]:
@@ -999,6 +1100,59 @@ def all_records(season: int) -> list[dict]:
     return [json.loads(p.read_text()) for p in sorted(FORECASTS.glob(f"{season}-w*.json"))]
 
 
+def win_by_source(settled: list[dict]) -> dict:
+    """Brier of the filed win probability, apart for the weeks MIST stated
+    it by hand (through week 14 of 2026) and the weeks the model computed
+    it. The two are different forecasters, so one pooled number says
+    nothing about either."""
+    by: dict[str, list[float]] = {}
+    for r in settled:
+        res = r["settled"]["result"]
+        by.setdefault(res.get("win_prob_source") or "judgment", []).append(float(res["mist_brier"]))
+    return {k: {"n": len(v), "brier": round(statistics.fmean(v), 4)} for k, v in by.items()}
+
+
+def horizon_summary(settled: list[dict]) -> dict:
+    """The drift test over the weeks that have an odds log: the mean change
+    from the filed win probability to the last one before the first lock
+    (zero for a forecast that is right about what is to come), and the Brier
+    score of the number at each day of the week."""
+    rows = [(r["settled"]["horizon"], bool(r["settled"]["result"]["won"])) for r in settled
+            if r["settled"].get("horizon")]
+    if not rows:
+        return {"n": 0}
+    ch = [float(h["change"]) for h, _ in rows]
+    days: dict[str, list[float]] = {}
+    for h, won in rows:
+        for d, v in h["days"].items():
+            days.setdefault(d, []).append((float(v) - won) ** 2)
+    n = len(rows)
+    return {"n": n, "mean_change": round(statistics.fmean(ch), 3),
+            "se": round(statistics.pstdev(ch) / math.sqrt(n), 3) if n > 1 else None,
+            "mean_abs_change": round(statistics.fmean(abs(c) for c in ch), 3),
+            "brier_filed": round(statistics.fmean((float(h["filed"]) - won) ** 2 for h, won in rows), 4),
+            "brier_at_lock": round(statistics.fmean((float(h["at_lock"]) - won) ** 2 for h, won in rows), 4),
+            "brier_by_day": {d: {"n": len(days[d]), "brier": round(statistics.fmean(days[d]), 4)}
+                             for d in ("Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon") if d in days}}
+
+
+def render_horizon(settled: list[dict]) -> None:
+    by = win_by_source(settled)
+    names = {"judgment": "stated by hand", "model": "computed"}
+    print("  win probability by source: " + "; ".join(f"{names.get(k, k)} Brier {v['brier']:.3f} on {v['n']} weeks"
+                                                      for k, v in sorted(by.items())))
+    hs = horizon_summary(settled)
+    if not hs["n"]:
+        print("  drift test: no settled week has an odds log yet (bin/lineup-watch writes it from 2026-12-14)")
+        return
+    se = f" (se {hs['se']:.3f})" if hs["se"] is not None else ""
+    print(f"  drift test on {hs['n']} weeks: filed to the last number before the first lock, mean change "
+          f"{hs['mean_change']:+.3f}{se}, mean absolute change {hs['mean_abs_change']:.3f}; "
+          f"Brier filed {hs['brier_filed']:.3f}, at the lock {hs['brier_at_lock']:.3f}")
+    print("    a forecast that is right about what is to come has a mean change of zero; by day: "
+          + ", ".join(f"{d} {v['brier']:.3f} (n={v['n']})" for d, v in hs["brier_by_day"].items()))
+
+
 def render_history(recs: list[dict]) -> None:
     print(f"  {'WEEK':4} {'RESULT':10} {'MIST cov50':>10} {'cov90':>6} {'MAE':>6} {'Brier':>6}  {'BASE cov50':>10} {'cov90':>6} {'MAE':>6} {'Brier':>6}  rank/MIST/base")
     for r in recs:
@@ -1009,7 +1163,8 @@ def render_history(recs: list[dict]) -> None:
         c, res, st = s["coverage"], s["result"], s["standing"]
         result = ("W" if res["won"] else "L") + f" {res['us']:.0f}-{res['them']:.0f}"
         print(f"  {r['week']:4} {result:10} "
-              f"{c['mist']['cov50']:10.2f} {c['mist']['cov90']:6.2f} {c['mist']['mae']:6.2f} {res['mist_brier']:6.3f}  "
+              f"{c['mist']['cov50']:10.2f} {c['mist']['cov90']:6.2f} {c['mist']['mae']:6.2f} {res['mist_brier']:6.3f}"
+              f"{'c' if res.get('win_prob_source') == 'model' else ' '} "
               f"{c['baseline']['cov50']:10.2f} {c['baseline']['cov90']:6.2f} {c['baseline']['mae']:6.2f} {res['baseline_brier'] if res['baseline_brier'] is not None else float('nan'):6.3f}  "
               f"#{st['rank']} {st['mist']['where']}/{st['baseline']['where']}")
     settled = [r for r in recs if r.get("settled")]
@@ -1029,6 +1184,7 @@ def render_history(recs: list[dict]) -> None:
             print(f"  source MAE, best first: {line}")
         render_proper(score.season(settled))
         render_margin(margin_check(settled))
+        render_horizon(settled)
         render_clv(settled)
 
 
@@ -1187,11 +1343,20 @@ def render_forecast_md(rec: dict) -> str:
     out.append(f"| **Our total** | {tt['median']:g} | {fmt_iv(tt['p50'])} | {fmt_iv(tt['p90'])} | {bq.get('q25', '')} to {bq.get('q75', '')} |")
     bq = b.get("opp_total") or {}
     out.append(f"| **{rec['opponent']}** | {ot['median']:g} | {fmt_iv(ot['p50'])} | {fmt_iv(ot['p90'])} | {bq.get('q25', '')} to {bq.get('q75', '')} |")
-    out.append(f"| **Win probability** | {f['win_prob']:.2f} | | | {b.get('win_prob', '')} |")
+    computed = rec.get("win_prob_source") == "model"
+    out.append(f"| **Win probability{' (computed)' if computed else ''}** | {f['win_prob']:.2f} | | | {b.get('win_prob', '')} |")
     rq = b.get("rank") or {}
     out.append(f"| **Standing after the week** | {st['median']} | {fmt_iv(st['p50'])} | {fmt_iv(st['p90'])} | {rq.get('q25', '')} to {rq.get('q75', '')} |")
     out.append(f"| **P(first) / P(top two)** | {st['p_first']:.2f} / {st['p_top2']:.2f} | | | {b.get('p_first', '')} / {b.get('p_top2', '')} |")
     out.append("")
+    m = rec.get("model") or {}
+    if computed and m.get("our_total") is not None:
+        ends = (f" If the rival fixes nothing {m['if_opp_unfixed']:.2f}, if the rival fixes all {m['if_opp_fixed']:.2f}."
+                if m.get("if_opp_unfixed") is not None and m.get("if_opp_fixed") is not None else "")
+        as_set = f" The lineups as set at issue: {m['as_set']:.2f}." if m.get("as_set") is not None else ""
+        out.append(f"The win probability is the lineup model's, for the lineups that will play at kickoff "
+                   f"(us {m['our_total']:g}, them {m['opp_total']:g}).{as_set}{ends}")
+        out.append("")
     out.append("| Slot | Player | Median | 50% | 90% | Consensus | ESPN |")
     out.append("|---|---|---|---|---|---|---|")
     for p in f["players"]:
@@ -1236,6 +1401,12 @@ def render_review_md(rec: dict, start: date | None = None) -> str:
     out.append("")
     out.append("Coverage is the share of intervals that held; calibrated is 0.50 and 0.90. n = " + str(c["mist"]["n"]) + ".")
     out.append("")
+    hz = s.get("horizon")
+    if hz:
+        out.append(f"Win probability through the week: filed {hz['filed']:.2f}; "
+                   + ", ".join(f"{d} {v:.2f}" for d, v in hz["days"].items())
+                   + f"; last before the first lock {hz['at_lock']:.2f} (change {hz['change']:+.2f}).")
+        out.append("")
     out.append("| Slot | Player | Actual | Median | 50% | 90% | MIST | Baseline | Error |")
     out.append("|---|---|---|---|---|---|---|---|---|")
     fp = {p["name"]: p for p in rec["forecast"]["players"]}
@@ -1421,9 +1592,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "history":
         recs = all_records(api.season)
         if args.json:
+            done = [r for r in recs if r.get("settled")]
             print(json.dumps({"weeks": [{"week": r["week"], "settled": r.get("settled", {}) and r["settled"].get("coverage")}
                                         for r in recs],
-                              "proper": score.season([r for r in recs if r.get("settled")])}, indent=1))
+                              "proper": score.season(done), "win_by_source": win_by_source(done),
+                              "horizon": horizon_summary(done)}, indent=1))
         else:
             render_history(recs)
         return 0

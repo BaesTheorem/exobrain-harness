@@ -61,6 +61,7 @@ NOTIFY = FANTASY.parent / "mist-voice" / "bin" / "mist-notify"
 HOLD_LEAD = 30     # minutes before the ping window opens to arm the hold
 HOLD_CAP = 150     # minutes; never hold the Mac up longer than this at once
 HOLD_FLOOR = 30    # battery percent below which a hold is refused
+from espncli import oddslog  # noqa: E402
 from espncli.client import web_urls  # noqa: E402  (needs the sys.path line above)
 
 ROSTER_URL = web_urls()["team"]  # ids come from the gitignored espn-credentials.json
@@ -406,9 +407,16 @@ def main() -> int:
     # The case worth staying awake for is the downgrade that has not happened:
     # gating this on problems being non-empty would sleep through exactly it.
     hold = hold_awake(locks, now, args.window, args.dry_run)
+    # The odds at this time point, kept (espncli/oddslog.py): what the Tuesday
+    # review scores the filed win probability against. Never fatal.
+    logged = "" if args.dry_run else oddslog.run(d)
+    if logged:
+        hold = f"{hold}; {logged}"
     if not problems:
+        win = d.get("win") or {}
+        odds = f", win {win['p']:.0%}" if win.get("p") is not None else ""
         print(f"{stamp} week {week}: lineup clean, {len(locks)} starters, "
-              f"margin {d.get('margin')}; {hold}")
+              f"margin {d.get('margin')}{odds}; {hold}")
         return 0
 
     pinged = 0

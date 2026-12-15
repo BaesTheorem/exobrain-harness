@@ -48,3 +48,31 @@ export function winProb(view, pts, frac) {
   return { p, mu_me: muMe, sd_me: sdMe, mu_opp: muOpp, sd_opp: sdOpp, margin: muMe - muOpp, sd_diff: sd,
            rem: mom.map(([m], i) => Math.max(0, m - (pts(rows[i]) ?? 0))) };
 }
+
+// The numbers the page shows for one view: the lineups that will play, not
+// the lineups as set. `w` is winProb() now; `kick` is the Python kickoff view
+// in the snapshot (espncli.value.kickoff_view) and `set` the as-set numbers
+// that winProb() gave for the same rows when the snapshot was built. The
+// probability moves by the distance between the two in log odds, so at the
+// snapshot it is the kickoff view and after it only the scores move it. The
+// means move by their distance and the spreads by their ratio, for the
+// "model final" line. The distance goes to zero by itself as the starters
+// lock. A single normal with the kickoff view's moments is not used for p:
+// it is within 0.002 early in the week (78 pairs of rosters) but 0.019 off
+// with one questionable starter left (test_model.py, 2026-12-14).
+const logit = x => { const c = Math.min(1 - 1e-6, Math.max(1e-6, x)); return Math.log(c / (1 - c)); };
+
+// `p` moved by the log-odds distance from `from` to `to`.
+export function shiftOdds(p, to, from) {
+  return 1 / (1 + Math.exp(-(logit(p) + logit(to) - logit(from))));
+}
+
+export function shown(w, kick, set) {
+  const on = !!(kick && set) && w.sd_diff > 0;
+  const ratio = (a, b) => (on && a > 0 && b > 0 ? a / b : 1);
+  const muMe = w.mu_me + (on ? kick.mu_me - set.mu_me : 0), muOpp = w.mu_opp + (on ? kick.mu_opp - set.mu_opp : 0);
+  return { p: on ? shiftOdds(w.p, kick.p, set.p) : w.p, mu_me: muMe, mu_opp: muOpp,
+           sd_me: w.sd_me * ratio(kick && kick.sd_me, set && set.sd_me),
+           sd_opp: w.sd_opp * ratio(kick && kick.sd_opp, set && set.sd_opp),
+           margin: muMe - muOpp, sd_diff: w.sd_diff * ratio(kick && kick.sd_diff, set && set.sd_diff), as_set: w.p };
+}

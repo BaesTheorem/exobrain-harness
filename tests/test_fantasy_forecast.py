@@ -5,9 +5,17 @@ forecast whose 50% interval is not inside its 90% cannot be filed; a forecast
 missing a rostered player cannot be filed; and the scorer must place an actual
 below, inside the 50, inside the 90, or above with no gaps. The standings
 order must match ESPN's (win percentage, then points for) or every rank
-forecast settles against the wrong number. No network anywhere here.
+forecast settles against the wrong number. From 2026-12-14 the win
+probability is the lineup model's: a forecast that states another number
+cannot be filed, and the filed number is the dossier's. No network anywhere
+here.
 """
 
+import json
+from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
 from conftest import load_script
 
 fc = load_script("fantasy/forecast.py")
@@ -59,38 +67,245 @@ def good_forecast():
         ],
         "team_total": {"p50": [112, 136], "p90": [95, 155], "median": 124, "why": "sum"},
         "opp_total": {"p50": [98, 122], "p90": [80, 142], "median": 110, "why": "sum"},
-        "win_prob": 0.7,
         "standing": {"median": 1, "p50": [1, 2], "p90": [1, 4], "p_first": 0.5, "p_top2": 0.75, "why": "PF lead"},
     }
 
 
 ROSTER = ["Ja'Marr Chase", "Rams D/ST"]
+MODEL_P = 0.7       # the dossier's computed win probability in these tests
 
 
 def test_validate_accepts_a_complete_forecast():
-    assert fc.validate_forecast(good_forecast(), ROSTER) == []
+    assert fc.validate_forecast(good_forecast(), ROSTER, MODEL_P) == []
 
 
-def test_validate_rejects_missing_player_bad_nesting_and_certainty():
+def test_validate_rejects_missing_player_and_bad_nesting():
     f = good_forecast()
     f["players"].pop()                                  # Rams missing
-    f["players"][0]["p90"] = [8, 34]                    # 50 lo (14) is fine, but make 90 lo above 50 lo? 8 < 14 ok; break it:
-    f["players"][0]["p50"] = [7, 24]                    # now 50 pokes below the 90
-    f["win_prob"] = 1.0
-    errs = fc.validate_forecast(f, ROSTER)
-    joined = "\n".join(errs)
+    f["players"][0]["p90"] = [8, 34]
+    f["players"][0]["p50"] = [7, 24]                    # the 50 pokes below the 90
+    joined = "\n".join(fc.validate_forecast(f, ROSTER, MODEL_P))
     assert "without a forecast" in joined
     assert "intervals must satisfy" in joined
-    assert "win_prob" in joined
 
 
 def test_validate_rejects_a_player_not_on_the_roster_and_no_why():
     f = good_forecast()
     f["players"][0]["name"] = "Puka Nacua"
     f["players"][1]["why"] = ""
-    errs = fc.validate_forecast(f, ROSTER)
+    errs = fc.validate_forecast(f, ROSTER, MODEL_P)
     assert any("not on the roster" in e for e in errs)
     assert any("needs a 'why'" in e for e in errs)
+
+
+# ---- the win probability is computed, never stated --------------------------
+
+def test_a_stated_win_probability_that_differs_from_the_model_is_refused():
+    for stated in (0.62, 0.71, 0.5, 1.0, "high", True):
+        f = {**good_forecast(), "win_prob": stated}
+        errs = fc.validate_forecast(f, ROSTER, MODEL_P)
+        assert len(errs) == 1 and "win_prob is computed, not stated" in errs[0], stated
+
+
+def test_a_stated_win_probability_that_repeats_the_model_is_not_an_override():
+    # the dossier prints three places and a forecast can echo two of them
+    assert fc.validate_forecast({**good_forecast(), "win_prob": 0.70}, ROSTER, 0.704) == []
+    assert fc.validate_forecast({**good_forecast(), "win_prob": 0.704}, ROSTER, 0.704) == []
+    assert fc.validate_forecast({**good_forecast(), "win_prob": 0.69}, ROSTER, 0.704) != []
+    assert fc.validate_forecast({**good_forecast(), "win_prob": None}, ROSTER, 0.704) == []
+
+
+def test_a_dossier_without_a_model_cannot_be_filed_against():
+    errs = fc.validate_forecast(good_forecast(), ROSTER)
+    assert len(errs) == 1 and "no computed win probability" in errs[0]
+    # and a stated number does not stand in for the missing model
+    errs = fc.validate_forecast({**good_forecast(), "win_prob": 0.6}, ROSTER, None)
+    assert len(errs) == 1 and "no computed win probability" in errs[0]
+
+
+def test_held_keeps_a_probability_off_zero_and_one():
+    assert fc.held(1.0) == 0.999 and fc.held(0.0) == 0.001
+    assert fc.held(0.6234) == 0.623
+    assert fc.held(0.9996) == 0.999
+
+
+def test_model_block_reads_the_kickoff_view_and_is_none_without_a_model():
+    mv = {"win": {"p": 0.58, "view": "kickoff", "mu_me": 121.4, "sd_me": 24.0, "mu_opp": 116.2, "sd_opp": 25.5,
+                  "sd_diff": 33.9}, "win_set": {"p": 0.71}, "win_if_opp_unfixed": 0.74, "win_if_opp_fixed": 0.55,
+          "horizon": {"hour": 18.0, "k_hole": 0.868, "k_up": 0.576, "team_weeks": 144}}
+    m = fc.model_block(mv)
+    assert m is not None
+    assert (m["win_prob"], m["view"], m["as_set"]) == (0.58, "kickoff", 0.71)
+    assert (m["our_total"], m["opp_total"], m["margin_sd"]) == (121.4, 116.2, 33.9)
+    assert (m["if_opp_unfixed"], m["if_opp_fixed"]) == (0.74, 0.55)
+    assert m["horizon"]["k_hole"] == 0.868
+    assert fc.model_block({}) is None and fc.model_block({"win": {}}) is None
+    # without a capture table the headline is the lineups as set, and the block says so
+    assert fc.model_block({"win": {"p": 0.6}})["view"] == "as set"
+
+
+def dossier(model: dict | None = None) -> dict:
+    return {
+        "me": [{"name": "Ja'Marr Chase", "id": 1, "pos": "WR", "slot": "WR", "consensus": 17.4, "proj": {"espn": 19.0}},
+               {"name": "Rams D/ST", "id": 2, "pos": "D/ST", "slot": "D/ST", "consensus": 6.1, "proj": {"espn": 6.5}}],
+        "model": model, "built": "2026-12-15T18:00-06:00", "team_id": 12, "team": "Us", "opponent": "Them",
+        "opponent_id": 7, "baseline": {"win_prob": 0.66}, "sources_ok": ["espn"], "sources_failed": [],
+        "market_lines": {}, "standings": [],
+    }
+
+
+def test_record_files_the_models_number_and_marks_its_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(fc, "FORECASTS", tmp_path)
+    api = SimpleNamespace(season=2026)
+    model = {"win_prob": 0.5837, "view": "kickoff", "our_total": 121.4, "our_sd": 24.0, "opp_total": 116.2, "opp_sd": 25.5}
+    rec = json.loads(fc.record(api, good_forecast(), dossier(model)).read_text())
+    assert rec["forecast"]["win_prob"] == 0.584
+    assert rec["win_prob_source"] == "model"
+    assert rec["model"]["our_total"] == 121.4 and rec["model"]["built"] == "2026-12-15T18:00-06:00"
+    # a sure thing in the model is still filed as a probability
+    rec = json.loads(fc.record(api, good_forecast(), dossier({**model, "win_prob": 1.0})).read_text())
+    assert rec["forecast"]["win_prob"] == 0.999
+    # a forecast that repeats the model to two places is accepted, and the model's own number is what is filed
+    rec = json.loads(fc.record(api, {**good_forecast(), "win_prob": 0.58}, dossier(model)).read_text())
+    assert rec["forecast"]["win_prob"] == 0.584
+
+
+def test_record_refuses_a_hand_override_and_a_dossier_without_a_model(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(fc, "FORECASTS", tmp_path)
+    api = SimpleNamespace(season=2026)
+    with pytest.raises(SystemExit):
+        fc.record(api, {**good_forecast(), "win_prob": 0.62}, dossier({"win_prob": 0.5}))
+    assert "win_prob is computed, not stated" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        fc.record(api, good_forecast(), dossier(None))
+    assert "no computed win probability" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []       # nothing was filed
+
+
+class SettleApi:
+    season = 2026
+
+    def league(self, *views, period=None):
+        return {"status": {"latestScoringPeriod": 17}}
+
+
+def settle(tmp_path, monkeypatch, rec, us=130.2, them=99.1):
+    path = tmp_path / "2026-w16.json"
+    path.write_text(json.dumps(rec))
+    mv = {"me": {"rows": [{"id": 1, "actual": 21.0}, {"id": 2, "actual": 4.0}], "espn_total": us, "actual": us},
+          "opp": {"rows": [], "espn_total": them, "actual": them}}
+    monkeypatch.setattr(fc, "matchup_view", lambda api, week, data, my_id: mv)
+    monkeypatch.setattr(fc, "standings_now", lambda data: [{"team_id": 12}, {"team_id": 7}])
+    monkeypatch.setattr(fc, "settle_market", lambda rec: {})
+    return fc.settle_week(SettleApi(), path)["settled"]
+
+
+def filed(model=None, source=None):
+    f = {**good_forecast(), "week": 16, "win_prob": 0.584}
+    f["players"][0].update(id=1, pos="WR", slot="WR", sources={})
+    f["players"][1].update(id=2, pos="D/ST", slot="D/ST", sources={})
+    rec = {"season": 2026, "week": 16, "team_id": 12, "opponent_id": 7, "opponent": "Them", "forecast": f,
+           "baseline": {"players": {}, "team_total": {"q05": 90, "q25": 106, "q50": 120, "q75": 137, "q95": 150},
+                        "opp_total": None, "win_prob": 0.66, "rank": {"q05": 1, "q25": 1, "q75": 3, "q95": 4},
+                        "p_first": 0.6, "p_top2": 0.7},
+           "settled": None}
+    if model:
+        rec["model"] = model
+    if source:
+        rec["win_prob_source"] = source
+    return rec
+
+
+def test_settle_scores_the_models_totals_and_the_drift(tmp_path, monkeypatch):
+    oddslog = pytest.importorskip("espncli.oddslog")
+    monkeypatch.setattr(oddslog, "LOG", tmp_path)
+    (tmp_path / "odds-2026.jsonl").write_text("".join(json.dumps(r) + "\n" for r in (
+        {"at": "2026-12-22T18:00-06:00", "week": 16, "opp": 7, "p": 0.584, "p_set": 0.7, "locked": 0},
+        {"at": "2026-12-24T19:00-06:00", "week": 16, "opp": 7, "p": 0.55, "p_set": 0.56, "locked": 0})))
+    model = {"win_prob": 0.584, "our_total": 121.4, "our_sd": 24.0, "opp_total": 116.2, "opp_sd": 25.5}
+    s = settle(tmp_path, monkeypatch, filed(model, "model"), us=130.2, them=95.0)
+    assert s["result"]["win_prob_source"] == "model" and s["result"]["won"] is True
+    assert s["result"]["mist_brier"] == round((0.584 - 1) ** 2, 4)
+    # the model's bands: ours 121.4 +/- 16.2 holds 130.2; theirs 116.2 +/- 17.2 does not hold 95.0, its 90 band does
+    assert s["team_total"]["model"]["where"] == "in50" and s["team_total"]["model"]["error"] == 8.8
+    assert s["opp_total"]["model"]["where"] == "in90" and s["opp_total"]["model"]["error"] == -21.2
+    assert s["horizon"]["filed"] == 0.584 and s["horizon"]["at_lock"] == 0.55 and s["horizon"]["change"] == -0.034
+    assert s["horizon"]["days"] == {"Tue": 0.584, "Thu": 0.55}
+    assert fc.horizon_summary([{"settled": s}])["n"] == 1
+
+
+def test_settle_reads_a_week_filed_before_the_change_as_judgment(tmp_path, monkeypatch):
+    oddslog = pytest.importorskip("espncli.oddslog")
+    monkeypatch.setattr(oddslog, "LOG", tmp_path)                    # no odds log for that week
+    s = settle(tmp_path, monkeypatch, filed(), us=93.2, them=109.3)
+    assert s["result"]["win_prob_source"] == "judgment" and s["result"]["won"] is False
+    assert "model" not in s["team_total"] and "model" not in s["opp_total"]
+    assert s["horizon"] is None
+    assert fc.win_by_source([{"settled": s}]) == {"judgment": {"n": 1, "brier": round(0.584 ** 2, 4)}}
+    assert fc.horizon_summary([{"settled": s}]) == {"n": 0}
+
+
+def test_model_intervals_are_the_bands_of_a_normal():
+    p50, p90, med = fc.model_intervals(120.0, 20.0)
+    assert med == 120.0
+    assert p50 == [106.5, 133.5] and p90 == [87.1, 152.9]
+    assert fc.interval_ok(p50, p90)
+    assert fc.model_intervals(None, 20.0) is None and fc.model_intervals(120.0, 0) is None
+
+
+def _settled(source, p, won, horizon=None):
+    return {"settled": {"result": {"win_prob_source": source, "mist_brier": round((p - won) ** 2, 4), "won": bool(won)},
+                        "horizon": horizon}}
+
+
+def test_win_by_source_keeps_the_two_forecasters_apart():
+    recs = [_settled("judgment", 0.62, 0), _settled("judgment", 0.8, 1), _settled("model", 0.55, 1)]
+    recs[0]["settled"]["result"].pop("win_prob_source")      # a file from before the change has no source
+    by = fc.win_by_source(recs)
+    assert by["judgment"] == {"n": 2, "brier": round((0.62 ** 2 + 0.2 ** 2) / 2, 4)}
+    assert by["model"] == {"n": 1, "brier": round(0.45 ** 2, 4)}
+
+
+def test_horizon_summary_is_the_drift_test():
+    assert fc.horizon_summary([_settled("judgment", 0.62, 0)]) == {"n": 0}
+    a = {"filed": 0.60, "at_lock": 0.50, "change": -0.10, "days": {"Tue": 0.60, "Sat": 0.52}}
+    b = {"filed": 0.40, "at_lock": 0.50, "change": 0.10, "days": {"Tue": 0.40}}
+    hs = fc.horizon_summary([_settled("model", 0.60, 1, a), _settled("model", 0.40, 0, b), _settled("judgment", 0.7, 1)])
+    assert hs["n"] == 2                       # the week without an odds log is not in the test
+    assert hs["mean_change"] == 0.0 and hs["mean_abs_change"] == 0.1 and hs["se"] == pytest.approx(0.071, abs=0.001)
+    assert hs["brier_filed"] == 0.16 and hs["brier_at_lock"] == 0.25
+    assert hs["brier_by_day"] == {"Tue": {"n": 2, "brier": 0.16}, "Sat": {"n": 1, "brier": round(0.48 ** 2, 4)}}
+    # a forecast that falls every week shows as a mean change below zero
+    falls = [_settled("model", 0.62, 0, {"filed": 0.62, "at_lock": 0.50, "change": -0.12, "days": {}})] * 3
+    assert fc.horizon_summary(falls)["mean_change"] == -0.12
+
+
+def test_horizon_block_reads_the_week_before_its_first_lock(tmp_path, monkeypatch):
+    oddslog = pytest.importorskip("espncli.oddslog")
+    log = tmp_path / "odds-2026.jsonl"
+    monkeypatch.setattr(oddslog, "LOG", tmp_path)
+
+    def line(at, p, locked=0, week=16, opp=7, p_set=None):
+        return json.dumps({"at": at, "week": week, "opp": opp, "p": p, "p_set": p_set, "locked": locked, "starters": 18})
+
+    log.write_text("\n".join([
+        line("2026-12-22T18:00-06:00", 0.61, p_set=0.72),          # Tuesday
+        line("2026-12-23T09:00-06:00", 0.60),                      # Wednesday, then again later that day
+        line("2026-12-23T21:00-06:00", 0.58, p_set=0.66),
+        line("2026-12-22T18:00-06:00", 0.10, week=15),             # another week
+        line("2026-12-23T18:00-06:00", 0.20, opp=3),               # another rival
+        '{"at": "2026-12-24T12:00-06:00", "week": 16, "opp": 7, "p": 0.5',   # a torn line
+        line("2026-12-24T19:30-06:00", 0.55, p_set=0.57),          # Thursday, before the lock
+        line("2026-12-24T20:00-06:00", 0.71, locked=2),            # after the first lock: not a forecast any more
+    ]) + "\n")
+    hz = fc.horizon_block(2026, 16, 7, 0.61)
+    assert hz is not None
+    assert hz["filed"] == 0.61 and hz["at_lock"] == 0.55 and hz["change"] == -0.06
+    assert hz["at_lock_time"] == "2026-12-24T19:30-06:00" and hz["as_set_at_lock"] == 0.57
+    assert hz["days"] == {"Tue": 0.61, "Wed": 0.58, "Thu": 0.55}
+    assert hz["days_as_set"] == {"Tue": 0.72, "Wed": 0.66, "Thu": 0.57}
+    assert fc.horizon_block(2026, 14, 7, 0.62) is None            # a week with no log has no drift number
+    assert datetime.fromisoformat(hz["at_lock_time"]).weekday() == 3
 
 
 def test_score_interval_reports_error_against_the_median():
@@ -187,7 +402,7 @@ def test_rebuild_groups_by_week_and_keeps_every_bullet_and_callout():
 def test_rebuild_is_idempotent_and_places_forecast_blocks():
     rec = {
         "season": 2026, "week": 2, "issued": "2026-09-17T15:10:00-05:00", "opponent": "Team B",
-        "forecast": {**good_forecast(), "method": "anchored on the pack"},
+        "forecast": {**good_forecast(), "win_prob": 0.7, "method": "anchored on the pack"},
         "baseline": {"team_total": {"q25": 106.0, "q75": 137.0}, "opp_total": {"q25": 87.0, "q75": 117.0},
                      "win_prob": 0.736, "rank": {"q25": 1, "q75": 3}, "p_first": 0.615, "p_top2": 0.716},
         "settled": None,
@@ -222,6 +437,19 @@ def test_rebuild_is_idempotent_and_places_forecast_blocks():
     assert "Judgment: Watson's miss was variance." in third
     assert third.count("- **2026-") == 4
     assert fc.rebuild_log(third, [rec], START) == third
+    # a week stated by hand carries no model line; a computed week names its source and the drift
+    assert "| **Win probability** | 0.70 |" in third and "(computed)" not in third
+    assert "Win probability through the week" not in third
+    rec["win_prob_source"] = "model"
+    rec["model"] = {"our_total": 121.4, "opp_total": 116.2, "as_set": 0.78, "if_opp_unfixed": 0.8, "if_opp_fixed": 0.66}
+    rec["settled"]["horizon"] = {"filed": 0.7, "at_lock": 0.66, "change": -0.04, "days": {"Tue": 0.7, "Sat": 0.67}}
+    fourth = fc.rebuild_log(third, [rec], START)
+    assert "| **Win probability (computed)** | 0.70 |" in fourth
+    assert "for the lineups that will play at kickoff (us 121.4, them 116.2). The lineups as set at issue: 0.78." in fourth
+    assert "If the rival fixes nothing 0.80, if the rival fixes all 0.66." in fourth
+    assert ("Win probability through the week: filed 0.70; Tue 0.70, Sat 0.67; "
+            "last before the first lock 0.66 (change -0.04).") in fourth
+    assert fc.rebuild_log(fourth, [rec], START) == fourth
 
 
 def _week(us_med, opp_med, us, them, half=6.745):

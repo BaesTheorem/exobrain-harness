@@ -14,6 +14,7 @@ has been tested on seasons that the fit did not see.
 | `corr.py` | Which starters' weekly surprises move together? | `nflraw.py` residuals against Sleeper's projections | `espncli.value.win_prob`, so `espn check` and `espn matchup` |
 | `score.py` | Is a forecast good, and not only sufficiently wide? | the filed `forecasts/*.json` | `forecast history` |
 | `injury.py` | How often does a player on the injury report play, and how many points does he get? | nflverse injury reports and snap counts, 2016-2025 | `espn check` (`p_play`, `practice`, `injury_ratio`) |
+| `hazard.py` | How often does a starter with no injury tag not play? | nflverse snap counts and injury reports 2016-2025, Sleeper's kickoff projections 2022-2025 | `espncli.value.kickoff_view` (the chance to be active of a player with no tag), so `espn check` and `forecast record` |
 | `fpranks.py` | Do MIST's weekly ranks beat the FantasyPros consensus on FantasyPros' own method? | the four FantasyPros weekly ranking pages, the projections above, box scores | `fpranks snapshot` (Sunday lineup run), `fpranks score` (Tuesday review) |
 | `role.py` | Can a projection built from opportunity shares alone add to Sleeper and the market? | nflverse box scores, snap counts, participation (routes, 2016-2025) | nothing: it did not earn a vote (research artifact) |
 
@@ -76,7 +77,11 @@ rate 1, because `lineup-watch --fix` makes the swap. A rival gets it at his
 manager's measured fix rate (bye holes fixed over faced, shrunk as
 (fixed + 1) / (faced + 2)), and his bye and OUT holes are priced the same
 way. Until 2026-10-15 a rival's questionable starter counted as certain to
-play, which put the week 6 opponent 12.1 points too high.
+play, which put the week 6 opponent 12.1 points too high. From 2026-12-14
+the headline number of `espn check` is the kickoff view, which covers a
+rival at the league's capture rates for the hour of the week
+(`espncli/dynamics.py`). The fix rate stays in `win_set` and in the swap
+list.
 
 This week's practice line has three sources, and `pick_practice()` takes the
 newest word. `official()` reads the NFL's report page, which is the data
@@ -93,6 +98,21 @@ and drops predictions, negations and days outside the week. It was scored
 against the final practice status of 377 player-weeks (2026 weeks 5-13):
 the headline alone gave a final-day code 24 times, all correct, and three
 story sentences gave 66, with 65 correct.
+
+**No tag (`hazard`).** A forecast made days before kickoff also needs the
+players who are not on the injury report. A regular starter (40% of the
+offensive snaps in the last game of the team) is on the week's final report
+and out at these rates: QB 0.041, RB 0.034, WR 0.038, TE 0.029, K 0.012
+(`report`, 2016-2025). A player whom Sleeper projects for 3 points or more
+at kickoff, and who is not on the final report, is out at 0.0006, 0.013,
+0.007, 0.0025 and 0.0025 (`surprise`, 2022-2025). A player with no tag has
+the sum of the two rates before the final report for that game, and
+`surprise` after it. The final report comes two days before a Saturday,
+Sunday or Monday game (2,867 of 2,896 team-games, 2019-2024). It comes one
+day before a Thursday, Friday or Wednesday game (216 of 219). Hold-out: the
+rates of the earlier seasons were tested against the later seasons. 7 of 12
+cells were in the test interval, and the largest miss was 0.010
+(`python3 research/horizon_backtest.py hazard`).
 
 **Proper scores (`score`).** The weighted interval score (WIS), and the
 position of each result in the forecast distribution. On the 59 settled player lines of weeks
@@ -158,6 +178,7 @@ python3 -m ffmodel.market week 7          # this week's market projections
 python3 -m ffmodel.corr                   # rebuild corr_table.json
 python3 -m ffmodel.corr validate          # the out-of-sample coverage check
 python3 -m ffmodel.injury                 # rebuild injury_table.json
+python3 -m ffmodel.hazard                 # rebuild hazard_table.json, print the hold-out cells
 python3 -m ffmodel.fpranks week 7         # MIST's half-PPR ranks at contest depth
 python3 -m ffmodel.fpranks snapshot 7     # save MIST and FantasyPros side by side (Sunday)
 python3 -m ffmodel.fpranks score          # score every saved week
@@ -185,3 +206,9 @@ clone computes the same numbers.
   reads as a final DNP (0.45 against 0.73). nflverse's injury file keeps
   one row per player-week (6,068 of 6,068 in 2025), so this is not
   measured; read a Thursday price as provisional.
+- The hazard of a player with no tag is a maximum on a Tuesday. ESPN tags
+  part of the injuries from the last game by then, and those players get
+  the number from the injury table. No archive holds the tags of a Tuesday,
+  so the true number is not measured. `bin/lineup-watch` keeps the tags of
+  each day from 2026-12-14 (`forecasts/status-<season>.jsonl`), and a
+  subsequent fit can use them.

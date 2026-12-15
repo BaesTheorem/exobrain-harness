@@ -496,6 +496,17 @@ def _locks(lo, hi, k):
     return clinched, out
 
 
+def pregame_chance(home: tuple, away: tuple) -> float:
+    """P(home outscores away) for two independent normals (mean, sd). A game
+    that is over has no spread on either side, so the higher score has won:
+    until 2026-12-14 that case divided by zero, and the Scorebug's table went
+    stale from the first final of each week to the Tuesday rollover."""
+    d, sd = home[0] - away[0], math.sqrt(2 * (home[1] ** 2 + away[1] ** 2))
+    if sd <= 0:
+        return 1.0 if d > 0 else (0.0 if d < 0 else 0.5)
+    return float(0.5 * (1 + math.erf(d / sd)))
+
+
 def outcome_table(teams, games, reg, sims, sigma, tau, seed, actuals, week_moments=None, base_sims=20000):
     """Every team's season odds under each result of the week in hand: the
     table behind the Scorebug standings (fantasy/scorebug/season.js).
@@ -553,8 +564,7 @@ def outcome_table(teams, games, reg, sims, sigma, tau, seed, actuals, week_momen
     # the week (two independent normals); test_season.py mixes the cells at it
     # and must get `base` back.
     mom = (week_moments or {}).get(w0) or {}
-    pre = [float(0.5 * (1 + math.erf((mom[h][0] - mom[a][0]) / math.sqrt(2 * (mom[h][1] ** 2 + mom[a][1] ** 2)))))
-           if h in mom and a in mom else None for h, a in week_games]
+    pre = [pregame_chance(mom[h], mom[a]) if h in mom and a in mom else None for h, a in week_games]
     return {"week": w0, "weeks_played": max(actuals) if actuals else 0, "ids": ids,
             "names": [teams[t]["name"] for t in ids], "games": [list(g) for g in week_games], "pre": pre,
             "sims": sims, "sigma": sigma, "tau": tau, "base": bp(base), "cells": cells}

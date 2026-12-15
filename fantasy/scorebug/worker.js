@@ -16,7 +16,7 @@
 // APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID; vars APNS_TOPIC (the app bundle id),
 // vars GH_REPO, GH_WORKFLOW. KV writes stay under the free tier's 1000 a day.
 
-import { clockRemaining, winProb } from "./model.js";
+import { clockRemaining, shown, winProb } from "./model.js";
 import { feedFilter, normalize } from "./wire.js";
 import { seasonOdds } from "./season.js";
 import PAGE from "./page.html";
@@ -99,7 +99,8 @@ function compute(snap, live) {
                  state: st.state === "in" ? "live" : p == null ? "upcoming" : "final", left: st.state === "in" ? st.left : null };
       }),
     });
-    views[v.id] = { id: v.id, win: { p: w.p, mu_me: w.mu_me, sd_me: w.sd_me, mu_opp: w.mu_opp, sd_opp: w.sd_opp, margin: w.margin, sd_diff: w.sd_diff },
+    // The headline is the lineups that will play, not the lineups as set (model.js shown).
+    views[v.id] = { id: v.id, win: shown(w, v.kickoff, (v.check || {}).win),
                     me: side(v.me, 0), opp: side(v.opp, v.me.rows.length) };
     for (const s of [v.me, v.opp]) {
       const now = new Set(live.lineups[s.team_id] || []), had = new Set(s.rows.map(r => r.id));

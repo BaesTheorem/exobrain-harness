@@ -7,6 +7,11 @@ mid-game, some not started) and compares the two win probabilities and
 means. A pass needs |dp| < 0.001 and |dmu| < 0.01 everywhere. Rows that have
 not started lose their actual on both sides, so the pregame path is tested
 too. Node must be on PATH.
+
+It also checks the headline (model.js `shown`): on the snapshot's own rows and
+clocks, the number the page shows must be the Python kickoff view
+(espncli.value.kickoff_view) within 0.002, and the as-set number when the
+snapshot has no kickoff view.
 """
 
 from __future__ import annotations
@@ -44,6 +49,52 @@ console.log(JSON.stringify(out));
     return json.loads(r.stdout)
 
 
+def headline(api: Espn, week: int, data: dict, corr: dict) -> tuple[bool, str]:
+    """The page's number for each game, from the snapshot as the Worker gets
+    it, against the Python kickoff view of the same moment."""
+    from snapshot import matchup  # noqa: PLC0415
+
+    from espncli.cli import games_remaining  # noqa: PLC0415
+
+    rem = games_remaining(api, week)
+    views = []
+    for g in (m for m in data.get("schedule", []) if m.get("matchupPeriodId") == week and m.get("away")):
+        v = matchup(api, week, data, g["home"]["teamId"], corr, rem)
+        if v:
+            views.append(v)
+    script = f"""
+import {{ winProb, shown }} from {json.dumps(str(HERE / 'model.js'))};
+import {{ readFileSync }} from 'fs';
+const views = JSON.parse(readFileSync(0, 'utf8'));
+console.log(JSON.stringify(views.map(v => {{
+  const frac = v.check.frac || {{}};
+  const pts = r => (r.actual == null ? null : r.actual);
+  return shown(winProb(v, pts, t => frac[t] ?? 0), v.kickoff, v.check.win);
+}})));
+"""
+    # The Worker reads live points from ESPN; here each row carries the points the snapshot saw.
+    actual = {}
+    for g in (m for m in data.get("schedule", []) if m.get("matchupPeriodId") == week and m.get("away")):
+        m = matchup_view(api, week, data, g["home"]["teamId"])
+        for k in ("me", "opp"):
+            for r in ((m or {}).get(k) or {}).get("rows", []):
+                actual[r.get("id")] = r.get("actual")
+    for v in views:
+        for k in ("me", "opp"):
+            for r in v[k]["rows"]:
+                r["actual"] = actual.get(r["id"])
+    r = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(views, default=str),
+                       capture_output=True, text=True, check=True)
+    got = json.loads(r.stdout)
+    worst, n_kick = 0.0, 0
+    for v, s in zip(views, got, strict=True):
+        want = v["kickoff"] or v["check"]["win"]
+        n_kick += bool(v["kickoff"])
+        if want:
+            worst = max(worst, abs(s["p"] - want["p"]))
+    return worst < 0.002, f"headline: {len(views)} games, {n_kick} with a kickoff view, worst |dp| against Python {worst:.4f}"
+
+
 def main() -> int:
     rnd = random.Random(7)
     api = Espn()
@@ -68,12 +119,15 @@ def main() -> int:
             pts = {str(r["id"]): r["actual"] for r in me + opp if r["actual"] is not None}
             cases.append({"view": view, "pts": pts, "frac": frac})
             expect.append(w)
+    head_ok, head_line = headline(api, week, data, corr)
     got = js(cases)
     worst_p = max(abs(g["p"] - e["p"]) for g, e in zip(got, expect, strict=True))
     worst_mu = max(max(abs(g["mu_me"] - e["mu_me"]), abs(g["mu_opp"] - e["mu_opp"])) for g, e in zip(got, expect, strict=True))
     spread = sorted(round(e["p"], 3) for e in expect)
     print(f"{len(cases)} cases, worst |dp| {worst_p:.4f}, worst |dmu| {worst_mu:.3f}; Python p values {spread}")
     ok = worst_p < 0.001 + 0.0005 and worst_mu < 0.06  # win_prob rounds p to 3 places and mu to 1
+    print(head_line)
+    ok = ok and head_ok
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 

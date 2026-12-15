@@ -22,21 +22,25 @@ import argparse
 import html
 import json
 import os
+import threading
 import re
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from espncli import chat
+from espncli import chat, dynamics, oddslog
 from espncli.value import (
     best_fill,
     best_swaps,
     clock_remaining,
+    espn_rank,
     fix_rate,
     flex_order,
+    kickoff_view,
     load_corr,
     load_points_per_win_pct,
+    mean_rank,
     ros_rate,
     win_prob,
 )
@@ -369,6 +373,7 @@ def matchup_view(api: Espn, week: int, data: dict, team_id: int) -> dict | None:
         rate = fix_rate(fixed_n, faced_n)
         out["opp_fix"] = {"fixed": fixed_n, "faced": faced_n, "rate": round(rate, 3)}
         out["win"] = win_prob(me_rows, opp_rows, mults, rem, corr, rate)
+        mine = api.my_team_id(data)
         # Our pending claims (2026-12-08). The rival's holes were covered at
         # his fix rate, ours stayed zero even with the fix already filed: in
         # week 14 Barner (TE) and Sanders (K) sat in the waiver queue for
@@ -379,18 +384,39 @@ def matchup_view(api: Espn, week: int, data: dict, team_id: int) -> dict | None:
         # from that roster. `win_now` keeps the roster as ESPN shows it, and
         # best_swaps stays on it, because a pending player cannot be moved in.
         model_me = me_rows
-        claims = pending_claims(api, week) if team_id == api.my_team_id(data) else None
+        claims = pending_claims(api, week) if team_id == mine else None
         if claims and claims["adds"]:
             model_me = [r for r in me_rows if r.get("id") not in claims["drops"]] + claims["adds"]
             out["win_now"] = out["win"]
             out["pending_claims"] = [r["name"] for r in claims["adds"]]
             out["win"] = win_prob(model_me, opp_rows, mults, rem, corr, rate, me_fix_rate=1.0)
-        out["rule"] = variance_line(out["margin"], out["win"]["p"])
         out["in_progress"] = {k: round(v, 3) for k, v in sorted(rem.items())}
         out["opp_problems"] = lineup_problems(opp_rows)
         mfr = 1.0 if model_me is not me_rows else None
         out["win_if_opp_fixed"] = win_prob(model_me, opp_rows, mults, rem, corr, 1.0, mfr)["p"]
         out["win_if_opp_unfixed"] = win_prob(model_me, opp_rows, mults, rem, corr, 0.0, mfr)["p"]
+        # The headline is the kickoff view (2026-12-14): the lineups that
+        # will play, not the lineups as set. `win_set` keeps the number
+        # above, which is what the two become at the last lock; best_swaps
+        # and the scorebug stay on it. Without a capture table (first run
+        # with ESPN down and no tracked prior) the headline is `win_set`.
+        out["win_set"] = out["win"]
+        hz = horizon(api, week)
+        if hz:
+            ours, theirs = team_id == mine, opp["team_id"] == mine
+            sides = (model_me, opp_rows, slot_counts(data), (1.0, 1.0) if ours else hz["rates"],
+                     (1.0, 1.0) if theirs else hz["rates"])
+            attach_hazard(model_me + opp_rows)
+            kw: dict[str, Any] = {"wire_me": hz["wire"], "wire_opp": hz["wire"], "remaining": rem, "corr": corr,
+                                  "seed": f"{api.season}-{week}-{team_id}", "me_key": mean_rank if ours else espn_rank,
+                                  "opp_key": mean_rank if theirs else espn_rank}
+            out["win"] = kickoff_view(*sides, **kw)
+            out["horizon"] = {"hour": hz["hour"], "k_hole": round(hz["rates"][0], 3), "k_up": round(hz["rates"][1], 3),
+                              "team_weeks": hz["team_weeks"]}
+            if not theirs:
+                out["win_if_opp_fixed"] = kickoff_view(*sides[:4], (1.0, 1.0), **kw)["p"]
+                out["win_if_opp_unfixed"] = kickoff_view(*sides[:4], (0.0, 0.0), **kw)["p"]
+        out["rule"] = variance_line(out["margin"], out["win"]["p"])
         out["points_per_win_pct"] = load_points_per_win_pct(week)
         out["swaps"] = best_swaps(me_rows, opp_rows, mults, remaining=rem, corr=corr,
                                   points_per_win_pct=out["points_per_win_pct"], opp_fix_rate=rate)
@@ -467,31 +493,118 @@ def empty_slot_rows(rows: list[dict], counts: dict[int, int]) -> list[dict]:
     return out
 
 
+WIRE_TTL = 1800.0   # seconds; the free-agent pool by slot is read at most this often
+
+
+def wire_cached(api: Espn, week: int) -> dict[int, float]:
+    """slot id -> the best ESPN projection among the WIRE_LIMIT most-owned
+    free agents and waiver players for that slot who can play and whose game
+    has not started. The pool is read at most every 30 minutes
+    (.cache/wire-<season>-wNN.json) and the kickoffs are checked on every
+    call. ESPN's projection, not the market blend: the wire is not in the
+    props table. A slot whose read fails is left out."""
+    import time  # noqa: PLC0415
+
+    path = CACHE_DIR / f"wire-{api.season}-w{week:02d}.json"
+    raw: dict[str, list] = {}
+    try:
+        if time.time() - path.stat().st_mtime < WIRE_TTL:
+            raw = json.loads(path.read_text())
+    except (OSError, ValueError):
+        raw = {}
+    if not raw:
+        for sid in STARTER_SLOTS:
+            try:
+                pool = pool_rows(api, week, {16: "DST"}.get(sid, SLOT.get(sid, "")), WIRE_LIMIT, ["FREEAGENT", "WAIVERS"])
+            except EspnError:
+                continue
+            raw[str(sid)] = [[float(p["proj"]), int(k.timestamp()) if (k := api.kickoff(p.get("team_id"), week)) else None]
+                             for p in pool if p["opp"] != "BYE" and p["status"] not in ("OUT", "IR", "SUSP", "D")
+                             and (p["proj"] or 0) > 0]
+        if raw:
+            try:        # the snapshot runs six of these at once: a temp name of its own for each, and a lost write is only a cache miss
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+                tmp.write_text(json.dumps(raw))
+                tmp.replace(path)
+            except OSError:
+                pass
+    t = now().timestamp()
+    return {int(s): max((v for v, k in rows if not (k and k <= t)), default=0.0) for s, rows in raw.items()}
+
+
 def attach_wire(api: Espn, week: int, rows: list[dict]) -> None:
     """Set `wire_mean` on each open hole among `rows` (an empty, bye, OUT,
     IR, suspended or doubtful starter whose slot is not locked): the best
-    ESPN projection among free agents and waiver players eligible for the
-    slot whose game has not started. value.with_fallbacks covers a rival's
-    hole with the better of this and his bench, at his fix rate. ESPN's
-    projection, not the market blend: the wire is not in the props table."""
+    free agent for the slot (wire_cached). value.with_fallbacks covers a
+    rival's hole with the better of this and the rival's bench, at that manager's fix rate."""
     holes = [r for r in rows if r["slotId"] not in (BENCH, IR) and r.get("actual") is None
              and not r.get("locked") and (r["opp"] == "BYE" or r["status"] in ("OUT", "IR", "SUSP", "D", "EMPTY"))]
-    best: dict[int, float] = {}
+    if not holes:
+        return
+    wire = wire_cached(api, week)
     for r in holes:
-        sid = r["slotId"]
-        if sid not in best:
-            name = {16: "DST"}.get(sid, SLOT.get(sid, ""))
-            try:
-                pool = pool_rows(api, week, name, WIRE_LIMIT, ["FREEAGENT", "WAIVERS"])
-            except EspnError:
-                pool = []
-            ok = []
-            for p in pool:
-                k = api.kickoff(p.get("team_id"), week)
-                if p["opp"] != "BYE" and p["status"] not in ("OUT", "IR", "SUSP", "D") and not (k and k <= now()):
-                    ok.append(float(p["proj"] or 0.0))
-            best[sid] = max(ok, default=0.0)
-        r["wire_mean"] = best[sid]
+        r["wire_mean"] = wire.get(r["slotId"], 0.0)
+
+
+REPORT_LEAD_DAYS = {2: 1, 3: 1, 4: 1}   # game weekday (Monday 0) -> days before it; every other day is 2
+
+
+def final_report_at(kick: datetime) -> datetime:
+    """When the final injury report for a game is out. Measured on the
+    nflverse injury files of 2019-2024 (the day that most of a team's
+    game-status rows carry, 3,119 team-games): two days before a Saturday,
+    Sunday or Monday game (2,867 of 2,896), and one day before a Thursday,
+    Friday or Wednesday game (216 of 219). For nine in ten the rows were
+    last changed before 4:00 PM Central, so at 5:00 PM the report is on the
+    NFL's page."""
+    lead = REPORT_LEAD_DAYS.get(kick.weekday(), 2)
+    return (kick - timedelta(days=lead)).replace(hour=17, minute=0, second=0, microsecond=0)
+
+
+def attach_hazard(rows: list[dict]) -> int:
+    """`hazard` on every row that can still play and carries no injury
+    number: the measured chance that a player with no tag does not play
+    (ffmodel.hazard), at the level after the final report once that report
+    for that game is out. value.p_active reads it. ESPN_NO_MARKET=1 turns it
+    off (tests). Returns how many rows got one."""
+    if os.environ.get("ESPN_NO_MARKET") == "1":
+        return 0
+    from ffmodel import hazard  # noqa: PLC0415
+
+    table = hazard.load()
+    if not table:
+        return 0
+    t = now()
+    n = 0
+    for r in rows:
+        if (r.get("phantom") or r.get("actual") is not None or r.get("locked") or r.get("p_play") is not None
+                or r.get("opp") == "BYE" or (r.get("status") or "") in ("OUT", "IR", "SUSP", "D", "EMPTY")):
+            continue
+        k = r.get("kickoff")
+        r["hazard"] = hazard.lookup(table, r.get("pos") or "", bool(k and t >= final_report_at(k)))
+        n += 1
+    return n
+
+
+def horizon(api: Espn, week: int) -> dict | None:
+    """What the kickoff view needs besides the rows: `rates`, the league's
+    (k_hole, k_up) at this hour of the week (espncli.dynamics); `wire`, the
+    best free agent by slot; `hour`; and `team_weeks` behind the rates. None
+    when there is no table, and with ESPN_NO_MARKET=1 (tests)."""
+    if os.environ.get("ESPN_NO_MARKET") == "1":
+        return None
+    from espncli.league_log import week_starts  # noqa: PLC0415
+
+    tab = dynamics.load(api, week)
+    starts = week_starts(api)
+    if not tab or len(starts) < week:
+        return None
+    hour = (now().timestamp() * 1000 - starts[week - 1]) / dynamics.HOUR_MS
+    r = dynamics.rates(tab, hour)
+    if r is None:
+        return None
+    return {"rates": r, "hour": round(hour, 1), "wire": wire_cached(api, week), "team_weeks": tab.get("team_weeks", 0)}
 
 
 def lineup_problems(rows: list[dict]) -> list[dict]:
@@ -551,28 +664,37 @@ def bye_holes(prev_starters: set, rows: list[dict]) -> tuple[int, int]:
 
 def bye_hole_counts(api: Espn, last: int) -> tuple[dict[int, tuple[int, int]], int]:
     """({team id: (fixed, faced)}, the last week counted) over the closed
-    weeks 1..last. bin/league-scan reports the same counts."""
+    weeks 1..last. bin/league-scan reports the same counts.
+
+    A team-week without a game is not counted (dynamics.playing, 2026-12-14).
+    The league has 13 teams, so each manager is idle one week in 13, and an
+    idle manager sets no lineup: until that date an idle week read as bye
+    holes that the manager faced and did not fix, which put every rival's fix rate
+    too low."""
     counts: dict[int, tuple[int, int]] = {}
     prev: dict[int, set] = {}
     done = 0
     for w in range(1, last + 1):
-        _, rows = week_rows(api, w)
+        data, rows = week_rows(api, w)
         if not week_closed(rows):
             break
         done = w
+        play = set(dynamics.playing(data).get(str(w), ()))
         for tid, rs in rows.items():
-            faced, fixed = bye_holes(prev.get(tid, set()), rs)
-            f0, n0 = counts.get(tid, (0, 0))
-            counts[tid] = (f0 + fixed, n0 + faced)
+            if tid in play:
+                faced, fixed = bye_holes(prev.get(tid, set()), rs)
+                f0, n0 = counts.get(tid, (0, 0))
+                counts[tid] = (f0 + fixed, n0 + faced)
             prev[tid] = {r.get("id") for r in rs if r["slotId"] not in (BENCH, IR)}
     return counts, done
 
 
 def bye_hole_counts_cached(api: Espn, week: int) -> dict[int, tuple[int, int]]:
     """bye_hole_counts through the week before `week`, kept in
-    .cache/byeholes-<season>-wNN.json once every one of those weeks has
-    closed (a closed week does not change)."""
-    path = CACHE_DIR / f"byeholes-{api.season}-w{week:02d}.json"
+    .cache/byeholes2-<season>-wNN.json once every one of those weeks has
+    closed (a closed week does not change). The 2 in the name is the rule
+    that an idle team-week is not counted."""
+    path = CACHE_DIR / f"byeholes2-{api.season}-w{week:02d}.json"
     try:
         return {int(k): (v[0], v[1]) for k, v in json.loads(path.read_text()).items()}
     except (OSError, ValueError):
@@ -588,12 +710,20 @@ def print_win(out: dict, indent: str = "") -> None:
     if not w:
         return
     print(f"{indent}Win probability {w['p']:.0%}  (us {w['mu_me']} sd {w['sd_me']}, them {w['mu_opp']} sd {w['sd_opp']})")
+    hz, ws = out.get("horizon"), out.get("win_set")
+    if hz and ws and w.get("view") == "kickoff" and (ws["p"], ws["mu_me"], ws["mu_opp"]) != (w["p"], w["mu_me"], w["mu_opp"]):
+        print(f"{indent}  the lineups that will play at kickoff; as set now {ws['p']:.0%} "
+              f"(us {ws['mu_me']}, them {ws['mu_opp']})")
     if out.get("pending_claims") and out.get("win_now"):
         print(f"{indent}  counts pending claims {', '.join(out['pending_claims'])}; "
-              f"{out['win_now']['p']:.0%} if none of them lands")
+              f"{out['win_now']['p']:.0%} as set if none of them lands")
     fx = out.get("opp_fix")
     hi, lo = out.get("win_if_opp_fixed"), out.get("win_if_opp_unfixed")
-    if fx and hi is not None and lo is not None and hi != lo:
+    if hz and hi is not None and lo is not None and hi != lo:
+        print(f"{indent}  rivals at this hour gain {hz['k_hole']:.0%} of the points open in holes and "
+              f"{hz['k_up']:.0%} of those in upgrades ({hz['team_weeks']} team-weeks): {hi:.0%} if this rival "
+              f"sets the best lineup, {lo:.0%} if this rival does nothing")
+    elif fx and hi is not None and lo is not None and hi != lo:
         print(f"{indent}  their holes and questionable starters at their fix rate {fx['rate']:.2f} "
               f"({fx['fixed']} of {fx['faced']} bye holes fixed): {hi:.0%} if they fix everything, "
               f"{lo:.0%} if they fix nothing")
@@ -719,6 +849,7 @@ def game_models(api: Espn, week: int, games: list[tuple[int, int, dict]], mine: 
     rem = games_remaining(api, week)
     holes = bye_hole_counts_cached(api, week)
     counts = slot_counts(api.league("mSettings"))
+    hz = horizon(api, week)
     out = []
     for home, away, rows in games:
         attach_market(api, week, rows["home"] + rows["away"])
@@ -731,6 +862,13 @@ def game_models(api: Espn, week: int, games: list[tuple[int, int, dict]], mine: 
         rate = {k: fix_rate(*holes.get(tid[k], (0, 0))) for k in ("home", "away")}
         a, b = ("away", "home") if away == mine else ("home", "away")
         w = win_prob(rows[a], rows[b], {}, rem, corr, rate[b], None if tid[a] == mine else rate[a])
+        if hz:
+            # The kickoff view (2026-12-14): every side but ours at the league's rates.
+            attach_hazard(rows[a] + rows[b])
+            ours = tid[a] == mine
+            w = kickoff_view(rows[a], rows[b], counts, (1.0, 1.0) if ours else hz["rates"], hz["rates"],
+                             wire_me=hz["wire"], wire_opp=hz["wire"], remaining=rem, corr=corr,
+                             seed=f"{api.season}-{week}-{tid[a]}", me_key=mean_rank if ours else espn_rank)
         mu = {a: w["mu_me"], b: w["mu_opp"]}
         sd = {a: w["sd_me"], b: w["sd_opp"]}
         out.append({"p_home": round(w["p"] if a == "home" else 1 - w["p"], 3),
@@ -826,7 +964,8 @@ def cmd_check(api: Espn, args: argparse.Namespace) -> None:
     if order:
         order = {**order, "flex_kick": when(order["flex_kickoff"]), "late_kick": when(order["late_kickoff"])}
     out = {"week": week, "team": team_name(t), "problems": problems, "nudges": nudges[:5], "slot_order": order,
-           "win": mv.get("win") if mv else None, "swaps": mv.get("swaps") if mv else None,
+           "win": mv.get("win") if mv else None, "win_set": mv.get("win_set") if mv else None,
+           "horizon": mv.get("horizon") if mv else None, "swaps": mv.get("swaps") if mv else None,
            "opp_problems": mv.get("opp_problems") if mv else None,
            "win_if_opp_unfixed": mv.get("win_if_opp_unfixed") if mv else None,
            "win_if_opp_fixed": mv.get("win_if_opp_fixed") if mv else None,
@@ -834,7 +973,10 @@ def cmd_check(api: Espn, args: argparse.Namespace) -> None:
            "first_kickoff": {"when": first_game[0], "game": first_game[1]} if first_game else None,
            "lock_order": [{"player": r["name"], "slot": r["slot"], "kickoff": r["kickoff"]} for r in locks],
            "margin": mv.get("margin") if mv else None, "rule": mv.get("rule") if mv else None,
-           "opponent": (mv.get("opp") or {}).get("team") if mv else None}
+           "opponent": (mv.get("opp") or {}).get("team") if mv else None,
+           # What bin/lineup-watch logs each run (espncli/oddslog.py): the starters behind `win`.
+           "odds": ({"season": api.season, "opp": mv["opp"]["team_id"], "me": oddslog.starters(mv["me"]["rows"]),
+                     "them": oddslog.starters(mv["opp"]["rows"])} if mv and mv.get("opp") and mv.get("win") else None)}
 
     def render(out):
         print(f"{out['team']} -- week {week} lineup check\n")

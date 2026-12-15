@@ -41,9 +41,32 @@ differently, now live in one place:
    multiplier made next-season forecasts worse, so it is gone. `mults` stays
    as a parameter for planted tests and any future measured trait.
 
+3. **The lineups that will play** (`kickoff_view`, 2026-12-14). `win_prob`
+   prices the two lineups as they are set now, which is the answer one
+   minute before the last lock. Days before it, both managers still change
+   their lineups and some healthy players do not play, so a number from the
+   lineups as set moves toward the rival in a direction that is known when
+   it is stated: on this league's 2026 matchups the favorite's number from
+   Tuesday 6 PM fell 0.150 by kickoff, and 45% of the favorites stated at
+   60% or more were at 55% or less by then. `kickoff_view` draws who is
+   active (`p_active`: the injury table, and for a player with no tag the
+   measured hazard of ffmodel/hazard.py) and how far each manager acts
+   before the locks (the two rates of espncli/dynamics.py, measured on this
+   league by hour of the week), then prices each pair of lineups with the
+   same spreads and correlations as `win_prob`. Tested on 8,735 matchups of
+   148 public Sleeper leagues with rates from the other season
+   (research/horizon_backtest.py): Brier 0.2285 against 0.2573 as set, the
+   favorite stated at 0.627 won 0.622, mean change to kickoff -0.000, and
+   3.6% of the 60% favorites fell to 55% or less (28.9% as set). The
+   headline `win` of espncli.cli.matchup_view is this view; `win_set` is
+   `win_prob`, which `best_swaps` and the live scorebug model still use,
+   and which the two become at the last lock.
+
 INVARIANTS
 - Pure functions over dicts; nothing here touches the network or the write
   lane. Tests plant fixtures and check both directions of every rule.
+- `kickoff_view` with nobody in doubt and nobody able to act is `win_prob`
+  to the last digit, and one seed always gives the same worlds.
 - The position priors are the same numbers `forecast.py` uses for a fresh
   clone (it imports them from here), so the forecast and the lineup check
   never disagree about how wide a wide receiver is.
@@ -61,7 +84,7 @@ import json
 import math
 from pathlib import Path
 
-from espncli.client import norm
+from espncli.client import SLOT, norm
 
 NFL_WEEKS = 17
 BLEND_SWITCH_WEEK = 5     # the playbook's "from week 5 on" for the production half
@@ -87,6 +110,8 @@ SD_FLOOR = 1.5            # points; even a 2-point projection can miss by more t
 VOLUME_FILE = Path(__file__).resolve().parent.parent / ".cache" / "volume-{season}.json"
 UNUSABLE = {"OUT", "IR", "SUSP", "D", "EMPTY"}   # EMPTY: a starter slot nobody fills (espncli.cli.empty_slot_rows)
 BENCH_SLOT, IR_SLOT, FLEX_SLOT = 20, 21, 23
+# The position whose spread prices an unnamed cover in a slot (FLEX: a receiver).
+SLOT_POS = {0: "QB", 2: "RB", 4: "WR", 6: "TE", 16: "D/ST", 17: "K", 23: "WR"}
 
 
 # ---- currency -------------------------------------------------------------
@@ -607,3 +632,360 @@ def flex_order(me: list[dict]) -> dict | None:
     return {"to_flex": late["name"], "to_flex_id": late["id"], "from_flex": flex["name"], "from_flex_id": flex["id"],
             "slot": late.get("slot"), "slotId": late.get("slotId"),
             "flex_kickoff": flex["kickoff"], "late_kickoff": late["kickoff"]}
+
+
+# ---- the lineup that will play ----------------------------------------------
+
+def empty_row(slot_id: int) -> dict:
+    """A phantom row, status EMPTY, for a starter slot nobody fills."""
+    return {"slot": SLOT.get(slot_id, "?"), "slotId": slot_id, "id": None, "name": "(empty)",
+            "pos": SLOT_POS.get(slot_id, "?"), "team": "", "bye": 0, "opp": "", "kickoff": None, "kick": "",
+            "locked": False, "status": "EMPTY", "proj": None, "actual": None, "season_proj": None,
+            "season_actual": None, "owned": None, "eligible": [slot_id], "phantom": True}
+
+
+def mean_rank(r: dict) -> float:
+    """How we rank our own players: the blended mean (row_mean)."""
+    return float(row_mean(r) or 0.0)
+
+
+def espn_rank(r: dict) -> float:
+    """How a rival ranks players: the projection that the ESPN app shows,
+    or our mean when ESPN shows zero for a player who can still play (ESPN
+    zeroes a questionable starter's week before the team decides)."""
+    p = float(r.get("proj") or 0.0)
+    return p if p > 0 else mean_rank(r)
+
+
+def best_lineup(rows: list[dict], counts: dict[int, int], key=mean_rank) -> list[dict]:
+    """Copies of `rows` set as the lineup with the most points by `key`
+    (mean_rank, or espn_rank for a rival), which is the lineup a manager who
+    sets a lineup from those numbers plays.
+
+    A player who has kicked off stays in place, in a slot or on the bench,
+    and an IR row stays on IR. Every other starter slot goes to the best
+    usable player eligible for it who has points to score. The slots that the
+    fewest rostered players can fill are filled first and FLEX last, which is
+    the optimum when no player is eligible for two position slots. On equal
+    points the player who holds the slot now keeps it. A slot that no usable
+    player can fill becomes a phantom row (empty_row), so the caller can
+    cover it from the wire. `counts` is the league's slot id -> slots."""
+    out = [dict(r) for r in rows if not r.get("phantom")]
+    open_slots = {int(s): int(n) for s, n in counts.items() if int(s) not in (BENCH_SLOT, IR_SLOT) and n}
+    pool = []
+    for r in out:
+        s = r.get("slotId")
+        if s == IR_SLOT:
+            continue
+        if not unlocked(r):
+            if s in open_slots:
+                open_slots[s] -= 1
+            continue
+        r["_was"] = s
+        r["slotId"] = BENCH_SLOT
+        if usable(r) and key(r) > 0:
+            pool.append(r)
+    order = sorted((s for s, n in open_slots.items() if n > 0),
+                   key=lambda s: (sum(1 for r in pool if s in (r.get("eligible") or [])), s))
+    for s in order:
+        for _ in range(open_slots[s]):
+            cands = [r for r in pool if r["slotId"] == BENCH_SLOT and s in (r.get("eligible") or [])]
+            if not cands:
+                out.append(empty_row(s))
+                continue
+            best = max(cands, key=lambda r: (key(r), r["_was"] == s, r["_was"] != BENCH_SLOT))
+            best["slotId"] = s
+    for r in out:
+        r.pop("_was", None)
+        if not r.get("phantom") and r.get("slotId") is not None:
+            r["slot"] = SLOT.get(int(r["slotId"]), r.get("slot"))
+    return out
+
+
+# ---- the kickoff view --------------------------------------------------------
+#
+# win_prob() prices the two lineups as they are set now. That is the right
+# question one minute before the last lock, and the wrong one on a Tuesday:
+# between now and kickoff both managers change their lineups, and players
+# who look healthy now do not all play. Measured on this league's weeks 2-13
+# of 2026 (research/horizon_backtest.py lineups, 133 rival team-weeks with a
+# game, final projections): a rival's lineup at Tuesday 6 PM was worth 11.5
+# points less than the lineup that played, 6.8 less at Wednesday 6 PM, 2.4 at
+# Friday 6 PM and 0.6 at Sunday 11 AM. A probability stated from the lineups
+# as set thus moves toward the rival as the week goes on, in a direction that
+# is known on Tuesday. kickoff_view() prices the lineups that will play.
+
+KICKOFF_DRAWS = 2000      # worlds per matchup; one seed always gives the same worlds
+_MIXTURE_KEYS = ("p_play", "fallback_mean", "fallback_rate")
+
+
+def p_active(r: dict) -> float:
+    """The chance that a player takes the field, as known now: 1 once the
+    game has started; 0 on a bye, for an OUT, IR or suspended player and for
+    an empty slot; the measured `p_play` for a player on the injury report
+    (espncli.cli.attach_injury); 0 for a doubtful player with no measured
+    cell, as with_fallbacks() reads that row; and 1 minus `hazard`
+    (espncli.cli.attach_hazard) for a player with no tag."""
+    if not unlocked(r):
+        return 1.0
+    status = r.get("status") or ""
+    if r.get("opp") == "BYE" or status in ("OUT", "IR", "SUSP", "EMPTY"):
+        return 0.0
+    if r.get("p_play") is not None:
+        return min(1.0, max(0.0, float(r["p_play"])))
+    if status == "D":
+        return 0.0
+    return min(1.0, max(0.0, 1.0 - float(r.get("hazard") or 0.0)))
+
+
+def _strata(seed: str, n: int) -> list[float]:
+    """`n` numbers that cover (0, 1) evenly, one in each of `n` equal cells,
+    in an order that the seed fixes. A share of draws below any level is thus
+    that level within 1/n. Plain random draws have a standard error of
+    sqrt(p(1-p)/n): 0.011 for a rate of 0.50 from 2,000 draws."""
+    import random  # noqa: PLC0415
+
+    rng = random.Random(seed)
+    u = [(i + rng.random()) / n for i in range(n)]
+    rng.shuffle(u)
+    return u
+
+
+def _kick_order(r: dict) -> tuple:
+    k = r.get("kickoff")
+    return (0, 0) if k is None else (1, k)
+
+
+def _fill(rows: list[dict], hole: dict, timed: bool, absent: frozenset, wire: dict[int, float], key) -> None:
+    """Replace `hole`, a starter who will score nothing, in place: the best
+    bench player by `key` who is eligible for the slot, or for FLEX when the
+    FLEX occupant can take the slot (flex_route's rule); else the best free
+    agent for the slot (`wire`); else the hole stays. With `timed` the news
+    comes at the hole's kickoff (the inactives), so the cover and a FLEX
+    occupant who moves must not have kicked off before it, which is the rule
+    with_fallbacks() applies."""
+    s = hole["slotId"]
+    k = hole.get("kickoff") if timed else None
+
+    def later(b: dict) -> bool:
+        return k is None or b.get("kickoff") is None or b["kickoff"] >= k
+
+    def live(b: dict) -> bool:
+        return (not b.get("phantom") and not b.get("_gone") and unlocked(b) and usable(b)
+                and b.get("id") not in absent and later(b))
+
+    flex = None
+    if s != FLEX_SLOT:
+        flex = next((f for f in rows if f.get("slotId") == FLEX_SLOT and f is not hole and live(f)
+                     and s in (f.get("eligible") or [])), None)
+    best, via, top = None, None, 0.0
+    for b in rows:
+        if b.get("slotId") != BENCH_SLOT or not live(b):
+            continue
+        elig = b.get("eligible") or []
+        if s in elig:
+            route = None
+        elif flex is not None and FLEX_SLOT in elig:
+            route = flex
+        else:
+            continue
+        v = key(b)
+        if v > 0 and (best is None or v > top or (v == top and route is None and via is not None)):
+            best, via, top = b, route, v
+    if best is None:
+        w = float(wire.get(s) or 0.0)
+        if w > 0:
+            cover = empty_row(s)
+            cover.update({"name": "(free agent)", "status": "", "mean": w, "wire": True})
+            rows.append(cover)
+            hole["slotId"], hole["_gone"] = BENCH_SLOT, True
+        return
+    hole["slotId"], hole["_gone"] = BENCH_SLOT, True
+    if via is None:
+        best["slotId"] = s
+    else:
+        via["slotId"], best["slotId"] = s, FLEX_SLOT
+
+
+def _world(base: list[dict], full: list[dict], branch: int, absent: frozenset, active: dict,
+           wire: dict[int, float], key) -> list[dict]:
+    """The rows of one side in one world. `branch` 0: the manager does not
+    act, and the lineup stays as set. 1: the manager fills the holes (starters who
+    will score nothing) and changes nothing else. 2: the manager first sets the best
+    lineup by `key`, then fills the holes that the news makes."""
+    rows = [dict(r) for r in (full if branch == 2 else base)]
+    if branch == 0:
+        return rows
+    known, news = [], []
+    for r in rows:
+        if not is_starter(r) or not unlocked(r):
+            continue
+        if r.get("phantom") or active.get(r.get("id"), 1.0) <= 0:
+            known.append(r)
+        elif r.get("id") in absent:
+            news.append(r)
+    known.sort(key=lambda r: r["slotId"] == FLEX_SLOT)
+    news.sort(key=_kick_order)
+    for r in known:
+        _fill(rows, r, False, absent, wire, key)
+    for r in news:
+        _fill(rows, r, True, absent, wire, key)
+    return rows
+
+
+def _side(rows: list[dict], counts: dict[int, int], rates: tuple[float, float], wire: dict[int, float], key,
+          mults: dict[str, float], remaining: dict[str, float] | None, corr: dict[str, float],
+          seed: str, draws: int) -> dict:
+    """One side's worlds: `worlds` are the distinct lineups that take the
+    field ({"mu", "var", "sd": {player id: sd}}), and `index` names the world
+    of each draw."""
+    real = [r for r in rows if not r.get("phantom") and r.get("slotId") != IR_SLOT and r.get("id") is not None]
+    k_hole = min(1.0, max(0.0, float(rates[0])))
+    k_up = min(k_hole, max(0.0, float(rates[1])))
+    base = [dict(r) for r in real]
+    for s, n in counts.items():
+        if int(s) in (BENCH_SLOT, IR_SLOT):
+            continue
+        base += [empty_row(int(s)) for _ in range(int(n) - sum(1 for r in real if r.get("slotId") == int(s)))]
+    full = best_lineup(real, counts, key) if k_up > 0 else base
+    active = {r["id"]: p_active(r) for r in real}
+    plain = {r["id"]: {k: v for k, v in r.items() if k not in _MIXTURE_KEYS} for r in real}
+    mom = {i: row_moments(r, mults, remaining) for i, r in plain.items()}
+    pairs: dict[tuple, float] = {}
+    if corr:
+        ids = list(plain)
+        for a in range(len(ids)):
+            for b in range(a + 1, len(ids)):
+                rho = _rho(plain[ids[a]], plain[ids[b]], corr)
+                if rho:
+                    pairs[(ids[a], ids[b])] = rho
+    unsure = sorted((i for i, p in active.items() if 0 < p < 1), key=str)
+    us = {i: _strata(f"{seed}|{i}", draws) for i in unsure}
+    flag = _strata(f"{seed}|branch", draws)
+    seen: dict[tuple, int] = {}
+    by_sig: dict[tuple, int] = {}
+    worlds: list[dict] = []
+    index: list[int] = []
+    for d in range(draws):
+        absent = frozenset(i for i in unsure if us[i][d] >= active[i])
+        branch = 2 if flag[d] < k_up else (1 if flag[d] < k_hole else 0)
+        wk = (branch, absent)
+        if wk not in seen:
+            sd: dict = {}
+            mu = var = 0.0
+            sig = []
+            for r in _world(base, full, branch, absent, active, wire, key):
+                if not is_starter(r):
+                    continue
+                i = r.get("id")
+                if r.get("wire"):
+                    m = float(r["mean"])
+                    s = player_sd(r.get("pos", "?"), m)
+                elif r.get("phantom") or (unlocked(r) and (active.get(i, 1.0) <= 0 or i in absent)):
+                    m = s = 0.0
+                else:
+                    m, s = mom[i]
+                    sd[i] = s
+                mu += m
+                var += s * s
+                sig.append((r["slotId"], str(i), round(m, 4)))
+            for (a, b), rho in pairs.items():
+                if a in sd and b in sd:
+                    var += 2.0 * rho * sd[a] * sd[b]
+            st = tuple(sorted(sig))
+            if st not in by_sig:
+                by_sig[st] = len(worlds)
+                worlds.append({"mu": mu, "var": max(var, 0.0), "sd": sd})
+            seen[wk] = by_sig[st]
+        index.append(seen[wk])
+    return {"worlds": worlds, "index": index, "plain": plain}
+
+
+def kickoff_view(me: list[dict], opp: list[dict], counts: dict[int, int],
+                 me_rates: tuple[float, float] = (1.0, 1.0), opp_rates: tuple[float, float] = (1.0, 1.0),
+                 wire_me: dict[int, float] | None = None, wire_opp: dict[int, float] | None = None,
+                 mults: dict[str, float] | None = None, remaining: dict[str, float] | None = None,
+                 corr: dict[str, float] | None = None, seed: str = "", draws: int = KICKOFF_DRAWS,
+                 me_key=mean_rank, opp_key=espn_rank) -> dict:
+    """P(we outscore them) with the lineups that will play at kickoff, in
+    win_prob()'s keys (2026-12-14).
+
+    Each of `draws` worlds decides who is active on both rosters (p_active)
+    and how far each manager acts before the locks. `rates` is (k_hole,
+    k_up), measured for this league and this hour of the week
+    (espncli.dynamics.rates): with probability k_up the manager sets the best
+    lineup and fills every hole the news makes; with k_hole - k_up the manager only
+    fills holes; else the lineup stays as it is set now. We are (1, 1),
+    because lineup-watch does both until the last lock. `wire` is the best
+    free agent by slot, the cover for a hole that the roster cannot fill. A
+    world is a pair of lineups of players who play or score nothing, so in a
+    world the margin is normal and P(win) is one erf, with the same spreads
+    and same-game correlations as win_prob(). The answer is the mean over
+    the worlds; `sd_me`, `sd_opp` and `sd_diff` include the spread between
+    worlds.
+
+    At the last lock every rate is 0 by measurement and no player is left to
+    draw, so this is win_prob() of the lineups as set."""
+    mults = mults or {}
+    corr = corr or {}
+    a = _side(me, counts, me_rates, wire_me or {}, me_key, mults, remaining, corr, f"{seed}|me", draws)
+    b = _side(opp, counts, opp_rates, wire_opp or {}, opp_key, mults, remaining, corr, f"{seed}|opp", draws)
+    cross: dict[tuple, float] = {}
+    if corr:
+        for i, ra in a["plain"].items():
+            for j, rb in b["plain"].items():
+                rho = _rho(ra, rb, corr)
+                if rho:
+                    cross[(i, j)] = rho
+    tally: dict[tuple[int, int], int] = {}
+    for i, j in zip(a["index"], b["index"], strict=True):
+        tally[(i, j)] = tally.get((i, j), 0) + 1
+    p = m1 = m2 = 0.0
+    for (i, j), n in tally.items():
+        wa, wb = a["worlds"][i], b["worlds"][j]
+        cov = sum(rho * wa["sd"][x] * wb["sd"][y] for (x, y), rho in cross.items() if x in wa["sd"] and y in wb["sd"])
+        var = max(wa["var"] + wb["var"] - 2.0 * cov, 0.0)
+        d = wa["mu"] - wb["mu"]
+        w = n / draws
+        p += w * (phi(d / math.sqrt(var)) if var > 0 else (0.5 if d == 0 else float(d > 0)))
+        m1 += w * d
+        m2 += w * (var + d * d)
+
+    def total(side: dict) -> tuple[float, float]:
+        mu = sum(side["worlds"][i]["mu"] for i in side["index"]) / draws
+        sq = sum(side["worlds"][i]["var"] + side["worlds"][i]["mu"] ** 2 for i in side["index"]) / draws
+        return mu, math.sqrt(max(sq - mu * mu, 0.0))
+
+    (mu_me, sd_me), (mu_opp, sd_opp) = total(a), total(b)
+    return {"p": round(p, 3), "mu_me": round(mu_me, 1), "sd_me": round(sd_me, 1), "mu_opp": round(mu_opp, 1),
+            "sd_opp": round(sd_opp, 1), "margin": round(m1, 1), "sd_diff": round(math.sqrt(max(m2 - m1 * m1, 0.0)), 1),
+            "view": "kickoff", "worlds": [len(a["worlds"]), len(b["worlds"])]}
+
+
+def branch_points(rows: list[dict], counts: dict[int, int], wire: dict[int, float] | None = None,
+                  key=mean_rank) -> tuple[float, float, float]:
+    """(as set, holes filled, best lineup): the points by `key` of the three
+    lineups that kickoff_view() mixes, with nobody absent but the players who
+    cannot play (p_active 0). espncli.dynamics measures the rates on these:
+    the second minus the first is what filling holes is worth, the third
+    minus the second what the upgrades are worth."""
+    real = [r for r in rows if not r.get("phantom") and r.get("slotId") != IR_SLOT and r.get("id") is not None]
+    base = [dict(r) for r in real]
+    for s, n in counts.items():
+        if int(s) in (BENCH_SLOT, IR_SLOT):
+            continue
+        base += [empty_row(int(s)) for _ in range(int(n) - sum(1 for r in real if r.get("slotId") == int(s)))]
+    full = best_lineup(real, counts, key)
+    active = {r["id"]: p_active(r) for r in real}
+    out = []
+    for branch in (0, 1, 2):
+        total = 0.0
+        for r in _world(base, full, branch, frozenset(), active, wire or {}, key):
+            if not is_starter(r):
+                continue
+            if r.get("wire"):
+                total += float(r["mean"])
+            elif not r.get("phantom") and not (unlocked(r) and active.get(r.get("id"), 1.0) <= 0):
+                total += key(r)
+        out.append(total)
+    return out[0], out[1], max(out[2], out[1])

@@ -15,6 +15,7 @@ notes in `~/Exobrain/Research/` cite these files. Built 2026-10-15.
 | `standings_decomp.py` | Where do final standings come from: draft, acquisitions, lineups or schedule luck, and which parts persist for a manager? | `out/standings_decomp.json` |
 | `sleeper_validation.py` | Is `espn check`'s win probability calibrated on real matchups, and is `season_sim.py` calibrated on real seasons? | `out/sleeper_validation.json` |
 | `playoff_absence.py` | How often is a starter of week 10 missing in weeks 15-17 (2021-2025), and what does that cost our live roster in title odds, slot by slot? | `out/playoff_absence.json` |
+| `horizon_backtest.py` | Is a win probability stated on Tuesday still right at kickoff? It measures how far a lineup moves between an hour of the week and its locks (our league and Sleeper), tests five ways to predict the move, and scores the kickoff view against the as-set model | `out/horizon_backtest.json` |
 
 ## Rules
 
@@ -39,4 +40,7 @@ python3 research/standings_decomp.py
 python3 research/sleeper_validation.py winprob|byes|all
 python3 research/playoff_absence.py rates        # the measurement (control: weeks 11-14 must be lower)
 python3 research/playoff_absence.py tree         # our roster against it: failure modes, value of each bench place
+python3 research/horizon_backtest.py lineups     # our league (control: the replay must give each lineup that played)
+python3 research/horizon_backtest.py sleeper     # the crawl in /tmp/ffvoi (control: rates of zero must equal the as-set model)
+python3 research/horizon_backtest.py hazard      # the hold-out cells of ffmodel/hazard_table.json
 ```

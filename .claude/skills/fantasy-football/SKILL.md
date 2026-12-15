@@ -130,7 +130,8 @@ says (measured 2026-10-22, weeks 1-7):
   injuries unless the manager comes back, and the opponent line says so.
   Engagement tiers and fix rates stay `league-scan`'s.
 - **The opponent's holes are already priced.** `espn check` covers them at
-  the measured fix rate. `rival-scan` adds last seen and, for each open hole,
+  the league's measured capture rates for the hour of the week (the kickoff
+  view). `rival-scan` adds last seen and, for each open hole,
   the free agent who fills it against the next best (`denial_pts`). A denial
   add is untested: it must clear the waiver gate like any other move.
 - **A rival's lineup for a later week is readable now.** `espn team --team
@@ -208,19 +209,27 @@ the site by hand.
   position) and ROLE-UP/DOWN flags. **"Rank by volume" means this tool.**
   `volume build --fresh` on Tuesday. (It no longer writes per-player spread
   multipliers: spread is not a stable trait, measured 2026-10-15)
-- `espn check` / `espn matchup` now report `win` (P(win) from each unlocked
-  starter's `mean`, 0.75 of the betting market's `market` and 0.25 of ESPN's
-  projection (2026-10-15), with a variance-matched spread by position and
-  tier and same-game correlations; locked players are banked; a
-  questionable starter is a mixture with his bench cover at the measured
-  `p_play`, ours covered at rate 1 and a rival's at his manager's measured
-  fix rate, `opp_fix`, which also prices the rival's bye and OUT holes),
+- `espn check` / `espn matchup` report `win`, the kickoff view: P(win) for
+  the lineups that will play, not the lineups as set now. The model draws
+  who is active (a questionable player at the measured `p_play`, a player
+  with no tag at the measured hazard) and what each manager does before the
+  locks (the league's measured capture rates for the hour of the week,
+  `horizon`). It prices each pair of lineups from each unlocked starter's
+  `mean`, 0.75 of the betting market's `market` and 0.25 of ESPN's
+  projection, with a variance-matched spread by position and tier and
+  same-game correlations; locked players are banked. `win_set` is the same
+  model on the lineups as set now, with a rival's holes at that manager's
+  bye fix rate (`opp_fix`); the two numbers are equal at the last lock.
   `swaps` (every swap with a positive `d_net`, best first; apply at `d_net`
-  +1, at this week's exchange rate from `--leverage`), `opp_problems` (the
-  rival's holes by name) and `win_if_opp_fixed` / `win_if_opp_unfixed` (the
-  two ends of the fix rate). Until 2026-10-15 a rival's questionable starter
-  counted as certain to play: the week 6 read moved from 54% to 67%. Checked on
-  58,779 real Sleeper matchups: calibrated to about a point per decile. The
+  +1, at this week's exchange rate from `--leverage`) reads `win_set`.
+  `opp_problems` names the rival's holes, and `win_if_opp_fixed` /
+  `win_if_opp_unfixed` are the two ends (the rival sets the best lineup, or
+  changes nothing). Never move `win.p` by hand. Checked on 8,735 Sleeper
+  matchups stated from the lineups carried into the week: favorites stated
+  at 0.627 won 0.622, and the mean change to kickoff was zero
+  (`fantasy/research/horizon_backtest.py`). The as-set model is calibrated
+  to about a point per decile on 58,779 matchups scored on the lineups that
+  played. The
   variance rule is a number; the fill for a problem slot is chosen by it
 - `fantasy/ffmodel/`: the models under the tools, built from raw data
   (2026-10-15; its README holds every measurement): `nflraw` (league
@@ -230,7 +239,9 @@ the site by hand.
   sample), `corr` (same-game correlations: QB and his WR1 +0.39, a D/ST and
   the QB it faces -0.48), `score` (the weighted interval score and the
   landing slices), `injury` (P(play) and points when playing, by status and
-  practice, 2016-2025), `fpranks` (FantasyPros' accuracy method as an outside
+  practice, 2016-2025), `hazard` (the chance that a starter with no injury
+  tag does not play, before and after the final report, 2016-2025),
+  `fpranks` (FantasyPros' accuracy method as an outside
   judge; Sunday snapshot, Tuesday score) and `role` (a Bayesian opportunity
   model that added nothing to the blend and stays a research artifact).
   Backtests of any rule start from `nflraw` (`fantasy/research/` holds them),
@@ -260,7 +271,9 @@ the site by hand.
   plus K/D/ST byes ahead
 - `fantasy/bin/league-scan`: per manager, zeros started, bench points left
   per closed week, VS-PROJ (the lineup against ESPN's projected best), the
-  bye-hole fix rate, an engagement tier, adds, and trade offers answered;
+  bye-hole fix rate, an engagement tier, adds, and trade offers answered. A
+  team's week counts only when it had a game (13 teams, so one is idle each
+  week, and an idle manager sets no lineup);
   plus an integrity block (drop-to-pickup chains, league-manager moves). The
   opponent model and the collusion check
 - `fantasy/bin/rival-scan [--brief] [--record] [--settle] [--team NAME]`:
@@ -311,15 +324,22 @@ never bolt writing onto `ff` or `espn`.
 sources unit-normalized per position plus the market's prop-implied
 points, consensus and spread, season logs,
 injuries, Vegas totals, historical actual/projection quantiles by position
-and tier, and a mechanical baseline); MIST writes the 50% and 90% intervals
-for every rostered player, both totals, the win probability and the standing,
-each with a `why`, and files them with `forecast record`; Tuesday's `forecast
+and tier, a mechanical baseline, and the lineup model's win probability
+and totals); MIST writes the 50% and 90% intervals for every rostered
+player, both totals and the standing, each with a `why`, and files them with
+`forecast record`, which adds the model's win probability (the kickoff view)
+and refuses a stated one; Tuesday's `forecast
 settle` scores MIST and the baseline against reality and `forecast history`
 keeps the coverage table, the weighted interval score, where results landed
 inside each forecast, and the closing line value of MIST's leans off the
-market (a lean that the line does not later follow is a guess). Two constraints from Alex: ESPN's number is one
-vote, never the model, and the intervals are MIST's judgment, never the
-baseline's. The playbook's *Weekly forecast and review* section holds the
+market (a lean that the line does not later follow is a guess). For the win
+probability it prints the Brier score by time point and the drift from the
+filed number to the first lock, from the odds that `bin/lineup-watch` logs
+(`fantasy/espncli/oddslog.py`); a calibrated forecast has a mean drift of
+zero. Three constraints from Alex: ESPN's number is one
+vote, never the model; the intervals are MIST's judgment, never the
+baseline's; and the win probability is computed, never judged or adjusted
+by hand (2026-12-14). The playbook's *Weekly forecast and review* section holds the
 rule; the Season log is grouped by week and each week's section opens
 with the generated Forecast table and Review scorecard (`forecast
 playbook` regenerates them; commentary goes in via `forecast note`).
@@ -1007,7 +1027,8 @@ two players produce opposite recommendations depending on which side of the
 matchup Alex is on. In this system the rule is a number: `espn check` computes
 P(win) for every legal swap and `d_net` decides (playbook *The variance rule*).
 Measured 2026-10-15: that win probability is calibrated on 58,779 real Sleeper
-matchups; a player's own spread is not a stable trait (split-half r 0.03), so
+matchups scored on the lineups that played (days before kickoff the number
+is the kickoff view, which prices the lineups that will play); a player's own spread is not a stable trait (split-half r 0.03), so
 the spread comes from position and projection tier only; and same-game
 correlations (a QB and his WR1 +0.39) matter for stacked lineups. Over weeks 1-5
 our lineup calls scored +0.0 a week against ESPN's projected best

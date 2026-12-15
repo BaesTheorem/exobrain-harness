@@ -1,0 +1,1905 @@
+{
+ "lineups": {
+  "weeks": "2-13",
+  "team_weeks": 156,
+  "rival_team_weeks": 133,
+  "rival_team_weeks_without_a_game": 11,
+  "control_final_lineup_reproduced": "156 of 156",
+  "idle_weeks": {
+   "3": {
+    "share_gained_with_a_game": 0.917,
+    "share_gained_without": 0.035,
+    "rates_if_idle_weeks_counted": [
+     0.885,
+     0.784
+    ]
+   },
+   "18": {
+    "share_gained_with_a_game": 0.889,
+    "share_gained_without": 0.035,
+    "rates_if_idle_weeks_counted": [
+     0.868,
+     0.576
+    ]
+   },
+   "42": {
+    "share_gained_with_a_game": 0.781,
+    "share_gained_without": 0.088,
+    "rates_if_idle_weeks_counted": [
+     0.757,
+     0.334
+    ]
+   },
+   "66": {
+    "share_gained_with_a_game": 0.629,
+    "share_gained_without": 0.058,
+    "rates_if_idle_weeks_counted": [
+     0.541,
+     0.215
+    ]
+   },
+   "90": {
+    "share_gained_with_a_game": 0.582,
+    "share_gained_without": 0.0,
+    "rates_if_idle_weeks_counted": [
+     0.443,
+     0.209
+    ]
+   },
+   "114": {
+    "share_gained_with_a_game": 0.394,
+    "share_gained_without": 0.0,
+    "rates_if_idle_weeks_counted": [
+     0.331,
+     0.012
+    ]
+   },
+   "131": {
+    "share_gained_with_a_game": 0.255,
+    "share_gained_without": 0.0,
+    "rates_if_idle_weeks_counted": [
+     0.149,
+     0.009
+    ]
+   }
+  },
+  "by_hour": {
+   "3": {
+    "final_minus_set": 14.94,
+    "holes_open": 13.52,
+    "upgrades_open": 2.77,
+    "k_hole": 0.954,
+    "k_up": 0.826,
+    "share_with_3_points_open": 0.774
+   },
+   "18": {
+    "final_minus_set": 11.51,
+    "holes_open": 10.98,
+    "upgrades_open": 1.96,
+    "k_hole": 0.949,
+    "k_up": 0.666,
+    "share_with_3_points_open": 0.677
+   },
+   "42": {
+    "final_minus_set": 6.78,
+    "holes_open": 7.12,
+    "upgrades_open": 1.55,
+    "k_hole": 0.889,
+    "k_up": 0.451,
+    "share_with_3_points_open": 0.504
+   },
+   "66": {
+    "final_minus_set": 3.59,
+    "holes_open": 4.43,
+    "upgrades_open": 1.27,
+    "k_hole": 0.746,
+    "k_up": 0.325,
+    "share_with_3_points_open": 0.406
+   },
+   "90": {
+    "final_minus_set": 2.45,
+    "holes_open": 3.21,
+    "upgrades_open": 0.99,
+    "k_hole": 0.7,
+    "k_up": 0.317,
+    "share_with_3_points_open": 0.361
+   },
+   "114": {
+    "final_minus_set": 1.22,
+    "holes_open": 2.24,
+    "upgrades_open": 0.85,
+    "k_hole": 0.57,
+    "k_up": 0.117,
+    "share_with_3_points_open": 0.263
+   },
+   "131": {
+    "final_minus_set": 0.6,
+    "holes_open": 1.54,
+    "upgrades_open": 0.81,
+    "k_hole": 0.337,
+    "k_up": 0.082,
+    "share_with_3_points_open": 0.218
+   }
+  },
+  "ours": {
+   "3": {
+    "final_minus_set": 10.97,
+    "open": 11.51
+   },
+   "18": {
+    "final_minus_set": 7.0,
+    "open": 7.54
+   },
+   "42": {
+    "final_minus_set": 3.1,
+    "open": 3.81
+   },
+   "66": {
+    "final_minus_set": 3.08,
+    "open": 4.16
+   },
+   "90": {
+    "final_minus_set": 0.91,
+    "open": 1.98
+   },
+   "114": {
+    "final_minus_set": 0.42,
+    "open": 1.5
+   },
+   "131": {
+    "final_minus_set": -0.0,
+    "open": 0.62
+   }
+  },
+  "walk_forward": {
+   "as_set": {
+    "3": {
+     "n": 100,
+     "bias": 18.48,
+     "rmse": 23.1,
+     "se": 1.39
+    },
+    "18": {
+     "n": 100,
+     "bias": 13.86,
+     "rmse": 19.81,
+     "se": 1.41
+    },
+    "42": {
+     "n": 100,
+     "bias": 8.18,
+     "rmse": 14.1,
+     "se": 1.15
+    },
+    "66": {
+     "n": 100,
+     "bias": 4.04,
+     "rmse": 8.36,
+     "se": 0.73
+    },
+    "90": {
+     "n": 100,
+     "bias": 2.67,
+     "rmse": 6.31,
+     "se": 0.57
+    },
+    "114": {
+     "n": 100,
+     "bias": 1.34,
+     "rmse": 4.88,
+     "se": 0.47
+    },
+    "131": {
+     "n": 100,
+     "bias": 0.63,
+     "rmse": 2.61,
+     "se": 0.25
+    },
+    "all": {
+     "n": 700,
+     "bias": 7.03,
+     "rmse": 13.44,
+     "se": 0.43
+    }
+   },
+   "holes_at_bye_fix_rate": {
+    "3": {
+     "n": 100,
+     "bias": 7.77,
+     "rmse": 11.13,
+     "se": 0.8
+    },
+    "18": {
+     "n": 100,
+     "bias": 5.74,
+     "rmse": 9.73,
+     "se": 0.79
+    },
+    "42": {
+     "n": 100,
+     "bias": 2.99,
+     "rmse": 6.57,
+     "se": 0.58
+    },
+    "66": {
+     "n": 100,
+     "bias": 1.14,
+     "rmse": 4.31,
+     "se": 0.42
+    },
+    "90": {
+     "n": 100,
+     "bias": 0.71,
+     "rmse": 3.48,
+     "se": 0.34
+    },
+    "114": {
+     "n": 100,
+     "bias": 0.05,
+     "rmse": 2.85,
+     "se": 0.28
+    },
+    "131": {
+     "n": 100,
+     "bias": -0.28,
+     "rmse": 2.2,
+     "se": 0.22
+    },
+    "all": {
+     "n": 700,
+     "bias": 2.59,
+     "rmse": 6.6,
+     "se": 0.23
+    }
+   },
+   "league_rates": {
+    "3": {
+     "n": 100,
+     "bias": 0.95,
+     "rmse": 6.16,
+     "se": 0.61
+    },
+    "18": {
+     "n": 100,
+     "bias": 0.59,
+     "rmse": 5.88,
+     "se": 0.59
+    },
+    "42": {
+     "n": 100,
+     "bias": 0.14,
+     "rmse": 5.21,
+     "se": 0.52
+    },
+    "66": {
+     "n": 100,
+     "bias": -0.33,
+     "rmse": 4.35,
+     "se": 0.43
+    },
+    "90": {
+     "n": 100,
+     "bias": 0.06,
+     "rmse": 4.35,
+     "se": 0.43
+    },
+    "114": {
+     "n": 100,
+     "bias": -0.13,
+     "rmse": 4.08,
+     "se": 0.41
+    },
+    "131": {
+     "n": 100,
+     "bias": -0.11,
+     "rmse": 2.95,
+     "se": 0.3
+    },
+    "all": {
+     "n": 700,
+     "bias": 0.17,
+     "rmse": 4.82,
+     "se": 0.18
+    }
+   },
+   "best_lineup": {
+    "3": {
+     "n": 100,
+     "bias": -1.28,
+     "rmse": 5.59,
+     "se": 0.54
+    },
+    "18": {
+     "n": 100,
+     "bias": -1.38,
+     "rmse": 5.51,
+     "se": 0.53
+    },
+    "42": {
+     "n": 100,
+     "bias": -1.88,
+     "rmse": 5.34,
+     "se": 0.5
+    },
+    "66": {
+     "n": 100,
+     "bias": -2.12,
+     "rmse": 5.32,
+     "se": 0.49
+    },
+    "90": {
+     "n": 100,
+     "bias": -1.75,
+     "rmse": 4.71,
+     "se": 0.44
+    },
+    "114": {
+     "n": 100,
+     "bias": -1.87,
+     "rmse": 4.62,
+     "se": 0.42
+    },
+    "131": {
+     "n": 100,
+     "bias": -1.83,
+     "rmse": 4.57,
+     "se": 0.42
+    },
+    "all": {
+     "n": 700,
+     "bias": -1.73,
+     "rmse": 5.11,
+     "se": 0.18
+    }
+   },
+   "manager_rate_strength_1": {
+    "3": {
+     "n": 100,
+     "bias": 2.42,
+     "rmse": 6.81,
+     "se": 0.64
+    },
+    "18": {
+     "n": 100,
+     "bias": 1.84,
+     "rmse": 6.44,
+     "se": 0.62
+    },
+    "42": {
+     "n": 100,
+     "bias": 0.97,
+     "rmse": 4.86,
+     "se": 0.48
+    },
+    "66": {
+     "n": 100,
+     "bias": 0.22,
+     "rmse": 3.61,
+     "se": 0.36
+    },
+    "90": {
+     "n": 100,
+     "bias": 0.26,
+     "rmse": 3.34,
+     "se": 0.33
+    },
+    "114": {
+     "n": 100,
+     "bias": 0.16,
+     "rmse": 3.07,
+     "se": 0.31
+    },
+    "131": {
+     "n": 100,
+     "bias": 0.14,
+     "rmse": 2.57,
+     "se": 0.26
+    },
+    "all": {
+     "n": 700,
+     "bias": 0.86,
+     "rmse": 4.65,
+     "se": 0.17
+    }
+   },
+   "manager_rate_strength_4": {
+    "3": {
+     "n": 100,
+     "bias": 1.66,
+     "rmse": 6.21,
+     "se": 0.6
+    },
+    "18": {
+     "n": 100,
+     "bias": 1.18,
+     "rmse": 5.86,
+     "se": 0.57
+    },
+    "42": {
+     "n": 100,
+     "bias": 0.54,
+     "rmse": 4.63,
+     "se": 0.46
+    },
+    "66": {
+     "n": 100,
+     "bias": -0.03,
+     "rmse": 3.65,
+     "se": 0.37
+    },
+    "90": {
+     "n": 100,
+     "bias": 0.14,
+     "rmse": 3.61,
+     "se": 0.36
+    },
+    "114": {
+     "n": 100,
+     "bias": 0.08,
+     "rmse": 3.46,
+     "se": 0.35
+    },
+    "131": {
+     "n": 100,
+     "bias": 0.06,
+     "rmse": 2.76,
+     "se": 0.28
+    },
+    "all": {
+     "n": 700,
+     "bias": 0.52,
+     "rmse": 4.48,
+     "se": 0.17
+    }
+   },
+   "manager_rate_strength_16": {
+    "3": {
+     "n": 100,
+     "bias": 1.16,
+     "rmse": 6.0,
+     "se": 0.59
+    },
+    "18": {
+     "n": 100,
+     "bias": 0.76,
+     "rmse": 5.71,
+     "se": 0.57
+    },
+    "42": {
+     "n": 100,
+     "bias": 0.28,
+     "rmse": 4.77,
+     "se": 0.48
+    },
+    "66": {
+     "n": 100,
+     "bias": -0.2,
+     "rmse": 3.83,
+     "se": 0.38
+    },
+    "90": {
+     "n": 100,
+     "bias": 0.09,
+     "rmse": 3.96,
+     "se": 0.4
+    },
+    "114": {
+     "n": 100,
+     "bias": -0.0,
+     "rmse": 3.81,
+     "se": 0.38
+    },
+    "131": {
+     "n": 100,
+     "bias": -0.02,
+     "rmse": 2.87,
+     "se": 0.29
+    },
+    "all": {
+     "n": 700,
+     "bias": 0.3,
+     "rmse": 4.54,
+     "se": 0.17
+    }
+   }
+  },
+  "win_probability": {
+   "3": {
+    "as_set": {
+     "n": 54,
+     "brier": 0.3039,
+     "log_score": 0.864,
+     "mean_p_of_favorite": 0.705,
+     "favorite_won": 0.5,
+     "to_kickoff": {
+      "mean_change_of_favorite": -0.163,
+      "mean_absolute_change": 0.187,
+      "favorites_of_60_or_more": 39,
+      "of_those_at_55_or_less_by_kickoff": 0.436
+     }
+    },
+    "holes_at_bye_fix_rate": {
+     "n": 54,
+     "brier": 0.251,
+     "log_score": 0.7027,
+     "mean_p_of_favorite": 0.624,
+     "favorite_won": 0.611,
+     "to_kickoff": {
+      "mean_change_of_favorite": -0.026,
+      "mean_absolute_change": 0.096,
+      "favorites_of_60_or_more": 28,
+      "of_those_at_55_or_less_by_kickoff": 0.321
+     }
+    },
+    "kickoff_view": {
+     "n": 54,
+     "brier": 0.2373,
+     "log_score": 0.6689,
+     "mean_p_of_favorite": 0.596,
+     "favorite_won": 0.648,
+     "to_kickoff": {
+      "mean_change_of_favorite": -0.002,
+      "mean_absolute_change": 0.069,
+      "favorites_of_60_or_more": 26,
+      "of_those_at_55_or_less_by_kickoff": 0.077
+     }
+    },
+    "lineups_that_played": {
+     "n": 54,
+     "brier": 0.2434,
+     "log_score": 0.6806,
+     "mean_p_of_favorite": 0.614,
+     "favorite_won": 0.611,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.0,
+      "mean_absolute_change": 0.0,
+      "favorites_of_60_or_more": 27,
+      "of_those_at_55_or_less_by_kickoff": 0.0
+     }
+    }
+   },
+   "18": {
+    "as_set": {
+     "n": 54,
+     "brier": 0.2967,
+     "log_score": 0.829,
+     "mean_p_of_favorite": 0.697,
+     "favorite_won": 0.519,
+     "to_kickoff": {
+      "mean_change_of_favorite": -0.15,
+      "mean_absolute_change": 0.177,
+      "favorites_of_60_or_more": 38,
+      "of_those_at_55_or_less_by_kickoff": 0.447
+     }
+    },
+    "holes_at_bye_fix_rate": {
+     "n": 54,
+     "brier": 0.2524,
+     "log_score": 0.7037,
+     "mean_p_of_favorite": 0.627,
+     "favorite_won": 0.63,
+     "to_kickoff": {
+      "mean_change_of_favorite": -0.029,
+      "mean_absolute_change": 0.095,
+      "favorites_of_60_or_more": 28,
+      "of_those_at_55_or_less_by_kickoff": 0.25
+     }
+    },
+    "kickoff_view": {
+     "n": 54,
+     "brier": 0.232,
+     "log_score": 0.6573,
+     "mean_p_of_favorite": 0.595,
+     "favorite_won": 0.63,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.008,
+      "mean_absolute_change": 0.065,
+      "favorites_of_60_or_more": 25,
+      "of_those_at_55_or_less_by_kickoff": 0.12
+     }
+    },
+    "lineups_that_played": {
+     "n": 54,
+     "brier": 0.2434,
+     "log_score": 0.6806,
+     "mean_p_of_favorite": 0.614,
+     "favorite_won": 0.611,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.0,
+      "mean_absolute_change": 0.0,
+      "favorites_of_60_or_more": 27,
+      "of_those_at_55_or_less_by_kickoff": 0.0
+     }
+    }
+   },
+   "42": {
+    "as_set": {
+     "n": 54,
+     "brier": 0.2771,
+     "log_score": 0.784,
+     "mean_p_of_favorite": 0.675,
+     "favorite_won": 0.574,
+     "to_kickoff": {
+      "mean_change_of_favorite": -0.111,
+      "mean_absolute_change": 0.147,
+      "favorites_of_60_or_more": 39,
+      "of_those_at_55_or_less_by_kickoff": 0.41
+     }
+    },
+    "holes_at_bye_fix_rate": {
+     "n": 54,
+     "brier": 0.248,
+     "log_score": 0.6929,
+     "mean_p_of_favorite": 0.617,
+     "favorite_won": 0.611,
+     "to_kickoff": {
+      "mean_change_of_favorite": -0.027,
+      "mean_absolute_change": 0.076,
+      "favorites_of_60_or_more": 33,
+      "of_those_at_55_or_less_by_kickoff": 0.242
+     }
+    },
+    "kickoff_view": {
+     "n": 54,
+     "brier": 0.2332,
+     "log_score": 0.6594,
+     "mean_p_of_favorite": 0.596,
+     "favorite_won": 0.63,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.008,
+      "mean_absolute_change": 0.059,
+      "favorites_of_60_or_more": 27,
+      "of_those_at_55_or_less_by_kickoff": 0.111
+     }
+    },
+    "lineups_that_played": {
+     "n": 54,
+     "brier": 0.2434,
+     "log_score": 0.6806,
+     "mean_p_of_favorite": 0.614,
+     "favorite_won": 0.611,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.0,
+      "mean_absolute_change": 0.0,
+      "favorites_of_60_or_more": 27,
+      "of_those_at_55_or_less_by_kickoff": 0.0
+     }
+    }
+   },
+   "66": {
+    "as_set": {
+     "n": 54,
+     "brier": 0.2538,
+     "log_score": 0.7208,
+     "mean_p_of_favorite": 0.639,
+     "favorite_won": 0.574,
+     "to_kickoff": {
+      "mean_change_of_favorite": -0.051,
+      "mean_absolute_change": 0.081,
+      "favorites_of_60_or_more": 32,
+      "of_those_at_55_or_less_by_kickoff": 0.219
+     }
+    },
+    "holes_at_bye_fix_rate": {
+     "n": 54,
+     "brier": 0.2361,
+     "log_score": 0.6651,
+     "mean_p_of_favorite": 0.607,
+     "favorite_won": 0.648,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.001,
+      "mean_absolute_change": 0.05,
+      "favorites_of_60_or_more": 28,
+      "of_those_at_55_or_less_by_kickoff": 0.107
+     }
+    },
+    "kickoff_view": {
+     "n": 54,
+     "brier": 0.2329,
+     "log_score": 0.6584,
+     "mean_p_of_favorite": 0.597,
+     "favorite_won": 0.63,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.009,
+      "mean_absolute_change": 0.049,
+      "favorites_of_60_or_more": 24,
+      "of_those_at_55_or_less_by_kickoff": 0.0
+     }
+    },
+    "lineups_that_played": {
+     "n": 54,
+     "brier": 0.2434,
+     "log_score": 0.6806,
+     "mean_p_of_favorite": 0.614,
+     "favorite_won": 0.611,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.0,
+      "mean_absolute_change": 0.0,
+      "favorites_of_60_or_more": 27,
+      "of_those_at_55_or_less_by_kickoff": 0.0
+     }
+    }
+   },
+   "90": {
+    "as_set": {
+     "n": 54,
+     "brier": 0.2439,
+     "log_score": 0.6807,
+     "mean_p_of_favorite": 0.631,
+     "favorite_won": 0.574,
+     "to_kickoff": {
+      "mean_change_of_favorite": -0.031,
+      "mean_absolute_change": 0.058,
+      "favorites_of_60_or_more": 32,
+      "of_those_at_55_or_less_by_kickoff": 0.188
+     }
+    },
+    "holes_at_bye_fix_rate": {
+     "n": 54,
+     "brier": 0.23,
+     "log_score": 0.6511,
+     "mean_p_of_favorite": 0.608,
+     "favorite_won": 0.648,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.002,
+      "mean_absolute_change": 0.043,
+      "favorites_of_60_or_more": 28,
+      "of_those_at_55_or_less_by_kickoff": 0.071
+     }
+    },
+    "kickoff_view": {
+     "n": 54,
+     "brier": 0.2347,
+     "log_score": 0.6635,
+     "mean_p_of_favorite": 0.606,
+     "favorite_won": 0.63,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.004,
+      "mean_absolute_change": 0.045,
+      "favorites_of_60_or_more": 29,
+      "of_those_at_55_or_less_by_kickoff": 0.069
+     }
+    },
+    "lineups_that_played": {
+     "n": 54,
+     "brier": 0.2434,
+     "log_score": 0.6806,
+     "mean_p_of_favorite": 0.614,
+     "favorite_won": 0.611,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.0,
+      "mean_absolute_change": 0.0,
+      "favorites_of_60_or_more": 27,
+      "of_those_at_55_or_less_by_kickoff": 0.0
+     }
+    }
+   },
+   "114": {
+    "as_set": {
+     "n": 54,
+     "brier": 0.2347,
+     "log_score": 0.6615,
+     "mean_p_of_favorite": 0.633,
+     "favorite_won": 0.611,
+     "to_kickoff": {
+      "mean_change_of_favorite": -0.019,
+      "mean_absolute_change": 0.03,
+      "favorites_of_60_or_more": 30,
+      "of_those_at_55_or_less_by_kickoff": 0.133
+     }
+    },
+    "holes_at_bye_fix_rate": {
+     "n": 54,
+     "brier": 0.2292,
+     "log_score": 0.6499,
+     "mean_p_of_favorite": 0.605,
+     "favorite_won": 0.63,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.005,
+      "mean_absolute_change": 0.032,
+      "favorites_of_60_or_more": 27,
+      "of_those_at_55_or_less_by_kickoff": 0.074
+     }
+    },
+    "kickoff_view": {
+     "n": 54,
+     "brier": 0.2308,
+     "log_score": 0.6548,
+     "mean_p_of_favorite": 0.612,
+     "favorite_won": 0.611,
+     "to_kickoff": {
+      "mean_change_of_favorite": -0.002,
+      "mean_absolute_change": 0.034,
+      "favorites_of_60_or_more": 31,
+      "of_those_at_55_or_less_by_kickoff": 0.097
+     }
+    },
+    "lineups_that_played": {
+     "n": 54,
+     "brier": 0.2434,
+     "log_score": 0.6806,
+     "mean_p_of_favorite": 0.614,
+     "favorite_won": 0.611,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.0,
+      "mean_absolute_change": 0.0,
+      "favorites_of_60_or_more": 27,
+      "of_those_at_55_or_less_by_kickoff": 0.0
+     }
+    }
+   },
+   "131": {
+    "as_set": {
+     "n": 54,
+     "brier": 0.2397,
+     "log_score": 0.6736,
+     "mean_p_of_favorite": 0.625,
+     "favorite_won": 0.611,
+     "to_kickoff": {
+      "mean_change_of_favorite": -0.012,
+      "mean_absolute_change": 0.014,
+      "favorites_of_60_or_more": 31,
+      "of_those_at_55_or_less_by_kickoff": 0.065
+     }
+    },
+    "holes_at_bye_fix_rate": {
+     "n": 54,
+     "brier": 0.2323,
+     "log_score": 0.6562,
+     "mean_p_of_favorite": 0.603,
+     "favorite_won": 0.63,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.008,
+      "mean_absolute_change": 0.023,
+      "favorites_of_60_or_more": 27,
+      "of_those_at_55_or_less_by_kickoff": 0.0
+     }
+    },
+    "kickoff_view": {
+     "n": 54,
+     "brier": 0.2358,
+     "log_score": 0.6657,
+     "mean_p_of_favorite": 0.612,
+     "favorite_won": 0.574,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.001,
+      "mean_absolute_change": 0.024,
+      "favorites_of_60_or_more": 30,
+      "of_those_at_55_or_less_by_kickoff": 0.033
+     }
+    },
+    "lineups_that_played": {
+     "n": 54,
+     "brier": 0.2434,
+     "log_score": 0.6806,
+     "mean_p_of_favorite": 0.614,
+     "favorite_won": 0.611,
+     "to_kickoff": {
+      "mean_change_of_favorite": 0.0,
+      "mean_absolute_change": 0.0,
+      "favorites_of_60_or_more": 27,
+      "of_those_at_55_or_less_by_kickoff": 0.0
+     }
+    }
+   }
+  },
+  "manager_rate": {
+   "weeks_with_a_hole": 90,
+   "lineup_unchanged": 5,
+   "share": 0.056,
+   "managers": 12,
+   "never_idle": 10,
+   "idle_two_or_more": 1,
+   "idle_after_an_idle_week": "2 of 4",
+   "idle_after_an_active_week": "2 of 74",
+   "squared_error_ratio_strength_4": {
+    "ratio": 1.014,
+    "interval_95": [
+     0.762,
+     1.337
+    ]
+   },
+   "squared_error_ratio_strength_16": {
+    "ratio": 0.949,
+    "interval_95": [
+     0.831,
+     1.086
+    ]
+   },
+   "squared_error_ratio_by_hour_strength_4": {
+    "3": {
+     "ratio": 1.014,
+     "interval_95": [
+      0.759,
+      1.341
+     ]
+    },
+    "18": {
+     "ratio": 0.992,
+     "interval_95": [
+      0.705,
+      1.369
+     ]
+    },
+    "42": {
+     "ratio": 0.789,
+     "interval_95": [
+      0.577,
+      1.07
+     ]
+    },
+    "66": {
+     "ratio": 0.704,
+     "interval_95": [
+      0.493,
+      1.01
+     ]
+    },
+    "90": {
+     "ratio": 0.69,
+     "interval_95": [
+      0.438,
+      1.073
+     ]
+    },
+    "114": {
+     "ratio": 0.719,
+     "interval_95": [
+      0.509,
+      1.333
+     ]
+    },
+    "131": {
+     "ratio": 0.876,
+     "interval_95": [
+      0.633,
+      1.398
+     ]
+    }
+   },
+   "squared_error_ratio_from_wednesday_strength_4": {
+    "ratio": 0.746,
+    "interval_95": [
+     0.533,
+     1.072
+    ]
+   },
+   "squared_error_ratio_by_hour_strength_16": {
+    "3": {
+     "ratio": 0.949,
+     "interval_95": [
+      0.834,
+      1.09
+     ]
+    },
+    "18": {
+     "ratio": 0.941,
+     "interval_95": [
+      0.803,
+      1.104
+     ]
+    },
+    "42": {
+     "ratio": 0.839,
+     "interval_95": [
+      0.737,
+      0.98
+     ]
+    },
+    "66": {
+     "ratio": 0.776,
+     "interval_95": [
+      0.608,
+      0.972
+     ]
+    },
+    "90": {
+     "ratio": 0.829,
+     "interval_95": [
+      0.689,
+      1.038
+     ]
+    },
+    "114": {
+     "ratio": 0.873,
+     "interval_95": [
+      0.715,
+      1.237
+     ]
+    },
+    "131": {
+     "ratio": 0.947,
+     "interval_95": [
+      0.78,
+      1.233
+     ]
+    }
+   },
+   "squared_error_ratio_from_wednesday_strength_16": {
+    "ratio": 0.84,
+    "interval_95": [
+     0.718,
+     1.008
+    ]
+   },
+   "from_wednesday_strength_4_gain": {
+    "managers_better": 9,
+    "managers_worse": 3,
+    "largest_share_of_the_net_gain": 0.635,
+    "ratio_without_that_manager": 0.865
+   }
+  }
+ },
+ "sleeper": {
+  "leagues": {
+   "2024": 73,
+   "2025": 75
+  },
+  "team_weeks": 22730,
+  "sample": "public Sleeper leagues, full PPR, 4-point passing touchdown, slots QB RB WR TE FLEX K DEF",
+  "wire_cover_by_slot": {
+   "2024": {
+    "QB": 16.1,
+    "RB": 8.1,
+    "WR": 8.8,
+    "TE": 7.8,
+    "D/ST": 8.4,
+    "K": 7.6,
+    "FLEX": 8.4
+   },
+   "2025": {
+    "QB": 16.8,
+    "RB": 9.7,
+    "WR": 9.3,
+    "TE": 8.6,
+    "D/ST": 8.4,
+    "K": 7.9,
+    "FLEX": 9.1
+   }
+  },
+  "carried_to_final": {
+   "final_minus_carried": 15.66,
+   "holes_open": 13.93,
+   "upgrades_open": 3.11,
+   "final_minus_best": -1.37,
+   "share_with_3_points_open": 0.846,
+   "holes_fixed_of_faced": "26739 of 28363"
+  },
+  "rates_by_season": {
+   "2024": {
+    "k_hole": 0.917,
+    "k_up": 0.908,
+    "team_weeks": 11288
+   },
+   "2025": {
+    "k_hole": 0.958,
+    "k_up": 0.882,
+    "team_weeks": 11442
+   }
+  },
+  "manager_rate": {
+   "weeks_with_a_hole": 15550,
+   "lineup_unchanged": 461,
+   "share": 0.03,
+   "managers": 1752,
+   "never_idle": 1584,
+   "idle_two_or_more": 66,
+   "idle_after_an_idle_week": "250 of 370",
+   "idle_after_an_active_week": "159 of 13428",
+   "split_half_managers": 1743,
+   "split_half_r": 0.647,
+   "quantiles_5_25_50_75_95": [
+    0.7,
+    0.9,
+    0.97,
+    1.01,
+    1.1
+   ]
+  },
+  "walk_forward": {
+   "as_set": {
+    "n": 17474,
+    "bias": 18.33,
+    "rmse": 22.65,
+    "se": 0.1
+   },
+   "holes_at_own_fix_rate": {
+    "n": 17474,
+    "bias": 4.85,
+    "rmse": 7.98,
+    "se": 0.05
+   },
+   "league_rates": {
+    "n": 17474,
+    "bias": -0.06,
+    "rmse": 5.08,
+    "se": 0.04
+   },
+   "best_lineup": {
+    "n": 17474,
+    "bias": -1.45,
+    "rmse": 5.25,
+    "se": 0.04
+   },
+   "manager_rate_strength_0.5": {
+    "n": 17474,
+    "bias": 0.81,
+    "rmse": 4.9,
+    "se": 0.04
+   },
+   "manager_rate_strength_1": {
+    "n": 17474,
+    "bias": 0.65,
+    "rmse": 4.59,
+    "se": 0.03
+   },
+   "manager_rate_strength_2": {
+    "n": 17474,
+    "bias": 0.48,
+    "rmse": 4.39,
+    "se": 0.03
+   },
+   "manager_rate_strength_4": {
+    "n": 17474,
+    "bias": 0.31,
+    "rmse": 4.31,
+    "se": 0.03
+   },
+   "manager_rate_strength_8": {
+    "n": 17474,
+    "bias": 0.17,
+    "rmse": 4.34,
+    "se": 0.03
+   },
+   "manager_rate_strength_16": {
+    "n": 17474,
+    "bias": 0.07,
+    "rmse": 4.48,
+    "se": 0.03
+   },
+   "manager_rate_strength_32": {
+    "n": 17474,
+    "bias": 0.01,
+    "rmse": 4.67,
+    "se": 0.04
+   }
+  },
+  "walk_forward_by_idle_record": {
+   "idle_once": {
+    "league_rates": {
+     "n": 1018,
+     "bias": -1.13,
+     "rmse": 6.1,
+     "se": 0.19
+    },
+    "manager_rate_strength_4": {
+     "n": 1018,
+     "bias": 0.07,
+     "rmse": 6.48,
+     "se": 0.2
+    }
+   },
+   "idle_two_or_more": {
+    "league_rates": {
+     "n": 658,
+     "bias": -12.05,
+     "rmse": 18.13,
+     "se": 0.53
+    },
+    "manager_rate_strength_4": {
+     "n": 658,
+     "bias": -4.37,
+     "rmse": 10.95,
+     "se": 0.39
+    }
+   },
+   "never_idle": {
+    "league_rates": {
+     "n": 15798,
+     "bias": 0.51,
+     "rmse": 3.53,
+     "se": 0.03
+    },
+    "manager_rate_strength_4": {
+     "n": 15798,
+     "bias": 0.52,
+     "rmse": 3.58,
+     "se": 0.03
+    }
+   }
+  },
+  "strength_with_lowest_rmse": 4,
+  "manager_rate_beats_league_rate": true,
+  "matchups": 8735,
+  "win_probability": {
+   "as_set": {
+    "n": 8735,
+    "brier": 0.2573,
+    "log_score": 0.7438,
+    "mean_p_of_favorite": 0.717,
+    "favorite_won": 0.596,
+    "total_played_minus_predicted": {
+     "n": 17470,
+     "bias": 18.33,
+     "rmse": 22.65,
+     "se": 0.1
+    },
+    "to_kickoff": {
+     "mean_change_of_favorite": -0.119,
+     "mean_absolute_change": 0.147,
+     "favorites_of_60_or_more": 6555,
+     "of_those_at_55_or_less_by_kickoff": 0.289,
+     "by_level": {
+      "0.5-0.6": {
+       "n": 2180,
+       "mean_change": -0.033,
+       "se": 0.003
+      },
+      "0.6-0.7": {
+       "n": 2097,
+       "mean_change": -0.083,
+       "se": 0.003
+      },
+      "0.7-0.8": {
+       "n": 1852,
+       "mean_change": -0.145,
+       "se": 0.003
+      },
+      "0.8-0.9": {
+       "n": 1466,
+       "mean_change": -0.195,
+       "se": 0.003
+      },
+      "0.9-1.0": {
+       "n": 1140,
+       "mean_change": -0.212,
+       "se": 0.004
+      }
+     }
+    },
+    "reliability": [
+     {
+      "bin": "0.0-0.1",
+      "n": 545,
+      "pred": 0.056,
+      "obs": 0.29
+     },
+     {
+      "bin": "0.1-0.2",
+      "n": 708,
+      "pred": 0.153,
+      "obs": 0.386
+     },
+     {
+      "bin": "0.2-0.3",
+      "n": 893,
+      "pred": 0.251,
+      "obs": 0.43
+     },
+     {
+      "bin": "0.3-0.4",
+      "n": 1036,
+      "pred": 0.35,
+      "obs": 0.434
+     },
+     {
+      "bin": "0.4-0.5",
+      "n": 1110,
+      "pred": 0.449,
+      "obs": 0.471
+     },
+     {
+      "bin": "0.5-0.6",
+      "n": 1085,
+      "pred": 0.549,
+      "obs": 0.535
+     },
+     {
+      "bin": "0.6-0.7",
+      "n": 1057,
+      "pred": 0.648,
+      "obs": 0.571
+     },
+     {
+      "bin": "0.7-0.8",
+      "n": 955,
+      "pred": 0.748,
+      "obs": 0.615
+     },
+     {
+      "bin": "0.8-0.9",
+      "n": 758,
+      "pred": 0.847,
+      "obs": 0.672
+     },
+     {
+      "bin": "0.9-1.0",
+      "n": 588,
+      "pred": 0.946,
+      "obs": 0.723
+     }
+    ]
+   },
+   "holes_at_own_fix_rate": {
+    "n": 8735,
+    "brier": 0.238,
+    "log_score": 0.6735,
+    "mean_p_of_favorite": 0.659,
+    "favorite_won": 0.607,
+    "total_played_minus_predicted": {
+     "n": 17470,
+     "bias": 7.12,
+     "rmse": 10.89,
+     "se": 0.06
+    },
+    "to_kickoff": {
+     "mean_change_of_favorite": -0.049,
+     "mean_absolute_change": 0.091,
+     "favorites_of_60_or_more": 5562,
+     "of_those_at_55_or_less_by_kickoff": 0.194,
+     "by_level": {
+      "0.5-0.6": {
+       "n": 3173,
+       "mean_change": -0.013,
+       "se": 0.002
+      },
+      "0.6-0.7": {
+       "n": 2640,
+       "mean_change": -0.046,
+       "se": 0.002
+      },
+      "0.7-0.8": {
+       "n": 1773,
+       "mean_change": -0.083,
+       "se": 0.003
+      },
+      "0.8-0.9": {
+       "n": 882,
+       "mean_change": -0.107,
+       "se": 0.004
+      },
+      "0.9-1.0": {
+       "n": 267,
+       "mean_change": -0.101,
+       "se": 0.006
+      }
+     }
+    },
+    "reliability": [
+     {
+      "bin": "0.0-0.1",
+      "n": 117,
+      "pred": 0.069,
+      "obs": 0.248
+     },
+     {
+      "bin": "0.1-0.2",
+      "n": 411,
+      "pred": 0.157,
+      "obs": 0.268
+     },
+     {
+      "bin": "0.2-0.3",
+      "n": 827,
+      "pred": 0.254,
+      "obs": 0.369
+     },
+     {
+      "bin": "0.3-0.4",
+      "n": 1307,
+      "pred": 0.353,
+      "obs": 0.415
+     },
+     {
+      "bin": "0.4-0.5",
+      "n": 1638,
+      "pred": 0.45,
+      "obs": 0.463
+     },
+     {
+      "bin": "0.5-0.6",
+      "n": 1549,
+      "pred": 0.547,
+      "obs": 0.546
+     },
+     {
+      "bin": "0.6-0.7",
+      "n": 1335,
+      "pred": 0.646,
+      "obs": 0.601
+     },
+     {
+      "bin": "0.7-0.8",
+      "n": 937,
+      "pred": 0.745,
+      "obs": 0.685
+     },
+     {
+      "bin": "0.8-0.9",
+      "n": 464,
+      "pred": 0.842,
+      "obs": 0.726
+     },
+     {
+      "bin": "0.9-1.0",
+      "n": 150,
+      "pred": 0.937,
+      "obs": 0.807
+     }
+    ]
+   },
+   "kickoff_view": {
+    "n": 8735,
+    "brier": 0.2285,
+    "log_score": 0.6485,
+    "mean_p_of_favorite": 0.627,
+    "favorite_won": 0.622,
+    "total_played_minus_predicted": {
+     "n": 17470,
+     "bias": -0.06,
+     "rmse": 5.08,
+     "se": 0.04
+    },
+    "to_kickoff": {
+     "mean_change_of_favorite": -0.0,
+     "mean_absolute_change": 0.042,
+     "favorites_of_60_or_more": 4721,
+     "of_those_at_55_or_less_by_kickoff": 0.036,
+     "by_level": {
+      "0.5-0.6": {
+       "n": 4014,
+       "mean_change": 0.001,
+       "se": 0.001
+      },
+      "0.6-0.7": {
+       "n": 2828,
+       "mean_change": -0.001,
+       "se": 0.001
+      },
+      "0.7-0.8": {
+       "n": 1406,
+       "mean_change": -0.002,
+       "se": 0.002
+      },
+      "0.8-0.9": {
+       "n": 431,
+       "mean_change": -0.002,
+       "se": 0.003
+      },
+      "0.9-1.0": {
+       "n": 56,
+       "mean_change": -0.01,
+       "se": 0.005
+      }
+     }
+    },
+    "reliability": [
+     {
+      "bin": "0.0-0.1",
+      "n": 20,
+      "pred": 0.077,
+      "obs": 0.15
+     },
+     {
+      "bin": "0.1-0.2",
+      "n": 196,
+      "pred": 0.162,
+      "obs": 0.194
+     },
+     {
+      "bin": "0.2-0.3",
+      "n": 659,
+      "pred": 0.259,
+      "obs": 0.273
+     },
+     {
+      "bin": "0.3-0.4",
+      "n": 1357,
+      "pred": 0.354,
+      "obs": 0.384
+     },
+     {
+      "bin": "0.4-0.5",
+      "n": 2001,
+      "pred": 0.452,
+      "obs": 0.452
+     },
+     {
+      "bin": "0.5-0.6",
+      "n": 2032,
+      "pred": 0.548,
+      "obs": 0.554
+     },
+     {
+      "bin": "0.6-0.7",
+      "n": 1466,
+      "pred": 0.645,
+      "obs": 0.658
+     },
+     {
+      "bin": "0.7-0.8",
+      "n": 734,
+      "pred": 0.742,
+      "obs": 0.741
+     },
+     {
+      "bin": "0.8-0.9",
+      "n": 235,
+      "pred": 0.837,
+      "obs": 0.766
+     },
+     {
+      "bin": "0.9-1.0",
+      "n": 35,
+      "pred": 0.929,
+      "obs": 0.943
+     }
+    ]
+   },
+   "kickoff_view_manager_rate": {
+    "n": 8735,
+    "brier": 0.2274,
+    "log_score": 0.6462,
+    "mean_p_of_favorite": 0.631,
+    "favorite_won": 0.626,
+    "total_played_minus_predicted": {
+     "n": 17470,
+     "bias": 0.31,
+     "rmse": 4.31,
+     "se": 0.03
+    },
+    "to_kickoff": {
+     "mean_change_of_favorite": -0.001,
+     "mean_absolute_change": 0.04,
+     "favorites_of_60_or_more": 4841,
+     "of_those_at_55_or_less_by_kickoff": 0.036,
+     "by_level": {
+      "0.5-0.6": {
+       "n": 3894,
+       "mean_change": -0.001,
+       "se": 0.001
+      },
+      "0.6-0.7": {
+       "n": 2842,
+       "mean_change": -0.001,
+       "se": 0.001
+      },
+      "0.7-0.8": {
+       "n": 1440,
+       "mean_change": -0.003,
+       "se": 0.002
+      },
+      "0.8-0.9": {
+       "n": 481,
+       "mean_change": -0.005,
+       "se": 0.003
+      },
+      "0.9-1.0": {
+       "n": 78,
+       "mean_change": -0.009,
+       "se": 0.006
+      }
+     }
+    },
+    "reliability": [
+     {
+      "bin": "0.0-0.1",
+      "n": 25,
+      "pred": 0.073,
+      "obs": 0.16
+     },
+     {
+      "bin": "0.1-0.2",
+      "n": 222,
+      "pred": 0.161,
+      "obs": 0.198
+     },
+     {
+      "bin": "0.2-0.3",
+      "n": 672,
+      "pred": 0.258,
+      "obs": 0.274
+     },
+     {
+      "bin": "0.3-0.4",
+      "n": 1344,
+      "pred": 0.354,
+      "obs": 0.38
+     },
+     {
+      "bin": "0.4-0.5",
+      "n": 1932,
+      "pred": 0.451,
+      "obs": 0.45
+     },
+     {
+      "bin": "0.5-0.6",
+      "n": 1987,
+      "pred": 0.548,
+      "obs": 0.557
+     },
+     {
+      "bin": "0.6-0.7",
+      "n": 1483,
+      "pred": 0.645,
+      "obs": 0.651
+     },
+     {
+      "bin": "0.7-0.8",
+      "n": 763,
+      "pred": 0.743,
+      "obs": 0.734
+     },
+     {
+      "bin": "0.8-0.9",
+      "n": 254,
+      "pred": 0.838,
+      "obs": 0.799
+     },
+     {
+      "bin": "0.9-1.0",
+      "n": 53,
+      "pred": 0.927,
+      "obs": 0.887
+     }
+    ]
+   },
+   "lineups_that_played": {
+    "n": 8735,
+    "brier": 0.2235,
+    "log_score": 0.6364,
+    "mean_p_of_favorite": 0.637,
+    "favorite_won": 0.631,
+    "total_played_minus_predicted": {
+     "n": 17470,
+     "bias": -0.0,
+     "rmse": 0.03,
+     "se": 0.0
+    },
+    "to_kickoff": {
+     "mean_change_of_favorite": 0.0,
+     "mean_absolute_change": 0.0,
+     "favorites_of_60_or_more": 4973,
+     "of_those_at_55_or_less_by_kickoff": 0.0,
+     "by_level": {
+      "0.5-0.6": {
+       "n": 3762,
+       "mean_change": 0.0,
+       "se": 0.0
+      },
+      "0.6-0.7": {
+       "n": 2827,
+       "mean_change": 0.0,
+       "se": 0.0
+      },
+      "0.7-0.8": {
+       "n": 1443,
+       "mean_change": 0.0,
+       "se": 0.0
+      },
+      "0.8-0.9": {
+       "n": 537,
+       "mean_change": 0.0,
+       "se": 0.0
+      },
+      "0.9-1.0": {
+       "n": 166,
+       "mean_change": 0.0,
+       "se": 0.0
+      }
+     }
+    },
+    "reliability": [
+     {
+      "bin": "0.0-0.1",
+      "n": 56,
+      "pred": 0.058,
+      "obs": 0.018
+     },
+     {
+      "bin": "0.1-0.2",
+      "n": 244,
+      "pred": 0.156,
+      "obs": 0.176
+     },
+     {
+      "bin": "0.2-0.3",
+      "n": 668,
+      "pred": 0.257,
+      "obs": 0.271
+     },
+     {
+      "bin": "0.3-0.4",
+      "n": 1340,
+      "pred": 0.354,
+      "obs": 0.376
+     },
+     {
+      "bin": "0.4-0.5",
+      "n": 1879,
+      "pred": 0.451,
+      "obs": 0.454
+     },
+     {
+      "bin": "0.5-0.6",
+      "n": 1902,
+      "pred": 0.548,
+      "obs": 0.559
+     },
+     {
+      "bin": "0.6-0.7",
+      "n": 1477,
+      "pred": 0.645,
+      "obs": 0.638
+     },
+     {
+      "bin": "0.7-0.8",
+      "n": 769,
+      "pred": 0.743,
+      "obs": 0.737
+     },
+     {
+      "bin": "0.8-0.9",
+      "n": 290,
+      "pred": 0.839,
+      "obs": 0.817
+     },
+     {
+      "bin": "0.9-1.0",
+      "n": 110,
+      "pred": 0.939,
+      "obs": 0.909
+     }
+    ]
+   }
+  },
+  "by_points_open": {
+   "open": {
+    "as_set": {
+     "n": 8571,
+     "brier": 0.2579,
+     "log_score": 0.7457
+    },
+    "holes_at_own_fix_rate": {
+     "n": 8571,
+     "brier": 0.2382,
+     "log_score": 0.6741
+    },
+    "kickoff_view": {
+     "n": 8571,
+     "brier": 0.2286,
+     "log_score": 0.6486
+    },
+    "kickoff_view_manager_rate": {
+     "n": 8571,
+     "brier": 0.2275,
+     "log_score": 0.6463
+    },
+    "lineups_that_played": {
+     "n": 8571,
+     "brier": 0.2235,
+     "log_score": 0.6364
+    }
+   },
+   "between": {
+    "as_set": {
+     "n": 145,
+     "brier": 0.2278,
+     "log_score": 0.6471
+    },
+    "holes_at_own_fix_rate": {
+     "n": 145,
+     "brier": 0.2281,
+     "log_score": 0.6473
+    },
+    "kickoff_view": {
+     "n": 145,
+     "brier": 0.2292,
+     "log_score": 0.6503
+    },
+    "kickoff_view_manager_rate": {
+     "n": 145,
+     "brier": 0.2288,
+     "log_score": 0.6495
+    },
+    "lineups_that_played": {
+     "n": 145,
+     "brier": 0.2272,
+     "log_score": 0.6457
+    }
+   },
+   "closed": {
+    "as_set": {
+     "n": 19,
+     "brier": 0.201,
+     "log_score": 0.5885
+    },
+    "holes_at_own_fix_rate": {
+     "n": 19,
+     "brier": 0.201,
+     "log_score": 0.5885
+    },
+    "kickoff_view": {
+     "n": 19,
+     "brier": 0.1999,
+     "log_score": 0.5862
+    },
+    "kickoff_view_manager_rate": {
+     "n": 19,
+     "brier": 0.2,
+     "log_score": 0.5863
+    },
+    "lineups_that_played": {
+     "n": 19,
+     "brier": 0.1928,
+     "log_score": 0.5722
+    }
+   }
+  },
+  "control_rates_zero_equals_as_set_max_difference": 0.0
+ },
+ "hazard": {
+  "built_from": "nflverse snap counts and injury reports 2016-2025; Sleeper kickoff projections 2022-2025",
+  "levels": {
+   "QB": {
+    "report": 0.041,
+    "surprise": 0.0006,
+    "before_final_report": 0.0416,
+    "class_H": 0.0357,
+    "class_HL": 0.0641,
+    "class_E": 0.686,
+    "class_M": 0.7795
+   },
+   "RB": {
+    "report": 0.0339,
+    "surprise": 0.013,
+    "before_final_report": 0.0469,
+    "class_H": 0.0294,
+    "class_HL": 0.0514,
+    "class_E": 0.3233,
+    "class_M": 0.689
+   },
+   "WR": {
+    "report": 0.0377,
+    "surprise": 0.0068,
+    "before_final_report": 0.0445,
+    "class_H": 0.0326,
+    "class_HL": 0.0558,
+    "class_E": 0.2811,
+    "class_M": 0.664
+   },
+   "TE": {
+    "report": 0.0292,
+    "surprise": 0.0025,
+    "before_final_report": 0.0317,
+    "class_H": 0.0276,
+    "class_HL": 0.0366,
+    "class_E": 0.2712,
+    "class_M": 0.7212
+   },
+   "K": {
+    "report": 0.0117,
+    "surprise": 0.0025,
+    "before_final_report": 0.0142,
+    "class_H": 0.0106,
+    "class_HL": 0.0381,
+    "class_E": null,
+    "class_M": 0.8013
+   },
+   "ALL": {
+    "report": 0.0325,
+    "surprise": 0.0063,
+    "before_final_report": 0.0388,
+    "class_H": 0.0282,
+    "class_HL": 0.052,
+    "class_E": 0.3175,
+    "class_M": 0.7121
+   }
+  },
+  "holdout": {
+   "cells": 12,
+   "inside_the_test_interval": 7,
+   "largest_miss": 0.0103
+  }
+ }
+}

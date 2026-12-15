@@ -135,6 +135,27 @@ def test_force_applies_to_a_week_folded_into_actuals():
         assert (raw["pf"][:, i] == 110.0).all() and (raw["pf"][:, j] == 90.0).all()
 
 
+def test_pregame_chance_of_a_game_that_is_over_is_its_result():
+    """Two finished sides have no spread. The division by zero here left the
+    Scorebug's standings table stale from the first final of each week."""
+    assert ss.pregame_chance((120.0, 20.0), (110.0, 20.0)) == pytest.approx(0.6382, abs=0.0001)
+    assert ss.pregame_chance((110.0, 20.0), (120.0, 20.0)) == pytest.approx(1 - 0.6382, abs=0.0001)
+    assert ss.pregame_chance((93.2, 0.0), (109.3, 0.0)) == 0.0
+    assert ss.pregame_chance((109.3, 0.0), (93.2, 0.0)) == 1.0
+    assert ss.pregame_chance((100.0, 0.0), (100.0, 0.0)) == 0.5
+    # one side finished and one still to play is an ordinary game
+    assert 0.5 < ss.pregame_chance((120.0, 0.0), (110.0, 20.0)) < 1.0
+
+
+def test_outcome_table_takes_a_week_whose_games_are_all_final():
+    teams, games = league()
+    actuals = {w: {t: 200.0 - 10 * t for t in teams} for w in range(1, 6)}
+    moments = {6: {t: (150.0 - 5 * t, 0.0) for t in teams}}          # week 6: every lineup has locked and scored
+    tab = ss.outcome_table(teams, games, REG, 500, 22.0, 8.0, 1, actuals, week_moments=moments, base_sims=500)
+    assert tab["week"] == 6
+    assert tab["pre"] == [1.0 if h < a else 0.0 for h, a in tab["games"]]    # the lower id scored more
+
+
 def test_locks_never_claim_a_tie():
     """Two clinch the top 2 outright; a three-way tie on wins clinches and eliminates nobody."""
     c, o = ss._locks([10, 9, 5, 4], [11, 9, 7, 4], 2)

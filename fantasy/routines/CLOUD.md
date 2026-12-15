@@ -53,6 +53,14 @@ Nothing from the Mac is on disk until step 1 puts it there.
   `volume build --fresh` downloads nflverse data; if the download fails,
   say so in the log line and decide without the volume flags. Do not invent
   a number a tool did not give you.
+- **The win probability** (2026-12-14): `espn check` builds the kickoff
+  view from `fantasy/espncli/capture_prior.json`, the league's capture rates
+  that the Mac's Tuesday run writes. The cloud does not build the league
+  history, so its rates are as old as that file. The odds log and the
+  status log (`fantasy/forecasts/odds-<season>.jsonl`,
+  `status-<season>.jsonl`) are the Mac's: the cloud copy of `lineup-watch`
+  does not write them, and a week that the cloud ran alone has no time
+  points in `forecast history`.
 - **The playbook** is a copy. Edit it at its `$HOME` path exactly as the Mac
   run edits the real one (Season log under the current week, `updated:`
   field). Step 4 sends it back.

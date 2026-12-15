@@ -241,7 +241,7 @@ function render(S){S=merge(S,L0);
   $('season').innerHTML='<tr><th>TEAM</th><th>BYE</th><th>PLAYOFFS</th></tr>'+top.map(r=>`<tr class="${r[0]===ours?'me':''}"><td>${logo((S.team_ids||{})[r[0]],'xs')}${esc(r[0])}</td><td>${pct(r[1])}</td><td>${pct(r[2])}</td></tr>`).join('');
   $('sfoot').textContent=`season_sim after week ${s.weeks_played} · a first-round bye is worth about 8 points of title odds`;}
  renderStand(S);
- $('foot').textContent=`Scores and game clocks live from ESPN${S.scoresAt?' as of '+new Date(S.scoresAt).toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'}):''}, every 10 s. Model inputs from the ${S.source==='cloud'?'cloud runner':'Mac'} at ${new Date(S.at).toLocaleTimeString([], {weekday:'short',hour:'numeric',minute:'2-digit'})}${S.lineup_changed&&S.lineup_changed.length?' (a lineup changed since; a new model run is on the way)':''}. Win probability: the lineup model (0.75 market blend, position-tier spreads, same-game correlation, injury mixtures); a player in a live game keeps his projected rate for the share of the game left. Ticker odds are the home team's, except our game.`;}
+ $('foot').textContent=`Scores and game clocks live from ESPN${S.scoresAt?' as of '+new Date(S.scoresAt).toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'}):''}, every 10 s. Model inputs from the ${S.source==='cloud'?'cloud runner':'Mac'} at ${new Date(S.at).toLocaleTimeString([], {weekday:'short',hour:'numeric',minute:'2-digit'})}${S.lineup_changed&&S.lineup_changed.length?' (a lineup changed since; a new model run is on the way)':''}. Win probability: the lineup model (0.75 market blend, position-tier spreads, same-game correlation, injury mixtures) for the lineups that will play at kickoff, with the league's measured rates of filled holes and lineup upgrades; a player in a live game keeps his projected rate for the share of the game left. Ticker odds are the home team's, except our game.`;}
 const BASE=location.protocol==='file:'||location.origin==='null'?'https://scorebug.alex-hedtke.workers.dev':'';
 let S0=null,L0=null,SEL=+(new URLSearchParams(location.hash.slice(1)).get('m'))||null;
 function pick(id){SEL=+id;(()=>{const h=new URLSearchParams(location.hash.slice(1));h.set('m',id);history.replaceState(null,'','#'+h)})();if(S0)render(S0)}
@@ -254,8 +254,12 @@ const logo=(id,c)=>id==null?'':`<img class="logo ${c}" src="${BASE}/logo/${id}" 
 function merge(S,L){if(!S||!S.ok||!L||!L.teams||(L.at&&L.at<S.at))return S;const T=JSON.parse(JSON.stringify(S));
  const upd=side=>{const v=L.teams[side.team_id];if(v==null)return 0;const d=v-side.actual;side.actual=v;
   [...side.rows,...(side.bench||[])].forEach(r=>{const p=L.players[r.id];if(p!=null)r.bank=p});return d};
- Object.values(T.views).forEach(V=>{const w=V.win;w.mu_me+=upd(V.me);w.mu_opp+=upd(V.opp);
-  w.p=w.sd_diff>0?Phi((w.mu_me-w.mu_opp)/w.sd_diff):(w.mu_me>w.mu_opp?1:0)});
+ // The pull's probability is the lineups that will play (scorebug/model.js shown), which is
+ // not one normal. So the points move it by the log-odds distance that they move a normal.
+ const lg=x=>{const c=Math.min(1-1e-6,Math.max(1e-6,x));return Math.log(c/(1-c))};
+ Object.values(T.views).forEach(V=>{const w=V.win,z0=w.sd_diff>0?Phi((w.mu_me-w.mu_opp)/w.sd_diff):null;
+  w.mu_me+=upd(V.me);w.mu_opp+=upd(V.opp);
+  w.p=w.sd_diff>0?1/(1+Math.exp(-(lg(w.p)+lg(Phi((w.mu_me-w.mu_opp)/w.sd_diff))-lg(z0)))):(w.mu_me>w.mu_opp?1:0)});
  T.games.forEach(g=>{if(L.teams[g.hid]!=null)g.hs=L.teams[g.hid];if(L.teams[g.aid]!=null)g.as=L.teams[g.aid];
   const V=T.views[g.id];if(V)g.p=V.me.team_id===g.hid?V.win.p:1-V.win.p});
  T.scoresAt=L.at;return T}

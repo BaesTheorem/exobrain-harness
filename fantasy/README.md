@@ -22,8 +22,8 @@ Draft-morning pipeline, in the order `bin/draft-morning` runs it:
 
 In season, the models under the tools live in `ffmodel/` (league scoring on
 nflverse box scores, the prop-line market projection, the correlation table
-the win probability uses, and the proper scores); its README holds the
-measurements.
+the win probability uses, the injury and hazard tables, and the proper
+scores); its README holds the measurements.
 
 Around the draft: `sim.py` (offline 13-seat simulator, mirrors the autopilot's
 scoring), `ledger.py` (board-vs-consensus bets, settled with real season
@@ -78,6 +78,25 @@ Code lives in `espncli/` (`client.py` transport + helpers, `cli.py` commands,
 no network; the lineup check is tested against a planted-bad roster because
 its failure mode is a quiet "all OK").
 
+**The win probability is the kickoff view** (2026-12-14). `espn check` and
+`espn matchup` print P(win) for the lineups that will play. Before that
+date they printed it for the lineups as set. `espncli/value.py`
+`kickoff_view` draws 2,000 worlds. Each world has a set of active players
+(`ffmodel/injury.py` for a player with a tag, `ffmodel/hazard.py` for a
+player with none) and one action for each manager before the locks.
+`espncli/dynamics.py` measures the actions on this league. It replays
+ESPN's activity feed to get the lineup of each rival at each hour of the
+week. Then it fits the share of the open points that rivals gain by
+kickoff: 0.95 of the points in holes and 0.67 of those in upgrades at
+Tuesday 6 PM, and 0 after Sunday 3 PM. Only a team-week with a game counts,
+because one of the 13 teams is idle each week. `win_set` in the JSON is the
+number for the lineups as set, and the two numbers are equal at the last
+lock. The tracked file `espncli/capture_prior.json` holds the rates as sums
+with no team id, for a fresh clone and for the cloud run. `python3 -m
+espncli.dynamics prior` writes it again. Tests: `pytest
+tests/test_fantasy_kickoff.py`. The backtest is
+`research/horizon_backtest.py`.
+
 ## Tool 3: `bin/espn-tx` (the one that writes)
 
 Lineup moves and waiver claims over ESPN's transactions endpoint, added
@@ -112,6 +131,14 @@ window and once as a final call at 20 minutes. Definite problems (OUT, empty
 slot, IR, suspension, bye) are announced the first time they appear regardless
 of the clock. A clean lineup writes one log line and nothing else. State in
 `.cache/lineup-watch.json` keeps a problem from being re-announced every run.
+
+Each run also gives the check result to `espncli/oddslog.py`. It appends one
+line to `forecasts/odds-<season>.jsonl` when the win probability or a
+starter changed. One time each day it writes the injury tag of each
+rostered player to `forecasts/status-<season>.jsonl`. `forecast history`
+scores the win probability at each time point from the first file. The
+second file is the archive of midweek tags that no public source keeps. The
+cloud copy of the watch does not write these files.
 
 With `--fix` (the launchd job passes it) the job also writes, one verified
 transaction at a time: it repairs definite problems, applies the top swap at
@@ -188,10 +215,12 @@ and this paragraph is the explanation.
 ## Tool 6: `bin/forecast` (the weekly prediction-and-review loop)
 
 Alex's standing instruction from 2026-09-17: every week opens with MIST's own
-50% and 90% intervals on every rostered player, both team totals, the win
-probability and the league standing after the week, and closes with a review
-of where reality landed. ESPN is one input among five, and the intervals are
-MIST's judgment, so this tool never predicts. It:
+50% and 90% intervals on every rostered player, both team totals and the
+league standing after the week, and closes with a review of where reality
+landed. ESPN is one input among five, and the intervals are MIST's judgment,
+so this tool never predicts them. The win probability is the exception
+(2026-12-14): it is the lineup model's kickoff view, and `record` refuses a
+stated number. It:
 
 - `forecast dossier --week N --save f.json` builds the evidence pack: weekly
   projections from ESPN, Sleeper, CBS, FantasyPros and FFToday, unit-normalized
@@ -200,12 +229,19 @@ MIST's judgment, so this tool never predicts. It:
   ESPN's number, injury status, the Vegas line and implied total, the historical
   actual/projection ratio quantiles by position and projection tier, and a
   mechanical baseline (consensus times bootstrapped ratio, every matchup
-  simulated 5,000 times) that the review uses as a yardstick.
+  simulated 5,000 times) that the review uses as a yardstick. The `model`
+  block holds the kickoff view: the win probability and the two expected
+  totals.
 - `forecast record mist.json --dossier f.json` validates MIST's forecast (the
-  50 inside the 90, every player present, no probability of 0 or 1) and files
-  `forecasts/<season>-wNN.json`, committed.
+  50 inside the 90, every player present, no stated win probability), adds
+  the model's win probability and files `forecasts/<season>-wNN.json`,
+  committed.
 - `forecast settle` scores the finished week for MIST and the baseline;
-  `forecast history` is the season coverage table.
+  `forecast history` is the season coverage table. For the win probability
+  it prints the Brier score by source (stated by hand through week 14 of
+  2026, computed after it). It also prints the drift test from the odds
+  log: the mean change from the filed number to the last number before the
+  first lock. A calibrated forecast has a mean change of zero.
 - `forecast calibrate` rebuilds `.cache/residuals.json` from Sleeper's weekly
   projections and actuals over the two seasons before this one and this one
   (gitignored; about 12,000 player-weeks). The Tuesday routine runs it after
@@ -477,6 +513,10 @@ opaque GUIDs in the gitignored file only. What is and is not tracked:
 
 - **Tracked:** the code, the routine prompts, `forecasts/*.json` (weekly
   forecasts, team names only) and `ledger.json` (the calibration ledger).
+  Also tracked: `forecasts/odds-<season>.jsonl` and
+  `forecasts/status-<season>.jsonl` (NFL player ids, team ids, injury tags
+  and projections, no owner), and `espncli/capture_prior.json` (league
+  sums, no team id).
 - **Gitignored:** `espn-credentials.json`, `.cache/`, the draftbot runtime
   files, and `watchlist.json`, the live scouting state `roster-watch` reads
   (players and teams with a `why` and a `trigger`; the Tuesday routine
