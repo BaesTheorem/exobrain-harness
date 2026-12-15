@@ -303,7 +303,13 @@ def official_cached(season: int, week: int, ttl: float = OFFICIAL_TTL) -> dict:
     game seen for the first time counts as changed at that read. When the
     fetch fails, the last good copy of the week is returned with its old
     "at", and {} when there is none. Each change is also one line in
-    .cache/official-changes.jsonl, which measures how late the page posts."""
+    .cache/official-changes.jsonl, which measures how late the page posts,
+    and one line per changed game in .cache/official-lines.jsonl with that
+    game's lines ({name key: [practice, status]}). nflverse keeps only the
+    final report of a week, and this cache keeps only the newest copy of the
+    page. Thus before 2026-12-14 the harness kept no Wednesday or Thursday
+    line, and it could not measure what such a line says of Sunday
+    (ffmodel.carry, limits)."""
     import time  # noqa: PLC0415
 
     path = HERE.parent / ".cache" / f"official-practice-{season}-w{week:02d}.json"
@@ -332,9 +338,74 @@ def official_cached(season: int, week: int, ttl: float = OFFICIAL_TTL) -> dict:
             with (path.parent / "official-changes.jsonl").open("a") as f:
                 f.write(json.dumps({"at": round(now), "season": season, "week": week, "games": moved,
                                     "first_read": not was}) + "\n")
+            with (path.parent / "official-lines.jsonl").open("a") as f:
+                for g in moved:
+                    f.write(json.dumps({"at": round(now), "season": season, "week": week, "game": g, "lines": {
+                        k: [r.get("practice"), r.get("status")] for k, r in sorted(rows.items()) if r.get("game") == g}})
+                            + "\n")
     except OSError:
         pass
     return new
+
+
+def same_game(report_game: str | None, game: str | None) -> bool:
+    """True when a report line's matchup ("HOU@WAS": the NFL's club codes,
+    away club first) is `game` ("HOU@WSH": ESPN's codes, as
+    espncli.cli.game_code() writes them). The NFL serves the last report
+    under the new week's address until the clubs file the new one: on
+    2026-12-14 /reg15 held the 329 lines of week 14, and the lineup check
+    read them as the practice lines of week 15. A line thus counts for a
+    week only when its matchup is the team's game of that week."""
+    if not report_game or not game:
+        return False
+    from ffmodel.nflraw import TEAM_ESPN  # noqa: PLC0415
+
+    return "@".join(TEAM_ESPN.get(c, c) for c in report_game.upper().split("@")) == game.upper()
+
+
+def report_lines(season: int, week: int) -> dict[str, dict]:
+    """ESPN player id -> {"status": the game status word or None,
+    "practice": DNP, LP, FP or None} for every line of one week's report in
+    nflverse's file, joined on ids as current() is. For a week that is over
+    these are the lines of its final report, which espncli.cli.attach_injury
+    reads for a player who missed that week's game (ffmodel.carry)."""
+    import nflreadpy as nfl  # noqa: PLC0415
+    import polars as pl  # noqa: PLC0415
+
+    sys.path.insert(0, str(HERE.parent))
+    from ffmodel import nflraw  # noqa: PLC0415
+
+    inj = nfl.load_injuries(seasons=[season]).filter(pl.col("week") == week)
+    ids = nflraw.id_table().select(["gsis_id", "espn_id"]).filter(
+        pl.col("gsis_id").is_not_null() & pl.col("espn_id").is_not_null()).unique("gsis_id")
+    rows = inj.select(["gsis_id", "report_status", "practice_status"]).join(ids, on="gsis_id", how="inner").to_dicts()
+    return {str(r["espn_id"]): {"status": r["report_status"] if r["report_status"] in STATUS else None,
+                                "practice": PRACTICE.get(r["practice_status"] or "")} for r in rows}
+
+
+def report_lines_cached(season: int, week: int, ttl: float = 6 * 3600.0) -> dict[str, dict]:
+    """report_lines(), kept `ttl` seconds in
+    .cache/report-lines-<season>-wNN.json. When the read fails, the last
+    good copy of the week, and {} when there is none."""
+    import time  # noqa: PLC0415
+
+    path = HERE.parent / ".cache" / f"report-lines-{season}-w{week:02d}.json"
+    try:
+        old = json.loads(path.read_text()) if path.exists() else None
+    except ValueError:
+        old = None
+    if old is not None and time.time() - path.stat().st_mtime < ttl:
+        return old
+    try:
+        out = report_lines(season, week)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(out))
+        tmp.replace(path)
+        return out
+    except Exception as e:  # noqa: BLE001 - the lineup check runs without the last report
+        print(f"injury: report lines for week {week} unavailable ({e})", file=sys.stderr)
+        return old or {}
 
 
 def official_line(rows: dict[str, dict], name: str | None, pos: str | None) -> dict | None:

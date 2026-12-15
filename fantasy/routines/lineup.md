@@ -68,6 +68,11 @@ fifteen minutes before the reports it existed to read.)
    kicks off no earlier than he does. The `swaps` list already includes it.
    Read `fantasy/bin/espn news "<name>"` only for what a report cannot hold
    (a ruling, a confirmed role), and quote `p_play` in the log line.
+   A row with `OUT*` or `Q*` has the tag of the last game (2026-12-14). The
+   note below the row names the line on that game's final report.
+   `p_play` is the measured chance to play the next game. Such a row is a
+   QUESTIONABLE one until the final report for the coming game. Do not bench
+   that player as a definite problem before that report.
 4. The variance rule, as a number (from 2026-09-20). `fantasy/bin/espn
    check --json` (and `matchup`) reports `win` (P(win) with both sides' means
    and spreads. From 2026-12-14 `win` is the kickoff view: the lineups that
@@ -133,7 +138,10 @@ fifteen minutes before the reports it existed to read.)
    - that starter has not locked, and
    - a healthy bench player who has not locked can take the slot.
    A QUESTIONABLE starter is not a tip. Read `fantasy/bin/espn news
-   "<player>"` to make sure of the status.
+   "<player>"` to make sure of the status. `espn team` prints ESPN's tag
+   as it is. Before the final report for the coming game (Friday 5 PM
+   Central for a Sunday game), an OUT tag can be the tag of the last game.
+   Such a tag is not a tip until that report or a ruling confirms it.
    (c) Write the tip as one or two sentences in Alex's voice (the texting
    register of `~/Exobrain/Writing Voice.md`): the player who is out, the
    player to start, and the lock time. Send it to Alex with `mist-notify

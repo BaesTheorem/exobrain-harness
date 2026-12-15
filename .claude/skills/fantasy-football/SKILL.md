@@ -212,6 +212,7 @@ the site by hand.
 - `espn check` / `espn matchup` report `win`, the kickoff view: P(win) for
   the lineups that will play, not the lineups as set now. The model draws
   who is active (a questionable player at the measured `p_play`, a player
+  whose tag is the last game's at the measured `carry` cell, a player
   with no tag at the measured hazard) and what each manager does before the
   locks (the league's measured capture rates for the hour of the week,
   `horizon`). It prices each pair of lineups from each unlocked starter's
@@ -244,7 +245,8 @@ the site by hand.
   sample), `corr` (same-game correlations: QB and his WR1 +0.39, a D/ST and
   the QB it faces -0.48), `score` (the weighted interval score and the
   landing slices), `injury` (P(play) and points when playing, by status and
-  practice, 2016-2025), `hazard` (the chance that a starter with no injury
+  practice, 2016-2025), `carry` (the chance to play the next game when a tag
+  is the last game's, 2020-2025), `hazard` (the chance that a starter with no injury
   tag does not play, before and after the final report, 2016-2025),
   `fpranks` (FantasyPros' accuracy method as an outside
   judge; Sunday snapshot, Tuesday score) and `role` (a Bayesian opportunity
@@ -1059,6 +1061,31 @@ expected value depends on who covers him if he sits (the bench player whose
 game starts no earlier, because the inactive list posts 90 minutes before
 kickoff), and the betting line already prices the report while a projection
 site may not. `espn check` does both.
+
+**A tag before the final report is the last game's tag.** The NFL issues a
+game status for one game, and ESPN shows the last one until its desk has
+news. So on a Monday or a Tuesday an OUT tag can be a record of the last
+game, and the tag does not say which.
+The player is in the next game at these rates (`fantasy/ffmodel/carry.py`,
+2020-2025):
+
+| Line on the final report of the last game | Plays the next game |
+|---|---|
+| Out, and did not play | 0.35 |
+| Doubtful, and did not play | 0.52 |
+| Questionable, and did not play | 0.59 |
+| Questionable, and played | 0.87 |
+
+`espn check` and `espn matchup` read such a tag from that table until the
+final report for the coming game is out (Friday 5 PM Central for a Sunday
+game). The row shows `OUT*` or `Q*` with a note that names the last line,
+its problem kind is QUESTIONABLE, and `status` in the JSON is "Q" with
+ESPN's word in `tag`. The tag stands as ESPN gives it in three cases: ESPN
+projects 0 for the player, an OUT player played the last game (the tag is
+news), or the last report has no line for the player (for example, a
+player on injured reserve). A
+player back from a missed game got 0.92 of the projection. `espn team`
+prints ESPN's word with no reading.
 
 **Where this week's practice line comes from.** `espn check` takes the newest
 word of three sources and prints the source under each problem ("practice

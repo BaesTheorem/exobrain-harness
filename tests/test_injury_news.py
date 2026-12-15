@@ -243,6 +243,12 @@ def test_official_cached_tracks_when_a_games_lines_change(tmp_path, monkeypatch)
     assert third["rows"]["christian watson|WR"]["practice"] == "FP"
     log = [json.loads(x) for x in (tmp_path / ".cache" / "official-changes.jsonl").read_text().splitlines()]
     assert [x["games"] for x in log] == [["BUF@GB", "CHI@MIA"], ["BUF@GB"]] and log[0]["first_read"] is True
+    # Each changed game's lines are kept too: the harness's only record of a line from before the final report.
+    kept = [json.loads(x) for x in (tmp_path / ".cache" / "official-lines.jsonl").read_text().splitlines()]
+    assert [(x["week"], x["game"]) for x in kept] == [(14, "BUF@GB"), (14, "CHI@MIA"), (14, "BUF@GB")]
+    assert kept[0]["lines"]["christian watson|WR"][0] == "LP" and kept[2]["lines"]["christian watson|WR"][0] == "FP"
+    assert all(first["rows"][k]["game"] == "CHI@MIA" for k in kept[1]["lines"]) and kept[1]["lines"]
+    assert {k: [r["practice"], r["status"]] for k, r in third["rows"].items() if r["game"] == "BUF@GB"} == kept[2]["lines"]
 
     def down(season, week):
         raise OSError("offline")

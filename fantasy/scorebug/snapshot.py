@@ -96,7 +96,8 @@ def side(rows: list[dict], fallback_rows: list[dict]) -> list[dict]:
         pre = row_moments({**fb[id(r)], "actual": None}, {}, {})
         out.append({
             "id": r["id"], "slot": r["slot"], "name": r["name"], "pos": r["pos"], "team": r["team"],
-            "opp": r["opp"], "kick": r["kick"], "kickoff": r["kickoff"].isoformat() if r.get("kickoff") else None, "status": r.get("status") or "",
+            "opp": r["opp"], "kick": r["kick"], "kickoff": r["kickoff"].isoformat() if r.get("kickoff") else None,
+            "status": r.get("tag") or r.get("status") or "",      # for show: ESPN's word
             "proj": r.get("proj"), "mean": round(mean, 3), "sd": round(player_sd(r["pos"], mean), 3),
             "pre": [round(pre[0], 3), round(pre[1], 3)],
         })
@@ -107,7 +108,7 @@ def bench(rows: list[dict]) -> list[dict]:
     """The bench and IR, for show only: they are not in the win probability.
     `mean` gives the expected points still to come while a game is not over."""
     return [{"id": r["id"], "slot": r["slot"], "name": r["name"], "pos": r["pos"], "team": r["team"],
-             "opp": r["opp"], "kick": r["kick"], "status": r.get("status") or "", "proj": r.get("proj"),
+             "opp": r["opp"], "kick": r["kick"], "status": r.get("tag") or r.get("status") or "", "proj": r.get("proj"),
              "mean": round(float(row_mean(r) or 0.0), 3)}
             for r in rows if not is_starter(r) and r.get("id") is not None]
 

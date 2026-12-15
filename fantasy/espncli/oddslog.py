@@ -151,7 +151,7 @@ def starters(rows: list[dict]) -> list[list]:
         proj = r.get("proj")
         out.append([r["id"], r["slotId"], round(float(mean), 1) if mean is not None else None,
                     round(float(proj), 1) if proj is not None else None,
-                    round(value.p_active(r), 3), r.get("status") or "", int(r.get("market") is not None),
+                    round(value.p_active(r), 3), r.get("tag") or r.get("status") or "", int(r.get("market") is not None),
                     int(not value.unlocked(r))])
     return out
 

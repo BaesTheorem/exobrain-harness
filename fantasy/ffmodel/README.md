@@ -15,6 +15,7 @@ has been tested on seasons that the fit did not see.
 | `score.py` | Is a forecast good, and not only sufficiently wide? | the filed `forecasts/*.json` | `forecast history` |
 | `injury.py` | How often does a player on the injury report play, and how many points does he get? | nflverse injury reports and snap counts, 2016-2025 | `espn check` (`p_play`, `practice`, `injury_ratio`) |
 | `hazard.py` | How often does a starter with no injury tag not play? | nflverse snap counts and injury reports 2016-2025, Sleeper's kickoff projections 2022-2025 | `espncli.value.kickoff_view` (the chance to be active of a player with no tag), so `espn check` and `forecast record` |
+| `carry.py` | What does a tag of the last game say about the next game? | nflverse snap counts and final injury reports 2020-2025, Sleeper's projections 2022-2025 | `espncli.cli.attach_injury` (a tag from before the final report), so `espn check`, `espn matchup` and `forecast record` |
 | `fpranks.py` | Do MIST's weekly ranks beat the FantasyPros consensus on FantasyPros' own method? | the four FantasyPros weekly ranking pages, the projections above, box scores | `fpranks snapshot` (Sunday lineup run), `fpranks score` (Tuesday review) |
 | `role.py` | Can a projection built from opportunity shares alone add to Sleeper and the market? | nflverse box scores, snap counts, participation (routes, 2016-2025) | nothing: it did not earn a vote (research artifact) |
 
@@ -87,13 +88,19 @@ This week's practice line has three sources, and `pick_practice()` takes the
 newest word. `official()` reads the NFL's report page, which is the data
 that nflverse stores (348 of 348 lines equal for 2026 week 13, practice and
 game status) and is live: at 12:46 CST on 2026-12-10 it held 268 lines
-against 221 in the nflverse file built at 07:00 UTC. `current()` (nflverse)
-is the fallback when the page cannot be read. `news_practice()` reads the
+against 221 in the nflverse file built at 07:00 UTC. A page line counts
+for a week only when its matchup is the team's game of that week
+(`same_game()`): the NFL serves the last report under the new week's
+address until the clubs file again, and on 2026-12-14 `/reg15` held the 329
+lines of week 14. `current()` (nflverse) is the fallback when the page
+cannot be read. `news_practice()` reads the
 ESPN news feed, where a beat line often posts before the club files its
 report. It wins only for today's practice, and only until the club's lines
 on the page change (`official_cached()` records each change in
 `.cache/official-changes.jsonl`, which also measures how late the page
-posts). The news reader ties each statement to the weekday that it names
+posts, and keeps the changed lines in `.cache/official-lines.jsonl`, the
+harness's only record of a practice line from before the final report).
+The news reader ties each statement to the weekday that it names
 and drops predictions, negations and days outside the week. It was scored
 against the final practice status of 377 player-weeks (2026 weeks 5-13):
 the headline alone gave a final-day code 24 times, all correct, and three
@@ -113,6 +120,32 @@ day before a Thursday, Friday or Wednesday game (216 of 219). Hold-out: the
 rates of the earlier seasons were tested against the later seasons. 7 of 12
 cells were in the test interval, and the largest miss was 0.010
 (`python3 research/horizon_backtest.py hazard`).
+
+**A tag of the last game (`carry`).** The NFL issues a game status for one
+game, and ESPN shows the last tag until its desk has news. Thus between a
+team's game and the final report for the next game, a tag can be the tag of
+the last game. The rates below are for 2020-2025 and for a regular
+contributor who did not play the last game. They give the share who play
+the next game, by the game status on the final report of the missed game:
+Questionable 0.59 (n 483), Doubtful 0.52 (n 180), Out 0.35 (n 1,103), and
+listed with no status 0.34 (n 170). After that line is known, the number of
+games missed in a row has a small effect (Out: 0.325 after one game, 0.391
+after two or more), and the cells do not use it. A player who was
+Questionable and played is in the next game at 0.87 (n 1,320), where the
+Questionable cell of `injury` gives 0.71. A player who comes back from a
+missed game gets 0.92 of the projection (95% interval 0.85 to 0.98, n 449).
+A player who played with the tag gets 1.00 of it (n 634). The table also
+holds `final`: the players who missed the last game, by the line on the
+final report of the coming game (Questionable after limited practice: 0.60,
+against 0.73 in `injury`). Hold-out: 2020-2022 against 2023-2025. The four
+`before` cells and the `played` cell agree. One of five `final` cells does
+not agree (Questionable after limited practice: 0.675, then 0.516).
+`espncli.cli.attach_injury` reads `before` and `played` only when the tag
+is the last game's (`carried_tag`): the final report for the coming game is
+not out, ESPN projects points for the player, and the last report explains
+the tag. On the week 15 rosters of 2026-12-14 this moved one playoff game
+from 0.236 to 0.352 (the code before this change and the code after it, run
+in the same minute).
 
 **Proper scores (`score`).** The weighted interval score (WIS), and the
 position of each result in the forecast distribution. On the 59 settled player lines of weeks
@@ -179,6 +212,7 @@ python3 -m ffmodel.corr                   # rebuild corr_table.json
 python3 -m ffmodel.corr validate          # the out-of-sample coverage check
 python3 -m ffmodel.injury                 # rebuild injury_table.json
 python3 -m ffmodel.hazard                 # rebuild hazard_table.json, print the hold-out cells
+python3 -m ffmodel.carry                  # rebuild carry_table.json (after injury_table.json), print the hold-out cells
 python3 -m ffmodel.fpranks week 7         # MIST's half-PPR ranks at contest depth
 python3 -m ffmodel.fpranks snapshot 7     # save MIST and FantasyPros side by side (Sunday)
 python3 -m ffmodel.fpranks score          # score every saved week
@@ -205,7 +239,20 @@ clone computes the same numbers.
   far, often Wednesday's. A Wednesday DNP that becomes a Friday LP thus
   reads as a final DNP (0.45 against 0.73). nflverse's injury file keeps
   one row per player-week (6,068 of 6,068 in 2025), so this is not
-  measured; read a Thursday price as provisional.
+  measured; read a Thursday price as provisional. From 2026-12-14
+  `.cache/official-lines.jsonl` keeps each change of the report page with
+  its lines, and a subsequent fit can use them.
+- A `carry` cell counts each player who had that line on the last report.
+  Before the next game ESPN moves some of them to injured reserve and
+  removes the tag of others. The rows that continue to show the tag are
+  thus a selected group. The harness kept no tag by day before 2026-12-14,
+  so the effect of that selection is not measured. It kept no practice line
+  by day before that date, and thus a new practice line does not move an
+  OUT tag of the last game: the `before` cell stays until the final report.
+- A Questionable tag that ESPN sets after a game (the final report of that
+  game has no game status for the player) is read from the Questionable
+  cell of `injury`. That cell measures a status on a final report, so the
+  rate for such a tag is not measured.
 - The hazard of a player with no tag is a maximum on a Tuesday. ESPN tags
   part of the injuries from the last game by then, and those players get
   the number from the injury table. No archive holds the tags of a Tuesday,

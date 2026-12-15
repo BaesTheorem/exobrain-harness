@@ -82,8 +82,9 @@ its failure mode is a quiet "all OK").
 `espn matchup` print P(win) for the lineups that will play. Before that
 date they printed it for the lineups as set. `espncli/value.py`
 `kickoff_view` draws 2,000 worlds. Each world has a set of active players
-(`ffmodel/injury.py` for a player with a tag, `ffmodel/hazard.py` for a
-player with none) and one action for each manager before the locks.
+(`ffmodel/injury.py` for a player with a tag, `ffmodel/carry.py` when that
+tag is the last game's, `ffmodel/hazard.py` for a player with none) and one
+action for each manager before the locks.
 `espncli/dynamics.py` measures the actions on this league. It replays
 ESPN's activity feed to get the lineup of each rival at each hour of the
 week. Then it fits the share of the open points that rivals gain by

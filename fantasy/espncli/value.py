@@ -724,7 +724,8 @@ def p_active(r: dict) -> float:
     on the board; 0 on a bye, for an OUT, IR or suspended player and for an
     empty slot, before the kickoff and after it; 1 once the game has started
     for a player whom no tag rules out; the measured `p_play` for a player
-    on the injury report (espncli.cli.attach_injury); 0 for a doubtful
+    on the injury report (espncli.cli.attach_injury, which also turns an OUT
+    or D tag of the last game into a questionable row); 0 for a doubtful
     player with no measured cell, as with_fallbacks() reads that row; and 1
     minus `hazard` (espncli.cli.attach_hazard) for a player with no tag.
 

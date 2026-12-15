@@ -63,6 +63,7 @@ from espncli.client import (
     warn,
     week_actual,
     week_proj,
+    week_stats,
 )
 from espncli.statmap import stat_name
 
@@ -127,6 +128,47 @@ def week_for(api: Espn, args: argparse.Namespace, data: dict | None = None) -> i
     return api.current_week(data or api.league("mStatus"))
 
 
+GAME_OVER = timedelta(hours=6)   # from the kickoff; ESPN's `statsOfficial` says so sooner, when the schedule cache is new
+
+
+def game_code(api: Espn, tid: int | None, week: int) -> str | None:
+    """"TEN@DET", away club first, in ESPN's club codes: the pro team's game
+    in a scoring period, or None on a bye. A line of the injury report
+    counts for a week only when its matchup is this (injury.same_game)."""
+    g = api.game(tid, week)
+    if not g:
+        return None
+    return f"{api.pro(g.get('awayProTeamId'))['abbrev']}@{api.pro(g.get('homeProTeamId'))['abbrev']}"
+
+
+def last_game(api: Espn, p: dict, week: int) -> dict | None:
+    """The pro team's last game before `week` for one player record:
+    {"week", "game", "over", "missed"}, or None when the team has none.
+    `missed` is True when that game is over and ESPN's stat entry for it is
+    empty, False when the entry holds a stat, and None when that is not
+    known: the game is not over, or the record does not carry that week. A
+    roster call holds the week asked for and the one before, so the week
+    before a bye is not in it; missed_last() then reads that week.
+
+    An empty entry is ESPN's mark for a player who was not in the game.
+    Against nflverse snap counts for every player rostered in the league,
+    2026 weeks 1-14: 0 of 2,337 player-weeks with a snap had an empty entry,
+    and all 303 empty entries were weeks with no snap. Nine player-weeks held
+    a stat with no offensive snap (special teams, a backup who dressed).
+    Before the game ends an active player with no touch has an empty entry
+    too, so the entry is read only when the game is over."""
+    tid = p.get("proTeamId")
+    last = next((w for w in range(week - 1, 0, -1) if api.game(tid, w)), None)
+    if last is None:
+        return None
+    g = api.game(tid, last) or {}
+    kick = local(g.get("date"))
+    over = bool(g.get("statsOfficial")) or bool(kick and now() >= kick + GAME_OVER)
+    stats = week_stats(p, api.season, last) if over else None
+    return {"week": last, "game": game_code(api, tid, last), "over": over,
+            "missed": None if stats is None else not stats}
+
+
 def entry_row(api: Espn, e: dict, week: int) -> dict:
     """One roster entry as a flat row: slot, player, NFL context, points."""
     ppe = e.get("playerPoolEntry") or {}
@@ -158,6 +200,9 @@ def entry_row(api: Espn, e: dict, week: int) -> dict:
         "season_actual": season_actual(p, api.season),
         "owned": (p.get("ownership") or {}).get("percentOwned"),
         "eligible": p.get("eligibleSlots") or [],
+        # Which game an injury line must be for, and whether the player was in the team's last one.
+        "game": game_code(api, tid, week),
+        "last": last_game(api, p, week),
     }
 
 
@@ -195,10 +240,11 @@ def starters_actual(rows: list[dict]) -> float | None:
 def print_lineup(rows: list[dict], show_bench: bool = True) -> None:
     cols = [("SLOT", "slot", 5, "l"), ("PLAYER", "name", 24, "l"), ("POS", "pos", 4, "l"),
             ("TEAM", "team", 4, "l"), ("OPP", "opp", 5, "l"), ("KICKOFF", "kick", 19, "l"),
-            ("ST", "status", 4, "l"), ("PROJ", "proj_s", 6, "r"), ("MKT", "market_s", 6, "r"),
+            ("ST", "status_s", 4, "l"), ("PROJ", "proj_s", 6, "r"), ("MKT", "market_s", 6, "r"),
             ("ACT", "actual_s", 6, "r")]
     for r in rows:
         r["proj_s"], r["actual_s"], r["market_s"] = pts(r["proj"]), pts(r["actual"]), pts(r.get("market"))
+        r["status_s"] = f"{r.get('tag') or r['status']}*" if r.get("carry") else r["status"]     # ESPN's word, marked
     starters = [r for r in rows if r["slotId"] not in (BENCH, IR)]
     table(starters, cols)
     if show_bench:
@@ -210,6 +256,9 @@ def print_lineup(rows: list[dict], show_bench: bool = True) -> None:
         if ir:
             print("  --- IR ---")
             table(ir, cols)
+    for r in rows:
+        if r.get("carry") and (show_bench or r["slotId"] not in (BENCH, IR)):
+            print(f"  * {r['name']}: {carry_note(r)}")
 
 
 def find_matchup(data: dict, week: int, team_id: int) -> dict | None:
@@ -315,12 +364,16 @@ def matchup_view(api: Espn, week: int, data: dict, team_id: int) -> dict | None:
         # rows come from mRoster, and playing_proj needs them when ESPN zeroes
         # a questionable player's week (Walker, week 11 2026).
         season = {}
+        lasts = {}
         for e in api.roster_entries(data, s["teamId"]):
             p = (e.get("playerPoolEntry") or {}).get("player") or {}
             season[p.get("id")] = (season_proj(p, api.season), season_actual(p, api.season))
+            lasts[p.get("id")] = last_game(api, p, week)
         for r in rows:
             if r.get("season_proj") is None and r.get("id") in season:
                 r["season_proj"], r["season_actual"] = season[r["id"]]
+            if (r.get("last") or {}).get("missed") is None and lasts.get(r.get("id")):
+                r["last"] = lasts[r["id"]]      # the last game's entry is on the mRoster record too
         sides[key] = {
             "team_id": s["teamId"], "team": names.get(s["teamId"], f"Team {s['teamId']}"),
             "projected": starters_proj(rows), "actual": starters_actual(rows),
@@ -549,6 +602,85 @@ def final_report_at(kick: datetime) -> datetime:
     NFL's page."""
     lead = REPORT_LEAD_DAYS.get(kick.weekday(), 2)
     return (kick - timedelta(days=lead)).replace(hour=17, minute=0, second=0, microsecond=0)
+
+
+_PLAYED: dict[tuple[int, int], dict[Any, bool]] = {}
+
+
+def played_week(api: Espn, week: int) -> dict[Any, bool]:
+    """Player id -> ESPN's entry for `week` holds a stat, for every rostered
+    player, from one roster call for that week, kept for the process. {}
+    when the call fails, and the caller then does not know."""
+    key = (api.season, week)
+    if key not in _PLAYED:
+        try:
+            data = api.league("mRoster", period=week)
+        except EspnError as e:
+            warn(f"(the roster of week {week} is unavailable, a last game stays unknown: {e})")
+            return {}
+        out: dict[Any, bool] = {}
+        for t in data.get("teams") or []:
+            for e in (t.get("roster") or {}).get("entries") or []:
+                p = (e.get("playerPoolEntry") or {}).get("player") or {}
+                stats = week_stats(p, api.season, week)
+                if stats is not None:
+                    out[p.get("id")] = bool(stats)
+        _PLAYED[key] = out
+    return _PLAYED[key]
+
+
+def missed_last(api: Espn, r: dict) -> bool | None:
+    """True when the row's player did not play the team's last game, False
+    when the player did, None when it is not known (last_game). When the row
+    does not carry that week and the game is over, one roster call for that
+    week answers (played_week): the week before a bye, and a row built from
+    a matchup entry, which holds the current week's stats only."""
+    last = r.get("last") or {}
+    if last.get("missed") is not None or not last.get("over") or r.get("id") is None:
+        return last.get("missed")
+    got = played_week(api, int(last["week"])).get(r["id"])
+    return None if got is None else not got
+
+
+def carried_tag(r: dict, t: datetime, missed: bool | None) -> str | None:
+    """How the row's tag can be the tag of the team's last game: "missed",
+    "played", or None when it is the coming game's. The NFL issues a game
+    status for one game, on that game's final report, and ESPN shows the
+    last tag until its desk has news. So before the final report for the
+    coming game is out at `t` (final_report_at), a tag says nothing certain
+    of that game in two cases:
+
+    "missed"  an OUT or D tag on a player who did not play the last game
+              (`missed`). An OUT or D tag on a player who played it came
+              after it, is news of the coming game, and stands.
+    "played"  a Q tag on a player who played the last game. The caller also
+              needs a Questionable line for the player on that game's final
+              report: with none, the tag came after the game.
+
+    Both need a projection above zero from ESPN, which projects no points
+    for a player whom its desk rules out: with a projection of zero the tag
+    and the projection agree, and the tag stands."""
+    k = r.get("kickoff")
+    if (missed is None or r.get("locked") or r.get("actual") is not None or k is None or t >= final_report_at(k)
+            or float(r.get("proj") or 0.0) <= 0):
+        return None
+    status = r.get("status") or ""
+    if status in ("OUT", "D") and missed:
+        return "missed"
+    if status == "Q" and not missed:
+        return "played"
+    return None
+
+
+def carry_note(r: dict) -> str | None:
+    """One line for a row whose tag is the last game's (attach_injury)."""
+    c = r.get("carry")
+    if not c:
+        return None
+    line = ", ".join(x for x in (c.get("status") or "no status", c.get("practice")) if x)
+    did = ", and played" if c.get("kind") == "played" else ""
+    return (f"ESPN's {r.get('tag') or r.get('status')} tag is from week {c['week']} ({line} on that report{did}): "
+            f"{float(r.get('p_play') or 0.0):.0%} to play the next game (n {c['n']})")
 
 
 def attach_hazard(rows: list[dict]) -> int:
@@ -971,7 +1103,8 @@ def cmd_check(api: Espn, args: argparse.Namespace) -> None:
                              "fix": (f"swap in {b['name']} ({fix_text(b)})" if b
                                      else "no usable bench option for this slot"),
                              "practice": r.get("practice"), "practice_source": r.get("practice_source"),
-                             "p_play": r.get("p_play")})
+                             "p_play": r.get("p_play"), "tag": r.get("tag"), "carry": r.get("carry"),
+                             "carry_note": carry_note(r)})
     # bench players out-projecting a starter they could replace
     for b in bench:
         if not usable(b) or b["proj"] is None:
@@ -1023,7 +1156,9 @@ def cmd_check(api: Espn, args: argparse.Namespace) -> None:
             for p in problems:
                 who = p["player"] or "(empty)"
                 print(f"     {p['kind']:<12} {p['slot']:<5} {who:<24} -> {p['fix']}")
-                if p.get("p_play") is not None:
+                if p.get("carry_note"):
+                    print(f"     {'':<18} {p['carry_note']}")
+                elif p.get("p_play") is not None:
                     read = f"practice {p['practice']} from {p['practice_source']}" if p.get("practice") else "no practice line"
                     print(f"     {'':<18} {read}; {p['p_play']:.0%} to play by the injury table")
         else:
@@ -1643,13 +1778,42 @@ def attach_injury(api: Espn, week: int, rows: list[dict]) -> int:
     `practice_source` names the one used (injury.pick_practice): the NFL's
     report page ("nfl.com"), nflverse's once-a-day copy of it when the page
     cannot be read ("nflverse"), and a news line about today's practice
-    while the club's report has not changed since ("news")."""
+    while the club's report has not changed since ("news").
+
+    Each input must be for the coming game (2026-12-14). A line of the
+    report page counts only when its matchup is the row's `game`
+    (injury.same_game). A tag that is the last game's (carried_tag) is not a
+    status of the coming game, and ffmodel.carry reads it from the line that
+    the player had on that game's final report. The line is the page's while
+    the page still holds the last report, and nflverse's copy after that.
+    With no line for that game, the tag keeps its reading.
+
+    - An OUT or D tag on a player who missed the last game: the row becomes
+      a questionable one (`status` "Q", with ESPN's word in `tag`), and
+      `p_play` is the measured chance that such a player plays the next
+      game (`before`).
+    - A Q tag on a player who played the last game with a Questionable line
+      on its report, while no practice line of the coming game exists:
+      `p_play` is the measured chance for such a player (`played`). With no
+      such line the tag came after the game, and ffmodel.injury's cell
+      reads it as before.
+
+    `carry` names the line and the cell, and the block's one `ratio` scales
+    ESPN's half of `mean`. Any other tagged player who missed the last game
+    reads ffmodel.carry's `final` cell where one has the rows, with the
+    ratio of ffmodel.injury's cell.
+
+    Known limit: a row whose tag is the last game's is priced as a
+    questionable one, so its cover counts only from players who kick off no
+    earlier (the inactives), though for many the news comes with the final
+    report."""
     if os.environ.get("ESPN_NO_MARKET") == "1":
         return 0
     try:
-        from ffmodel import injury  # noqa: PLC0415 -- the report pull is slow; only lineup reads need it
+        from ffmodel import carry, injury  # noqa: PLC0415 -- the report pull is slow; only lineup reads need it
 
         table = injury.load()
+        ctable = carry.load()
         practice = injury.current_cached(api.season, week)
     except Exception:  # noqa: BLE001 - a missing table or report leaves the rows as they were
         return 0
@@ -1660,17 +1824,29 @@ def attach_injury(api: Espn, week: int, rows: list[dict]) -> int:
         news = news_practice_overlay(api, week, rows)
     except Exception as e:  # noqa: BLE001 - the same-day sources are an addition; the check runs without them
         warn(f"(same-day practice sources unavailable: {e})")
-    now = datetime.now(TZ)
-    today, yesterday = now.date().isoformat(), (now.date() - timedelta(days=1)).isoformat()
-    fresh = bool(report) and now.timestamp() - float(report.get("at") or 0) < 86400
+    wall = datetime.now(TZ)
+    today, yesterday = wall.date().isoformat(), (wall.date() - timedelta(days=1)).isoformat()
+    fresh = bool(report) and wall.timestamp() - float(report.get("at") or 0) < 86400
     lines = (report.get("rows") or {}) if fresh else {}
     changed = report.get("changed") or {}
+    t = now()
+    last_lines: dict[int, dict[str, dict]] = {}   # week -> nflverse's lines of that report, read when a row needs them
     n = 0
     for r in rows:
+        r.pop("carry", None)
+        if r.get("tag"):
+            # A second pass over a row reads ESPN's word again.
+            r["status"] = r.pop("tag")
         if r.get("actual") is not None or r.get("pos") == "D/ST":
             continue
         pid = str(r.get("id"))
+        last = r.get("last") or {}
         line = injury.official_line(lines, r.get("name"), r.get("pos")) if lines else None
+        old_line = None
+        if line and not injury.same_game(line.get("game"), r.get("game")):
+            # The page holds the last report until the clubs file the new one.
+            old_line = line if injury.same_game(line.get("game"), last.get("game")) else None
+            line = None
         if line and line.get("practice"):
             # The page is read live, so only a line about today's practice can be newer.
             pr, src = injury.pick_practice(line["practice"], changed.get(line.get("game") or ""), news.get(pid), today)
@@ -1679,7 +1855,30 @@ def attach_injury(api: Espn, week: int, rows: list[dict]) -> int:
             # nflverse is built once a day from the day before, so a line about yesterday ties it.
             pr, src = injury.pick_practice(practice.get(pid), None, news.get(pid), yesterday)
             src = "nflverse" if src == "report" else src
-        cell = injury.lookup(table, r.get("pos") or "", r.get("status"), pr)
+        if not injury.ESPN_STATUS.get((r.get("status") or "").upper()) and pr is None:
+            continue                            # not on the report: no cell reads this row
+        missed = missed_last(api, r)
+        kind = carried_tag(r, t, missed)
+        cell = None
+        if kind == "missed" or (kind == "played" and pr is None):
+            if old_line is None:
+                wk = int(last["week"])
+                if wk not in last_lines:
+                    last_lines[wk] = injury.report_lines_cached(api.season, wk)
+                old_line = last_lines[wk].get(pid)
+            if old_line:
+                read = carry.lookup_before if kind == "missed" else carry.lookup_played
+                cell = read(ctable, r.get("pos") or "", old_line.get("status"), old_line.get("practice"))
+            if cell and old_line:
+                if kind == "missed":
+                    r["tag"], r["status"] = r["status"], "Q"
+                r["carry"] = {"kind": kind, "week": last.get("week"), "status": old_line.get("status"),
+                              "practice": old_line.get("practice"), "cell": cell["cell"], "n": cell["n"]}
+        if not cell:
+            cell = injury.lookup(table, r.get("pos") or "", r.get("status"), pr)
+            own = carry.lookup_final(ctable, r.get("pos") or "", r.get("status"), pr) if missed else None
+            if own:
+                cell = {**(cell or {}), **own}      # the chance from the players who missed a game, the ratio as it was
         if not cell:
             continue
         r["practice"] = pr
@@ -1699,6 +1898,22 @@ def attach_injury(api: Espn, week: int, rows: list[dict]) -> int:
     return n
 
 
+def week_open_ms(api: Espn, week: int) -> int:
+    """Epoch ms of the Tuesday 00:00 Central that opens the NFL week `week`
+    (league_log.week_starts). Until 2026-12-14 the news window opened on the
+    last Tuesday before the clock, so a Monday read of the coming week
+    counted the practice lines of the week that was ending. That Tuesday is
+    the fallback when the schedule does not hold the week."""
+    from espncli.league_log import week_starts  # noqa: PLC0415
+
+    starts = week_starts(api)
+    if 1 <= week <= len(starts):
+        return int(starts[week - 1])
+    t = datetime.now(TZ)
+    tuesday = (t - timedelta(days=(t.weekday() - 1) % 7)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return int(tuesday.timestamp() * 1000)
+
+
 NEWS_PRACTICE_TTL = 900.0   # seconds; lineup-watch runs every 15 minutes
 NEWS_PRACTICE_BUDGET = 25.0   # seconds of news reads in one check; the rest keep their last read
 
@@ -1708,7 +1923,8 @@ def news_practice_overlay(api: Espn, week: int, rows: list[dict]) -> dict[str, t
     (injury.news_practice), for unlocked Q and D rows only. The beat line
     often posts before the club files its report, so it can be the newest
     word on the day itself; injury.pick_practice() says when it is.
-    Items count from the Tuesday that opens the NFL week. Each player's read
+    Items count from the Tuesday that opens the NFL week `week`
+    (week_open_ms). Each player's read
     is kept NEWS_PRACTICE_TTL in .cache/news-practice-<season>-wNN.json, and
     when the feed is slow, a check stops reading after NEWS_PRACTICE_BUDGET
     and uses the reads it has."""
@@ -1721,9 +1937,7 @@ def news_practice_overlay(api: Espn, week: int, rows: list[dict]) -> dict[str, t
         cache = json.loads(path.read_text()) if path.exists() else {}
     except ValueError:
         cache = {}
-    now = datetime.now(TZ)
-    tuesday = (now - timedelta(days=(now.weekday() - 1) % 7)).replace(hour=0, minute=0, second=0, microsecond=0)
-    since_ms = int(tuesday.timestamp() * 1000)
+    since_ms = week_open_ms(api, week)
     out: dict[str, tuple[str, str, str]] = {}
     dirty = False
     started = time.monotonic()

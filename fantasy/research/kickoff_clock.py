@@ -27,7 +27,7 @@ Sunday 6 PM, and the two numbers close on each other as the locks arrive.
 At a moment with every starter locked the distance that stays is the
 as-set model's own: it holds a locked starter with a `p_play` and no points
 as a mixture, where the kickoff view takes a locked player with no ruling
-tag as active (0.010 on average and 0.023 at most on the week 15 rosters of
+tag as active (0.003 on average and 0.024 at most on the week 15 rosters of
 2026-12-14).
 
 The rosters do not change during the trial. The view expects us to fill our

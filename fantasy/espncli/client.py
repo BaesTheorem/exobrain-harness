@@ -114,6 +114,17 @@ def stat_value(player: dict, season: int, period: int, source: int, split: int) 
     return None
 
 
+def week_stats(player: dict, season: int, week: int) -> dict | None:
+    """The stat ids of ESPN's actual entry for one week on a player record:
+    {} for an entry with none, which is ESPN's mark for a player who was not
+    in the game, and None when the record carries no entry for that week."""
+    for s in player.get("stats") or []:
+        if (s.get("seasonId") == season and s.get("scoringPeriodId") == week
+                and s.get("statSourceId") == SRC_ACTUAL and s.get("statSplitTypeId") == STAT_WEEK):
+            return s.get("stats") or {}
+    return None
+
+
 def week_proj(player: dict, season: int, week: int) -> float | None:
     return stat_value(player, season, week, SRC_PROJ, STAT_WEEK)
 
