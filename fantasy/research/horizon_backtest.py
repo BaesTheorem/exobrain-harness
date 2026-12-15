@@ -176,9 +176,22 @@ def lineups() -> dict:
                            "share_with_3_points_open": round(sum(x["H"] + x["U"] >= 3 for x in a) / len(a), 3)}
     out["by_hour"] = by_hour
     mine = [r for r in rows if r["team"] == me and r["plays"]]
-    out["ours"] = {str(h): {"final_minus_set": round(st.fmean(r["v_f"] - r["at"][str(h)]["v"] for r in mine), 2),
-                            "open": round(st.fmean(r["at"][str(h)]["H"] + r["at"][str(h)]["U"] for r in mine), 2)}
-                   for h in SHOW}
+    # The kickoff view prices our side at rate 1. The replay can test that for
+    # holes (`with_a_hole`: in our weeks with a hole at an hour, the points
+    # gained by kickoff against the points that were open). It cannot test it
+    # for upgrades, because it ranks by ESPN's projection and we rank by the
+    # blended mean.
+    ours: dict[str, dict] = {}
+    for h in SHOW:
+        holed = [r for r in mine if r["at"][str(h)]["H"] > 0]
+        ours[str(h)] = {
+            "final_minus_set": round(st.fmean(r["v_f"] - r["at"][str(h)]["v"] for r in mine), 2),
+            "open": round(st.fmean(r["at"][str(h)]["H"] + r["at"][str(h)]["U"] for r in mine), 2),
+            "with_a_hole": {"weeks": len(holed), "hole_points_open": round(sum(r["at"][str(h)]["H"] for r in holed), 1),
+                            "upgrade_points_open": round(sum(r["at"][str(h)]["U"] for r in holed), 1),
+                            "gained": round(sum(r["v_f"] - r["at"][str(h)]["v"] for r in holed), 1)}}
+    out["ours"] = ours
+    out["ours_team_weeks"] = len(mine)
     # Bye holes per team-week, for the rate the lineup model used until now.
     bye: dict[tuple[int, int], tuple[int, int]] = {}
     for w in weeks:

@@ -915,8 +915,13 @@ def kickoff_view(me: list[dict], opp: list[dict], counts: dict[int, int],
     k_up), measured for this league and this hour of the week
     (espncli.dynamics.rates): with probability k_up the manager sets the best
     lineup and fills every hole the news makes; with k_hole - k_up the manager only
-    fills holes; else the lineup stays as it is set now. We are (1, 1),
-    because lineup-watch does both until the last lock. `wire` is the best
+    fills holes; else the lineup stays as it is set now. We are (1, 1):
+    lineup-watch --fix fills a hole at the inactives, and the lineup routine
+    sets the best lineup by this model's mean. For holes that is measured: in
+    the 6 weeks of 2026 with a hole in our lineup at Tuesday 6 PM we gained
+    74.9 points against 74.6 open (research/horizon_backtest.py, `ours`). For
+    upgrades it has no test yet, because the replay ranks by ESPN's
+    projection and we rank by the blended mean. `wire` is the best
     free agent by slot, the cover for a hole that the roster cannot fill. A
     world is a pair of lineups of players who play or score nothing, so in a
     world the margin is normal and P(win) is one erf, with the same spreads
