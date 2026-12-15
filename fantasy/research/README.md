@@ -14,6 +14,7 @@ notes in `~/Exobrain/Research/` cite these files. Built 2026-10-15.
 | `sleeper_crawl.py` | Crawls public Sleeper leagues (2024-2025) for the two scripts below | raw files in `/tmp/ffvoi`, never in the repo |
 | `standings_decomp.py` | Where do final standings come from: draft, acquisitions, lineups or schedule luck, and which parts persist for a manager? | `out/standings_decomp.json` |
 | `sleeper_validation.py` | Is `espn check`'s win probability calibrated on real matchups, and is `season_sim.py` calibrated on real seasons? | `out/sleeper_validation.json` |
+| `kickoff_clock.py` | Does the kickoff view hold at each stage of a week? It runs the live rosters at ten simulated moments from Tuesday 6 PM to Monday 10 PM, each rival as a stand-in opponent, and counts the errors. Run it after a change to `espncli.value.kickoff_view`. | the terminal only |
 | `playoff_absence.py` | How often is a starter of week 10 missing in weeks 15-17 (2021-2025), and what does that cost our live roster in title odds, slot by slot? | `out/playoff_absence.json` |
 | `horizon_backtest.py` | Is a win probability stated on Tuesday still right at kickoff? It measures how far a lineup moves between an hour of the week and its locks (our league and Sleeper), tests five ways to predict the move, and scores the kickoff view against the as-set model | `out/horizon_backtest.json` |
 
