@@ -26,6 +26,13 @@ caught where the real count was 31. Each `old` text must occur one time in
 its file, for the same reason: a replacement that changes nothing would
 leave a clean copy that the tests pass, and it would read as a missed fault.
 
+The second control earned its place the same day. Python trusts a .pyc when
+its source has the same size and the same mtime in whole seconds. A fault
+that changed one digit (`week - 1` to `week - 2`), written and put back
+inside one second, met both: its bytecode stayed, and two later faults read
+as caught by a test that the stale bytecode failed. The runs now write no
+bytecode.
+
 Exit 0 when each fault is caught, 1 when a fault is missed, 2 when the
 control fails or the spec is wrong.
 
@@ -35,11 +42,14 @@ INVARIANTS
 - A file whose name looks like a credential (credentials, token, secret,
   .env, .pem, .key) is not copied.
 - The runner is the `pytest` executable on PATH, never `python -m pytest`.
+- No run writes bytecode (PYTHONDONTWRITEBYTECODE=1), so each run compiles
+  the scratch copy as it is on disk.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import runpy
 import shutil
@@ -70,7 +80,7 @@ def copy_in(root: Path, scratch: Path, rel: str) -> int:
 
 def run_tests(pytest: str, scratch: Path, tests: list[str], timeout: int) -> tuple[bool, str]:
     r = subprocess.run([pytest, *tests, "-q", "-x", "-p", "no:cacheprovider"], cwd=scratch, capture_output=True,
-                       text=True, timeout=timeout, check=False)
+                       text=True, timeout=timeout, check=False, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
     lines = (r.stdout.strip() or r.stderr.strip()).splitlines()
     return r.returncode == 0, lines[-1][:120] if lines else "no output"
 
