@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""pod-align: precise word times for a pod words.json, by CTC forced alignment (torchaudio MMS_FA).
+
+Whisper's own word times come from a heuristic and can be off by several hundred ms. This step
+aligns the letters of each whisper segment to the audio inside that segment's time window, the
+method WhisperX uses. A <star> token at each end of the window takes up any speech that whisper
+did not write. Words with no letters the model knows (symbols) get times between their neighbours.
+
+Run it with a Python that has torch and torchaudio, for example mist-vid's venv:
+  $PY podcast/bin/pod-align words.json audio16k.wav [-o out.json] [--margin 0.5]
+
+INVARIANTS
+- Word order never changes, and start <= end for every word.
+- A segment that cannot be aligned keeps its whisper times and is counted in the report.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+
+SR = 16000
+ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+        "sixteen seventeen eighteen nineteen").split()
+TENS = "  twenty thirty forty fifty sixty seventy eighty ninety".split(" ")
+
+
+def spell(n: int) -> str:
+    """Integer 0..9999 as words, for the aligner only (the text keeps its digits)."""
+    if n < 20:
+        return ONES[n]
+    if n < 100:
+        return TENS[n // 10] + ("" if n % 10 == 0 else " " + ONES[n % 10])
+    if n < 1000:
+        return ONES[n // 100] + " hundred" + ("" if n % 100 == 0 else " " + spell(n % 100))
+    if 1100 <= n < 2000 or 2010 <= n < 2100:  # years are read as two pairs
+        return spell(n // 100) + " " + spell(n % 100)
+    return spell(n // 1000) + " thousand" + ("" if n % 1000 == 0 else " " + spell(n % 1000))
+
+
+def letters(word: str, known: set[str]) -> str:
+    w = word.lower().replace("’", "'")
+    w = re.sub(r"\d+", lambda m: " " + spell(int(m.group())) + " " if len(m.group()) <= 4 else " ", w)
+    w = w.replace("%", " percent ").replace("&", " and ")
+    return "".join(c for c in w if c in known)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("words")
+    ap.add_argument("audio", help="16 kHz mono WAV of the original recording")
+    ap.add_argument("-o", "--out")
+    ap.add_argument("--margin", type=float, default=0.5, help="seconds added to each side of a segment")
+    ap.add_argument("--context", type=float, default=1.0, help="extra audio the model sees on each side")
+    a = ap.parse_args()
+
+    import soundfile as sf
+    import torch
+    import torchaudio.functional as F
+    from torchaudio.pipelines import MMS_FA as bundle
+
+    y, sr = sf.read(a.audio, dtype="float32")
+    if sr != SR:
+        raise SystemExit(f"{a.audio} must be {SR} Hz")
+    wav = torch.from_numpy(y if y.ndim == 1 else y.mean(1))[None]
+    dev = torch.device("mps") if torch.backends.mps.is_available() else torch.device("cpu")
+    model = bundle.get_model(with_star=True).to(dev).eval()
+    labels = bundle.get_labels(star="*")
+    idx = {c: i for i, c in enumerate(labels)}
+    known = set(labels) - {"-", "*"}
+    d = json.loads(Path(a.words).read_text())
+    W = d["words"]
+    groups: dict[int, list[int]] = {}
+    for i, w in enumerate(W):
+        groups.setdefault(w["seg"], []).append(i)
+    dur = wav.shape[1] / SR
+    done, kept, scores = 0, 0, []
+    for _, ids in sorted(groups.items()):
+        t0 = max(0.0, min(W[i]["start"] for i in ids) - a.margin)
+        t1 = min(dur, max(W[i]["end"] for i in ids) + a.margin)
+        c0, c1 = max(0.0, t0 - a.context), min(dur, t1 + a.context)
+        toks, owner = [idx["*"]], [-1]
+        for i in ids:
+            for ch in letters(W[i]["w"], known):
+                toks.append(idx[ch])
+                owner.append(i)
+        toks.append(idx["*"])
+        owner.append(-1)
+        if len(toks) <= 2:
+            kept += 1
+            continue
+        with torch.inference_mode():
+            em, _ = model(wav[:, int(c0 * SR): int(c1 * SR)].to(dev))
+        em = em[0].float().cpu()
+        fps = em.shape[0] / (c1 - c0)
+        f0, f1 = int((t0 - c0) * fps), int((t1 - c0) * fps)
+        lp = torch.log_softmax(em[f0:f1], dim=-1)[None]
+        try:
+            ali, sc = F.forced_align(lp, torch.tensor(toks, dtype=torch.int32)[None], blank=0)
+        except RuntimeError:
+            kept += 1  # more letters than frames: whisper's window is wrong; keep its times
+            continue
+        spans = F.merge_tokens(ali[0], sc[0].exp())
+        per: dict[int, list[tuple[float, float, float]]] = {}
+        for sp, own in zip(spans, owner, strict=True):
+            if own >= 0:
+                per.setdefault(own, []).append((t0 + sp.start / fps, t0 + sp.end / fps, float(sp.score)))
+        for i in ids:
+            if i in per:
+                s = per[i]
+                W[i]["start"], W[i]["end"] = round(s[0][0], 3), round(s[-1][1], 3)
+                W[i]["align"] = round(float(np.mean([x[2] for x in s])), 3)
+                scores.append(W[i]["align"])
+            else:
+                W[i]["align"] = None
+        done += 1
+    # words with no letters: place them between their timed neighbours
+    for i, w in enumerate(W):
+        if w.get("align", 0) is None:
+            prev_end = W[i - 1]["end"] if i else w["start"]
+            nxt = next((x["start"] for x in W[i + 1:] if x.get("align") is not None), prev_end + 0.2)
+            w["start"], w["end"] = round(prev_end, 3), round(max(prev_end + 0.05, min(nxt, prev_end + 0.3)), 3)
+    for p, w in zip(W, W[1:], strict=False):  # keep the order strict
+        if w["start"] < p["start"]:
+            w["start"] = p["start"]
+        if p["end"] > w["start"] and w["start"] > p["start"]:
+            p["end"] = w["start"]
+        w["end"] = max(w["end"], w["start"])
+    d["timing"] = "mms_fa"
+    Path(a.out or a.words).write_text(json.dumps(d, indent=1, ensure_ascii=False) + "\n")
+    sc = np.array(scores)
+    print(f"aligned {done} segments, kept whisper times for {kept}; letter score median "
+          f"{np.median(sc):.2f}, {np.mean(sc < 0.3):.1%} of words below 0.3")
+
+
+if __name__ == "__main__":
+    main()

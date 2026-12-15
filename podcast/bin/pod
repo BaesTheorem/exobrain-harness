@@ -1,0 +1,1225 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11,<3.14"
+# dependencies = ["numpy", "scipy", "soundfile", "pyloudnorm", "speechmos", "onnxruntime", "librosa"]
+# ///
+"""pod: post-production steps for a recorded conversation (one recorder, two or more people).
+
+Each step reads and writes plain files, so any step can run again without the steps before it.
+Times are seconds on the ORIGINAL recording, except in the files that `cut` writes.
+
+  pod chunks     AUDIO16K TURNS -o chunks/          speech chunks of <= 28 s for whisper.cpp
+  pod words      chunks/chunks.json -o words.json   words from the per-chunk whisper.cpp JSON
+  (pod-align     WORDS AUDIO16K                     precise word times; needs a torch venv)
+  pod holes      WORDS TURNS -o holes.json [--ref second.json --clips holes/ --audio A16K]
+  pod fill       WORDS holes.json holes-words.json -o merged.json
+  pod speakers   WORDS TURNS --names SPEAKER_00=Host,SPEAKER_01=Guest
+  pod fix        WORDS fixes.json -o fixed.json     reviewed text and speaker corrections
+  pod mix        CLEAN NOISY --atten 24 -o out.wav  attenuation limit for a denoiser output
+  pod level      AUDIO TURNS --names ... -o out.wav one loudness for all speakers, turn by turn
+  pod pauses     AUDIO WORDS -o pauses.json         long pauses to shorten
+  pod cut        AUDIO WORDS --remove A.json [B.json] -o edited.wav
+  pod master     AUDIO -o master.wav --lufs -16 --tp -1.5 [--mp3 out.mp3]
+  pod captions   WORDS -o captions.srt              SRT, clean verbatim, speaker names on turns
+  pod transcript WORDS -o transcript.md [--chapters chapters.json --map timemap.json]
+  pod chapters   chapters.json --map timemap.json   YouTube chapter lines on the edited timeline
+  pod vote       WORDS --ref B.json [--ref-orig C.json --map timemap.json] -o votes.json
+                                                    words that other transcripts agree WORDS lacks
+  pod ab         SOURCE MASTER --map timemap.json --at T,T -o ab/   blind A/B pairs at one loudness
+  pod review     WORDS -o review.txt                verbatim turns with times, for the edit pass
+  pod qc         AUDIO [AUDIO ...] [--at T,T,...]   loudness, noise floor, DNSMOS P.835
+
+A remove file is a JSON list of {"start": s, "end": e, "reason": "..."} on the original timeline.
+
+INVARIANTS
+- `cut` keeps the timeline map exact: original time t in kept segment i maps to
+  out_start_i + (t - start_i). Crossfades sit centered on each joint and do not change length.
+- `fix` keeps the file order of every word that it does not replace. Where two people talk at
+  the same time, the file order is the reading order; a sort by start time mixes the sentences.
+- No step loads more than one block (BLOCK seconds) of audio at a time. `level` keeps each
+  speaker's speech at 16 kHz for the loudness measurement; `qc`, `pauses` and `cut` keep one
+  float32 value per 10 ms frame.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+BLOCK = 30.0  # seconds of audio per processing block
+FPS = 100  # analysis frames per second (10 ms)
+FILLERS = {"um", "uh", "umm", "uhh", "uhm", "erm", "er", "mm"}
+PUNCT_END = (".", "?", "!", "…")
+
+
+# ---------------------------------------------------------------- helpers
+def jload(p):
+    return json.loads(Path(p).read_text())
+
+
+def jdump(obj, p):
+    Path(p).write_text(json.dumps(obj, indent=1, ensure_ascii=False) + "\n")
+
+
+def load_turns(path: str, names: dict[str, str] | None = None) -> list[dict]:
+    turns = sorted(jload(path), key=lambda t: t["start"])
+    for t in turns:
+        t["speaker"] = (names or {}).get(t["speaker"], t["speaker"])
+    return turns
+
+
+def parse_names(s: str | None) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for part in (s or "").split(","):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def frame_db(path: str, fps: int = FPS) -> tuple[np.ndarray, int, float]:
+    """RMS level in dBFS per 1/fps s frame, read block by block. Returns (db, sr, duration)."""
+    info = sf.info(path)
+    sr = info.samplerate
+    hop = sr // fps
+    out = []
+    blk = int(BLOCK * sr) // hop * hop
+    with sf.SoundFile(path) as f:
+        while True:
+            y = f.read(blk, dtype="float32", always_2d=True).mean(1)
+            if not len(y):
+                break
+            n = len(y) // hop
+            if n:
+                out.append(10 * np.log10((y[: n * hop].reshape(n, hop) ** 2).mean(1) + 1e-12))
+    return np.concatenate(out).astype(np.float32), sr, info.frames / sr
+
+
+def runs(mask: np.ndarray) -> list[tuple[int, int]]:
+    """[start, end) index pairs of the True runs in a boolean array."""
+    d = np.diff(np.r_[0, mask.astype(np.int8), 0])
+    return [(int(a), int(b)) for a, b in zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1), strict=True)]
+
+
+def close_gaps(mask: np.ndarray, max_gap: int) -> np.ndarray:
+    m = mask.copy()
+    for a, b in runs(~m):
+        if a > 0 and b < len(m) and b - a <= max_gap:
+            m[a:b] = True
+    return m
+
+
+def fmt_ts(t: float, srt: bool = True) -> str:
+    ms = int(round(max(0.0, t) * 1000))
+    h, ms = divmod(ms, 3600000)
+    m, ms = divmod(ms, 60000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02}:{m:02}:{s:02},{ms:03}" if srt else (f"{h}:{m:02}:{s:02}" if h else f"{m}:{s:02}")
+
+
+def ffmpeg(*args: str) -> str:
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *args], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"ffmpeg failed:\n{r.stderr[-2000:]}")
+    return r.stderr
+
+
+def ebur128(path: str, chain: str = "") -> dict[str, float]:
+    """Integrated loudness (LUFS), loudness range (LU) and true peak (dBTP) from ffmpeg ebur128."""
+    af = (chain + "," if chain else "") + "ebur128=peak=true:framelog=quiet"
+    err = ffmpeg("-i", path, "-af", af, "-f", "null", "-")
+    summ = err[err.rfind("Summary:"):]
+
+    def num(label: str) -> float:
+        m = re.search(label + r":\s+(-?[\d.]+|-inf)", summ)
+        return float(m.group(1)) if m else float("nan")
+
+    return {"I": num("I"), "LRA": num("LRA"), "TP": num("Peak")}
+
+
+def map_time(t: float, segs: list[list[float]]) -> float:
+    """Original time -> edited time. A time inside a removed span maps to the next kept start."""
+    for s, e, o in segs:
+        if t < s:
+            return o
+        if t <= e:
+            return o + (t - s)
+    s, e, o = segs[-1]
+    return o + (e - s)
+
+
+# ---------------------------------------------------------------- chunks
+def cmd_chunks(a):
+    """Split speech into chunks of <= max_len s at pauses, so whisper.cpp cannot skip speech."""
+    db, sr, dur = frame_db(a.audio)
+    n = len(db)
+    speech = np.zeros(n, bool)
+    for t in load_turns(a.turns):
+        speech[int(t["start"] * FPS): int(math.ceil(t["end"] * FPS))] = True
+    floor = float(np.percentile(db, 5))
+    speech |= db > floor + a.energy_db  # diarization misses short words; energy catches them
+    speech = close_gaps(speech, int(0.2 * FPS))
+    segs = [(s, e) for s, e in runs(speech) if e - s >= 0.1 * FPS]
+    maxf = int(a.max_len * FPS)
+    chunks: list[list[int]] = []
+    for s, e in segs:
+        while e - s > maxf:  # one run longer than a chunk: split at its quietest frame
+            lo = s + maxf - int(8 * FPS)
+            cut = lo + int(np.argmin(db[lo: s + maxf]))
+            chunks.append([s, cut])
+            s = cut
+        if chunks and e - chunks[-1][0] <= maxf and s - chunks[-1][1] < int(a.join_gap * FPS):
+            chunks[-1][1] = e
+        else:
+            chunks.append([s, e])
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    pad = int(0.25 * FPS)
+    rows = []
+    ysr = sf.info(a.audio).samplerate
+    for k, (s, e) in enumerate(chunks):
+        prev_end = chunks[k - 1][1] if k else 0
+        next_start = chunks[k + 1][0] if k + 1 < len(chunks) else n
+        cs = max(s - pad, (prev_end + s) // 2)
+        ce = min(e + pad, (e + next_start) // 2)
+        name = f"c{k + 1:04d}.wav"
+        y, _ = sf.read(a.audio, start=cs * ysr // FPS, stop=ce * ysr // FPS, dtype="float32")
+        sf.write(out / name, y, ysr, subtype="PCM_16")
+        rows.append({"file": name, "start": cs / FPS, "end": ce / FPS})
+    jdump({"audio": str(Path(a.audio).resolve()), "duration": dur, "chunks": rows}, out / "chunks.json")
+    lens = [r["end"] - r["start"] for r in rows]
+    print(f"{len(rows)} chunks, {min(lens):.1f}-{max(lens):.1f} s, {sum(lens) / dur:.0%} of {dur / 60:.1f} min")
+
+
+# ---------------------------------------------------------------- words
+def _is_punct(s: str) -> bool:
+    return bool(s) and all(not c.isalnum() for c in s)
+
+
+def whisper_words(js: dict, offset: float, chunk: int, seg0: int) -> tuple[list[dict], int]:
+    words: list[dict] = []
+    nseg = 0
+    for si, seg in enumerate(js.get("transcription", [])):
+        nseg = si + 1
+        cur: dict | None = None
+        prefix = ""
+        for tok in seg.get("tokens", []):
+            txt = tok["text"]
+            if not txt or txt.startswith("[_") or txt.startswith("<|"):
+                continue
+            t0 = tok["offsets"]["from"] / 1000 + offset
+            t1 = tok["offsets"]["to"] / 1000 + offset
+            core = txt.strip()
+            if _is_punct(core):
+                if txt.startswith(" ") and core in "\"'(“‘[":
+                    prefix += core
+                elif cur is not None:
+                    cur["w"] += core
+                continue
+            if txt.startswith(" ") or cur is None:
+                cur = {"w": prefix + core, "start": round(t0, 3), "end": round(t1, 3), "p": tok["p"],
+                       "chunk": chunk, "seg": seg0 + si}
+                prefix = ""
+                words.append(cur)
+            else:
+                cur["w"] += core
+                cur["end"] = round(t1, 3)
+                cur["p"] = min(cur["p"], tok["p"])
+    return words, nseg
+
+
+def cmd_words(a):
+    src = jload(a.chunks)
+    base = Path(a.chunks).parent
+    if "transcription" in src:  # one whisper.cpp JSON for the whole file: one chunk at offset 0
+        whole = Path(a.chunks).name
+        src = {"chunks": [{"file": whole[: -len(".json")] if whole.endswith(".json") else whole,
+                           "start": 0.0, "end": 1e9}]}
+    words: list[dict] = []
+    seg0 = 0
+    missing = []
+    for k, c in enumerate(src["chunks"]):
+        jp = base / (c["file"] + ".json")
+        if not jp.exists():
+            missing.append(c["file"])
+            continue
+        ws, nseg = whisper_words(json.loads(jp.read_text(errors="replace")), c["start"], k, seg0)
+        seg0 += nseg
+        for w in ws:  # a word timed outside its chunk is a whisper timestamp error: clamp it
+            w["start"] = min(max(w["start"], c["start"]), c["end"])
+            w["end"] = min(max(w["end"], w["start"]), c["end"])
+        words.extend(ws)
+    if missing:
+        print(f"WARN {len(missing)} chunks have no whisper JSON: {missing[:5]}")
+    if a.prompt:  # flag chunks where whisper repeated its own prompt back
+        pw = [re.sub(r"\W", "", x.lower()) for x in a.prompt.split()]
+        for k in sorted({w["chunk"] for w in words}):
+            cw = [re.sub(r"\W", "", w["w"].lower()) for w in words if w["chunk"] == k]
+            for i in range(len(cw) - 5):
+                if any(cw[i: i + 6] == pw[j: j + 6] for j in range(len(pw) - 5)):
+                    print(f"WARN chunk {k + 1} repeats the prompt")
+                    break
+    jdump({"source": a.chunks, "timing": "whisper", "words": words}, a.out)
+    low = sum(w["p"] < 0.4 for w in words)
+    print(f"{len(words)} words, {seg0} segments, {low} with p < 0.4 -> {a.out}")
+
+
+# ---------------------------------------------------------------- holes / fill
+def _norm_words(text: str) -> list[str]:
+    return re.sub(r"[^a-z0-9' ]", " ", text.lower().replace("’", "'")).split()
+
+
+def cmd_holes(a):
+    """Speech that the transcript does not cover, found two independent ways."""
+    W = jload(a.words)["words"]
+    ignore = set((a.ignore or "").split(","))
+    turns = [t for t in load_turns(a.turns, parse_names(a.names)) if t["speaker"] not in ignore]
+    n = int((max(t["end"] for t in turns) + 2) * FPS)
+    speech = np.zeros(n, bool)
+    for t in turns:
+        speech[int(t["start"] * FPS): int(math.ceil(t["end"] * FPS))] = True
+    cov = np.zeros(n, bool)
+    for w in W:
+        cov[max(0, int((w["start"] - a.pad) * FPS)): int(math.ceil((w["end"] + a.pad) * FPS))] = True
+    gap = close_gaps(speech & ~cov, int(0.2 * FPS))
+    holes = [[s / FPS, e / FPS, "speech, no words"] for s, e in runs(gap) if e - s >= a.min_len * FPS]
+    if a.ref:  # a second transcript from another recognizer: {start_time, end_time (ms), content}
+        starts = np.array([w["start"] for w in W])
+        for u in jload(a.ref):
+            us, ue = u["start_time"] / 1000, u["end_time"] / 1000
+            rw = _norm_words(u["content"])
+            if len(rw) < a.ref_min_words:
+                continue
+            lo, hi = int(np.searchsorted(starts, us - 3)), int(np.searchsorted(starts, ue + 3))
+            have = set(_norm_words(" ".join(w["w"] for w in W[lo:hi])))
+            recall = sum(x in have for x in rw) / len(rw)
+            if recall < a.ref_recall:
+                holes.append([us, ue, f"reference words missing (recall {recall:.2f})"])
+    holes.sort()
+    merged: list[list] = []
+    for h in holes:
+        if merged and h[0] <= merged[-1][1] + 0.5:
+            merged[-1][1] = max(merged[-1][1], h[1])
+            if h[2] not in merged[-1][2]:
+                merged[-1][2] += "; " + h[2]
+        else:
+            merged.append(list(h))
+    out = [{"start": round(s, 2), "end": round(e, 2), "why": why} for s, e, why in merged]
+    jdump(out, a.out)
+    print(f"{len(out)} holes, {sum(h['end'] - h['start'] for h in out):.1f} s -> {a.out}")
+    for h in out:
+        print(f"  {fmt_ts(h['start'], srt=False)}  {h['end'] - h['start']:5.1f} s  {h['why']}")
+    if a.clips:
+        if not a.audio:
+            sys.exit("--clips needs --audio (the 16 kHz file)")
+        d = Path(a.clips)
+        d.mkdir(parents=True, exist_ok=True)
+        info = sf.info(a.audio)
+        rows = []
+        for k, h in enumerate(out):
+            mid = (h["start"] + h["end"]) / 2
+            half = max((h["end"] - h["start"]) / 2 + a.clip_pad, 1.5)
+            cs, ce = max(0.0, mid - half), min(info.frames / info.samplerate, mid + half)
+            y, _ = sf.read(a.audio, start=int(cs * info.samplerate), stop=int(ce * info.samplerate), dtype="float32")
+            name = f"h{k + 1:03d}.wav"
+            sf.write(d / name, y, info.samplerate, subtype="PCM_16")
+            rows.append({"file": name, "start": round(cs, 3), "end": round(ce, 3)})
+        jdump({"audio": str(Path(a.audio).resolve()), "chunks": rows}, d / "chunks.json")
+        print(f"{len(rows)} clips -> {d}/")
+
+
+def _ref_score(ws: list[dict], rw: list[str]) -> float:
+    """Share of words that agree with the reference; a version that adds words it should not loses."""
+    got = [x for w in ws for x in _norm_words(w["w"])]
+    rset = set(rw)
+    return sum(x in rset for x in got) / max(len(rw), len(got), 1)
+
+
+def cmd_fill(a):
+    """Put the words of re-transcribed hole clips into the holes of a words file.
+
+    Where the base has no words in a hole, the clip's words go in. Where the base already has
+    words there, the two versions compete: with --ref, the version whose words better match the
+    reference transcript wins the whole span; without --ref, the base stays."""
+    d = jload(a.words)
+    W = d["words"]
+    holes = jload(a.holes)
+    add = jload(a.fill)["words"]
+    ref = jload(a.ref) if a.ref else []
+    seg0 = max((w["seg"] for w in W), default=-1) + 1
+    drop: set[int] = set()
+    new: list[dict] = []
+    inserted = replaced = kept = 0
+
+    def mid(w):
+        return (w["start"] + w["end"]) / 2
+
+    for h in holes:
+        lo, hi = h["start"] - a.margin, h["end"] + a.margin
+        cand = [w for w in add if lo <= mid(w) <= hi]
+        if not cand:
+            continue
+        inside = [i for i, w in enumerate(W) if lo <= mid(w) <= hi and i not in drop]
+        outside = [w for i, w in enumerate(W) if i not in drop and i not in inside]
+        before = [_norm_words(w["w"]) for w in outside if w["end"] <= h["start"] + 0.3][-8:]
+        after = [_norm_words(w["w"]) for w in outside if w["start"] >= h["end"] - 0.3][:8]
+        cn = [_norm_words(w["w"]) for w in cand]
+        k = max((i for i in range(1, min(len(before), len(cn)) + 1) if before[-i:] == cn[:i]), default=0)
+        j = max((i for i in range(1, min(len(after), len(cn) - k) + 1) if after[:i] == cn[len(cn) - i:]), default=0)
+        cand = cand[k: len(cand) - j]
+        if not cand:
+            continue
+        if inside:
+            rw = [x for u in ref if u["end_time"] / 1000 > lo - 1 and u["start_time"] / 1000 < hi + 1
+                  for x in _norm_words(u["content"])]
+            if not rw:
+                kept += 1
+                continue
+            if _ref_score(cand, rw) <= _ref_score([W[i] for i in inside], rw) + a.min_gain:
+                kept += 1
+                continue
+            drop.update(inside)
+            replaced += 1
+        else:
+            inserted += 1
+        for w in cand:
+            new.append({**w, "seg": seg0 + w["seg"], "src": "fill"})
+    W = sorted([w for i, w in enumerate(W) if i not in drop] + new, key=lambda w: (w["start"], w["end"]))
+    d["words"] = W
+    jdump(d, a.out)
+    print(f"{len(holes)} holes: {inserted} filled, {replaced} replaced (reference agrees more with the clip), "
+          f"{kept} kept as they were; +{len(new)} -{len(drop)} words -> {a.out}")
+
+
+# ---------------------------------------------------------------- speakers
+def cmd_speakers(a):
+    names = parse_names(a.names)
+    turns = load_turns(a.turns, names)
+    d = jload(a.words)
+    W = d["words"]
+    starts = np.array([t["start"] for t in turns])
+    for w in W:
+        if w.get("src") == "fix":  # a reviewed speaker stays
+            continue
+        lo = max(0, int(np.searchsorted(starts, w["start"])) - 3)
+        best, best_ov, best_dist = None, 0.0, 1e9
+        for t in turns[lo: lo + 8]:
+            ov = min(w["end"], t["end"]) - max(w["start"], t["start"])
+            dist = max(t["start"] - w["end"], w["start"] - t["end"], 0.0)
+            if ov > best_ov or (best_ov <= 0 and dist < best_dist):
+                best, best_ov, best_dist = t, max(ov, 0.0), dist
+        w["spk"] = best["speaker"] if best is not None and (best_ov > 0 or best_dist <= 1.0) else None
+    for i, w in enumerate(W):  # unknown: take the previous word's speaker
+        if w["spk"] is None:
+            w["spk"] = W[i - 1]["spk"] if i else (W[1]["spk"] if len(W) > 1 else "?")
+    fixed = 0
+    for i in range(1, len(W) - 1):  # one word from another speaker in the middle of a phrase
+        p, w, n = W[i - 1], W[i], W[i + 1]
+        if (w.get("src") != "fix" and p["spk"] == n["spk"] != w["spk"] and not p["w"].endswith((",", *PUNCT_END))
+                and not w["w"].endswith((",", *PUNCT_END)) and n["start"] - p["end"] < 0.6):
+            w["spk"] = p["spk"]
+            fixed += 1
+    d["words"] = W
+    jdump(d, a.out or a.words)
+    tot: dict[str, int] = {}
+    for w in W:
+        tot[w["spk"]] = tot.get(w["spk"], 0) + 1
+    print(f"words per speaker {tot}; {fixed} single-word islands joined to their phrase")
+
+
+# ---------------------------------------------------------------- fix
+def cmd_fix(a):
+    """Apply a reviewed corrections file. Each entry covers [start, end] on the original timeline:
+      {"start", "end", "speaker"}                    set the speaker of the words in the span
+      {"start", "end", "turns": [[spk, text, t0, t1], ...]}   replace the words in the span
+    t0/t1 are optional time hints for a turn. Replaced words get rough times spread over their
+    turn and a segment of their own, so pod-align must run next. "note" is free text for the record."""
+    d = jload(a.words)
+    W = d["words"]
+    fixes = jload(a.fixes)
+    seg = max((w["seg"] for w in W), default=-1) + 1
+    removed = added = respoken = 0
+
+    def mid(w: dict) -> float:
+        return (w["start"] + w["end"]) / 2
+
+    for f in fixes:
+        s, e = float(f["start"]), float(f["end"])
+        idx = [k for k, w in enumerate(W) if s <= mid(w) <= e]
+        if "turns" not in f:
+            for k in idx:
+                W[k]["spk"] = f["speaker"]
+                W[k]["src"] = "fix"
+            respoken += len(idx)
+            continue
+        # The new words go where the old ones were, and no other word moves: where two people
+        # talk at the same time the file order is the reading order, and a sort by time mixes it.
+        at = idx[0] if idx else next((k for k, w in enumerate(W) if mid(w) > s), len(W))
+        W = [w for w in W if not s <= mid(w) <= e]
+        removed += len(idx)
+        new: list[dict] = []
+        for turn in f["turns"]:
+            spk, text = turn[0], turn[1]
+            t0 = float(turn[2]) if len(turn) > 2 else s
+            t1 = float(turn[3]) if len(turn) > 3 else e
+            toks = text.split()
+            total = sum(len(t) + 1 for t in toks)
+            pos = 0
+            for t in toks:
+                ws = t0 + (t1 - t0) * pos / total
+                pos += len(t) + 1
+                we = t0 + (t1 - t0) * pos / total
+                new.append({"w": t, "start": round(ws, 3), "end": round(we, 3), "p": 1.0, "chunk": -1,
+                            "seg": seg, "spk": spk, "src": "fix"})
+                added += 1
+            seg += 1
+        W[at:at] = new
+    d["words"] = W
+    jdump(d, a.out)
+    print(f"{len(fixes)} fixes: -{removed} words, +{added} words, {respoken} words given a new speaker -> {a.out}")
+
+
+# ---------------------------------------------------------------- mix
+def _lag(x: np.ndarray, y: np.ndarray, maxlag: int) -> int:
+    n = 1 << int(math.ceil(math.log2(len(x) + len(y))))
+    c = np.fft.irfft(np.fft.rfft(x, n) * np.conj(np.fft.rfft(y, n)), n)
+    c = np.r_[c[-maxlag:], c[: maxlag + 1]]
+    return int(np.argmax(c)) - maxlag
+
+
+def cmd_mix(a):
+    ci, ni = sf.info(a.clean), sf.info(a.noisy)
+    if ci.samplerate != ni.samplerate:
+        sys.exit("clean and noisy must have one sample rate")
+    sr = ci.samplerate
+    lags = []
+    for frac in (0.25, 0.5, 0.75):
+        st = int(ci.frames * frac)
+        x, _ = sf.read(a.clean, start=st, frames=10 * sr, dtype="float32", always_2d=True)
+        y, _ = sf.read(a.noisy, start=st, frames=10 * sr, dtype="float32", always_2d=True)
+        lags.append(_lag(x.mean(1), y.mean(1), sr // 10))
+    lag = int(np.median(lags))
+    print(f"lag clean vs noisy at 25/50/75%: {lags} samples")
+    if abs(lag) > 2:
+        sys.exit("the denoiser output is not sample aligned with the input; run it with delay compensation")
+    alpha = 10 ** (-a.atten / 20)
+    blk = int(BLOCK * sr)
+    with sf.SoundFile(a.clean) as fc, sf.SoundFile(a.noisy) as fn, \
+            sf.SoundFile(a.out, "w", sr, 1, subtype="FLOAT") as fo:
+        while True:
+            x = fc.read(blk, dtype="float32", always_2d=True).mean(1)
+            y = fn.read(blk, dtype="float32", always_2d=True).mean(1)
+            m = min(len(x), len(y))
+            if not m:
+                break
+            fo.write((1 - alpha) * x[:m] + alpha * y[:m])
+    print(f"attenuation limit {a.atten} dB (noisy share {alpha:.4f}) -> {a.out}")
+
+
+# ---------------------------------------------------------------- level
+def cmd_level(a):
+    import pyloudnorm as pyln
+
+    from scipy.signal import resample_poly
+
+    names = parse_names(a.names)
+    ignore = set((a.ignore or "").split(","))
+    turns = [t for t in load_turns(a.turns, names) if t["speaker"] not in ignore]
+
+    sr = sf.info(a.audio).samplerate
+    mr = 16000  # measure at 16 kHz: a third of the memory, and K-weighting is set below 2 kHz
+    meter = pyln.Meter(mr)
+    by_spk: dict[str, list[np.ndarray]] = {}
+    for t in turns:
+        y, _ = sf.read(a.audio, start=int(t["start"] * sr), stop=int(t["end"] * sr), dtype="float32",
+                       always_2d=True)
+        y = resample_poly(y.mean(1), mr, sr).astype(np.float32)
+        t["L"] = float(meter.integrated_loudness(y)) if len(y) >= 0.4 * mr else float("nan")
+        if len(y) >= 0.4 * mr:
+            by_spk.setdefault(t["speaker"], []).append(y)
+    spk_L = {s: float(meter.integrated_loudness(np.concatenate(v))) for s, v in by_spk.items()}
+    target = max(spk_L.values()) if a.target is None else a.target
+    spk_g = {s: target - L for s, L in spk_L.items()}
+    gains = []
+    for t in turns:
+        g_s = spk_g.get(t["speaker"], 0.0)
+        dur = t["end"] - t["start"]
+        if math.isfinite(t["L"]) and t["L"] > -70:
+            w = a.turn_weight * min(1.0, max(0.0, (dur - 0.4) / 3.6))
+            g = g_s + float(np.clip(w * ((target - t["L"]) - g_s), -a.turn_range, a.turn_range))
+        else:
+            g = g_s
+        t["gain"] = g
+        gains.append(g)
+    dur_total = sf.info(a.audio).frames / sr
+    nf = int(dur_total * FPS) + 1
+    g = np.full(nf, np.nan)
+    for t in turns:
+        g[int(t["start"] * FPS): int(math.ceil(t["end"] * FPS))] = t["gain"]
+    idx = np.arange(nf)
+    ok = ~np.isnan(g)
+    g = np.interp(idx, idx[ok], g[ok])  # gaps between turns ramp from one gain to the next
+    k = max(1, int(a.smooth * FPS))
+    g = np.convolve(np.r_[np.full(k, g[0]), g, np.full(k, g[-1])], np.ones(k) / k, mode="same")[k:-k]
+    blk = int(BLOCK * sr)
+    with sf.SoundFile(a.audio) as fi, sf.SoundFile(a.out, "w", sr, 1, subtype="FLOAT") as fo:
+        pos = 0
+        while True:
+            y = fi.read(blk, dtype="float32", always_2d=True).mean(1)
+            if not len(y):
+                break
+            tt = (pos + np.arange(len(y))) / sr * FPS
+            fo.write(y * (10 ** (np.interp(tt, idx, g) / 20)).astype(np.float32))
+            pos += len(y)
+    rep = {"target_lufs": target, "speakers": {s: {"lufs": round(spk_L[s], 2), "gain_db": round(spk_g[s], 2),
+                                                   "turns": sum(t["speaker"] == s for t in turns)} for s in spk_L},
+           "turn_gain_db": {"min": round(min(gains), 2), "max": round(max(gains), 2)}}
+    if a.report:
+        jdump(rep, a.report)
+    print(json.dumps(rep))
+
+
+# ---------------------------------------------------------------- pauses
+def cmd_pauses(a):
+    db, sr, dur = frame_db(a.audio)
+    floor = float(np.percentile(db, 10))
+    speech = db > floor + a.energy_db
+    for w in jload(a.words)["words"]:
+        speech[int(w["start"] * FPS): int(math.ceil(w["end"] * FPS))] = True
+    speech = close_gaps(speech, int(0.15 * FPS))
+    out = []
+    half = a.keep / 2
+    for s, e in runs(~speech):
+        if s == 0 or e >= len(speech):
+            continue  # the ends of the file are a content decision, not a pause
+        if (e - s) / FPS >= a.max_pause:
+            out.append({"start": round(s / FPS + half, 3), "end": round(e / FPS - half, 3), "reason": "pause"})
+    removed = sum(p["end"] - p["start"] for p in out)
+    jdump(out, a.out)
+    print(f"noise floor {floor:.1f} dBFS; {len(out)} pauses >= {a.max_pause} s, {removed:.1f} s removed -> {a.out}")
+
+
+# ---------------------------------------------------------------- cut
+def _merge(iv: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
+    out: list[tuple[float, float, str]] = []
+    for s, e, r in sorted(iv):
+        if out and s <= out[-1][1]:
+            ps, pe, pr = out[-1]
+            out[-1] = (ps, max(pe, e), pr if r == pr else f"{pr}+{r}")
+        else:
+            out.append((s, e, r))
+    return out
+
+
+def cmd_cut(a):
+    info = sf.info(a.audio)
+    sr, dur = info.samplerate, info.frames / info.samplerate
+    db, _, _ = frame_db(a.audio)
+    iv: list[tuple[float, float, str]] = []
+    for path in a.remove:
+        for r in jload(path):
+            s, e, why = float(r["start"]), float(r["end"]), r.get("reason", "")
+            if why != "pause":  # content cuts snap to the quietest 10 ms frame nearby
+                for_s = int(s * FPS)
+                lo, hi = max(0, for_s - int(a.snap * FPS)), min(len(db), for_s + int(a.snap * FPS) + 1)
+                s = (lo + int(np.argmin(db[lo:hi]))) / FPS if hi > lo else s
+                for_e = int(e * FPS)
+                lo, hi = max(0, for_e - int(a.snap * FPS)), min(len(db), for_e + int(a.snap * FPS) + 1)
+                e = (lo + int(np.argmin(db[lo:hi]))) / FPS if hi > lo else e
+            if e - s > 0.02:
+                iv.append((max(0.0, s), min(dur, e), why))
+    rem = _merge(iv)
+    L = int(a.xfade * sr) // 2 * 2
+    h = L // 2
+    keeps: list[tuple[int, int]] = []
+    pos = 0
+    for s, e, _ in rem:
+        if int(s * sr) - pos > 2 * L:
+            keeps.append((pos, int(s * sr)))
+        pos = int(e * sr)
+    if info.frames - pos > 2 * L:
+        keeps.append((pos, info.frames))
+    fin = np.sin(np.linspace(0, np.pi / 2, L, dtype=np.float32))
+    fout = np.cos(np.linspace(0, np.pi / 2, L, dtype=np.float32))
+
+    def rd(f: sf.SoundFile, s: int, e: int) -> np.ndarray:
+        f.seek(max(0, s))
+        y = f.read(max(0, e - max(0, s)), dtype="float32", always_2d=True).mean(1)
+        return np.r_[np.zeros(max(0, -s), np.float32), y, np.zeros(max(0, e - s - len(y) - max(0, -s)), np.float32)]
+
+    segs = []
+    out_pos = 0
+    with sf.SoundFile(a.audio) as fi, sf.SoundFile(a.out, "w", sr, 1, subtype="FLOAT") as fo:
+        for i, (s, e) in enumerate(keeps):
+            segs.append([round(s / sr, 6), round(e / sr, 6), round(out_pos / sr, 6)])
+            b0 = s + (h if i else 0)
+            b1 = e - (h if i + 1 < len(keeps) else 0)
+            p = b0
+            while p < b1:
+                q = min(b1, p + int(BLOCK * sr))
+                fo.write(rd(fi, p, q))
+                p = q
+            if i + 1 < len(keeps):
+                s2 = keeps[i + 1][0]
+                fo.write(rd(fi, e - h, e + h) * fout + rd(fi, s2 - h, s2 + h) * fin)
+            out_pos += e - s
+    d = jload(a.words)
+    kept = []
+    rem_s = [(r[0], r[1]) for r in rem]
+    for w in d["words"]:
+        mid = (w["start"] + w["end"]) / 2
+        if any(s <= mid < e for s, e in rem_s):
+            continue
+        w2 = dict(w)
+        w2["start_orig"], w2["end_orig"] = w["start"], w["end"]
+        w2["start"], w2["end"] = round(map_time(w["start"], segs), 3), round(map_time(w["end"], segs), 3)
+        kept.append(w2)
+    d["words"] = kept
+    d["timeline"] = "edited"
+    jdump(d, a.words_out)
+    jdump({"source": a.audio, "segments": segs,
+           "removed": [{"start": s, "end": e, "reason": r} for s, e, r in rem]}, a.map_out)
+    by: dict[str, float] = {}
+    for s, e, r in rem:
+        by[r] = by.get(r, 0) + e - s
+    print(f"{dur / 60:.2f} min -> {out_pos / sr / 60:.2f} min; removed "
+          + ", ".join(f"{k or 'unlabeled'} {v:.1f} s" for k, v in sorted(by.items()))
+          + f"; {len(d['words'])} words kept")
+
+
+# ---------------------------------------------------------------- master
+def cmd_master(a):
+    dur = sf.info(a.audio).frames / sf.info(a.audio).samplerate
+    pre = f"highpass=f={a.highpass}:poles=2,afade=t=in:d=0.03,afade=t=out:st={dur - 0.05:.3f}:d=0.05"
+    m0 = ebur128(a.audio, pre)
+    thr = m0["I"] + a.comp_above
+    comp = (f"acompressor=threshold={10 ** (thr / 20):.6f}:ratio={a.ratio}:attack=15:release=250:knee=4"
+            ":detection=rms:makeup=1")
+    chain = f"{pre},{comp}"
+    m1 = ebur128(a.audio, chain)
+    gain = a.lufs - m1["I"]
+    ceiling = a.tp - gain - 0.3
+    tmp = str(Path(a.out).with_suffix(".tmp.wav"))
+    m2: dict[str, float] = {}
+    for _ in range(4):  # the limiter takes some loudness: measure, then move gain and ceiling together
+        lim = min(1.0, max(10 ** (ceiling / 20), 0.0625))
+        full = (f"{chain},aresample=192000,alimiter=limit={lim:.6f}:attack=1:release=60:level=false,"
+                f"aresample=48000,volume={gain:.3f}dB")
+        ffmpeg("-y", "-i", a.audio, "-af", full, "-ar", "48000", "-c:a", "pcm_s24le", tmp)
+        m2 = ebur128(tmp)
+        short = a.lufs - m2["I"]
+        over = max(0.0, m2["TP"] - (a.tp - 0.1))
+        if abs(short) <= 0.15 and not over:
+            break
+        gain += short
+        ceiling -= short + over
+    shutil.move(tmp, a.out)
+    m3 = ebur128(a.out)
+    print(json.dumps({"input": m0, "compressed": m1, "gain_db": round(gain, 2), "limiter_dbfs": round(ceiling, 2),
+                      "output": m3, "rendered": m2}))
+    if a.mp3:
+        meta = []
+        for kv in a.tag or []:
+            meta += ["-metadata", kv]
+        ffmpeg("-y", "-i", a.out, *meta, "-ac", "1", "-c:a", "libmp3lame", "-b:a", a.mp3_rate, a.mp3)
+        print(f"-> {a.mp3}")
+    if m3["TP"] > a.tp + 0.2 or abs(m3["I"] - a.lufs) > 0.5:
+        sys.exit(f"FAIL output {m3} misses the target I={a.lufs} TP<={a.tp}")
+
+
+# ---------------------------------------------------------------- text
+I_FORMS = {"i", "i'm", "i've", "i'd", "i'll"}
+
+
+def _core(s: str) -> str:
+    return re.sub(r"[^\w']", "", s.lower())
+
+
+ELLIPSIS = ("...", "…")
+
+
+def _starts_sentence(out: list[dict], i: int) -> bool:
+    if i == 0 or out[i - 1]["spk"] != out[i]["spk"]:
+        return True
+    return out[i - 1]["w"].endswith(PUNCT_END) and not out[i - 1]["w"].endswith(ELLIPSIS)
+
+
+def _dict_words() -> tuple[set[str], set[str]]:
+    """Lowercase and capitalized entries of the system word list (empty sets when it is missing)."""
+    p = Path("/usr/share/dict/words")
+    if not p.exists():
+        return set(), set()
+    words = p.read_text().split()
+    return {x for x in words if x[:1].islower()}, {x for x in words if x[:1].isupper()}
+
+
+def _after_ellipsis(out: list[dict], i: int) -> bool:
+    """Speech that trails off can go on or start again, so the word after "..." keeps its case."""
+    return i > 0 and out[i - 1]["spk"] == out[i]["spk"] and out[i - 1]["w"].endswith(ELLIPSIS)
+
+
+def clean_words(W: list[dict]) -> list[dict]:
+    """Clean verbatim: drop fillers and stutter repeats, keep every other word as spoken.
+
+    whisper.cpp starts each segment with a capital letter, so a capital in the middle of a
+    sentence is made lowercase when the transcript also has that word in lowercase, or when the
+    word starts a whisper segment and the system word list has it in lowercase only. Proper
+    nouns, "I", acronyms and runs of capitalized words ("Coffee Chat") keep their capitals.
+    """
+    out: list[dict] = []
+    for w in W:
+        core = _core(w["w"])
+        if core in FILLERS:
+            tail = re.sub(r"[\w'\-,]", "", w["w"])
+            if out and tail in {".", "?", "!"} and not out[-1]["w"].endswith(PUNCT_END):
+                out[-1] = {**out[-1], "w": out[-1]["w"].rstrip(",") + tail}  # "know, um." -> "know."
+            elif out and tail in ELLIPSIS and out[-1]["w"].endswith(","):
+                out[-1] = {**out[-1], "w": out[-1]["w"][:-1]}  # "She, uh... is" -> "She is"
+            continue  # "uh..." in the middle of a thought goes with its dots
+        prev = out[-1]["w"] if out else ""
+        if (out and core and core == _core(prev) and out[-1]["spk"] == w["spk"]
+                and re.fullmatch(r"[\w']+", prev)
+                and core not in {"that", "had", "no", "yeah", "very", "really", "so"}):
+            tail = w["w"][len(w["w"].rstrip(",.?!…;:")):]
+            out[-1] = {**w, "w": prev + tail, "start": out[-1]["start"]}  # "sure Sure." -> "sure."
+            continue
+        out.append(w)
+    lower_seen = {_core(w["w"]) for w in out if w["w"][:1].islower()}
+    dict_lower, dict_cap = _dict_words()
+    for i, w in enumerate(out):
+        s = w["w"]
+        if not s[:1].isupper() or s[1:2].isupper() or _starts_sentence(out, i) or _after_ellipsis(out, i):
+            continue
+        nxt = out[i + 1]["w"] if i + 1 < len(out) else ""
+        bare = s.strip(",.?!…;:\"'")
+        seg_start = w.get("seg") != out[i - 1].get("seg")
+        common = _core(s) in lower_seen or (seg_start and bare.lower() in dict_lower and bare not in dict_cap)
+        prev = out[i - 1]["w"]
+        title_run = ((nxt[:1].isupper() and _core(nxt) not in I_FORMS and s == bare)  # "Coffee Chat"
+                     or (prev[:1].isupper() and prev == prev.strip(",.?!…;:") and not _starts_sentence(out, i - 1)))
+        if _core(s) in I_FORMS or not common or title_run:
+            continue
+        out[i] = {**w, "w": s[0].lower() + s[1:]}
+    for i, w in enumerate(out):  # a sentence starts with a capital letter
+        if _starts_sentence(out, i) and w["w"][:1].islower():
+            out[i] = {**w, "w": w["w"][0].upper() + w["w"][1:]}
+    return out
+
+
+def _lines(text: str, width: int) -> list[str]:
+    if len(text) <= width:
+        return [text]
+    words = text.split()
+    best, best_score = None, 1e9
+    for i in range(1, len(words)):
+        l1, l2 = " ".join(words[:i]), " ".join(words[i:])
+        if len(l1) > width or len(l2) > width:
+            continue
+        score = abs(len(l1) - len(l2)) - (12 if words[i - 1][-1] in ",.?!;:" else 0)
+        if score < best_score:
+            best, best_score = [l1, l2], score
+    return best or [text]
+
+
+def cmd_captions(a):
+    W = clean_words(jload(a.words)["words"])
+    cues: list[dict] = []
+    cur: list[dict] = []
+
+    def text(ws):
+        s = " ".join(w["w"] for w in ws)
+        if a.names and ws and ws[0].get("turn_start"):
+            s = f"{ws[0]['spk']}: {s}"
+        return s
+
+    def flush():
+        if cur:
+            cues.append({"words": list(cur), "text": text(cur)})
+            cur.clear()
+
+    def fits(ws) -> bool:
+        return all(len(x) <= a.width for x in _lines(text(ws), a.width))
+
+    prev_spk = None
+    for w in W:
+        w = dict(w)
+        w["turn_start"] = w["spk"] != prev_spk
+        prev_spk = w["spk"]
+        if cur and (w["turn_start"] or not fits(cur + [w])
+                    or w["end"] - cur[0]["start"] > a.max_dur or w["start"] - cur[-1]["end"] > 1.2):
+            flush()
+        cur.append(w)
+        if w["w"].endswith(PUNCT_END) and len(text(cur)) >= a.width:
+            flush()
+    flush()
+    out = []
+    for i, c in enumerate(cues):
+        s = c["words"][0]["start"]
+        last = c["words"][-1]["end"]
+        # hold the cue for reading time (a.cps characters per second) while the next cue allows
+        e = min(max(last + 0.15, s + 1.0, s + len(c["text"]) / a.cps), last + 2.0)
+        if i + 1 < len(cues):
+            e = min(e, cues[i + 1]["words"][0]["start"] - 0.04)
+        lines = _lines(c["text"], a.width)
+        e = max(e, s + 0.5)
+        if i + 1 < len(cues):
+            e = min(e, cues[i + 1]["words"][0]["start"] - 0.04)  # no cue overlaps the next one
+        out.append(f"{i + 1}\n{fmt_ts(s)} --> {fmt_ts(e)}\n" + "\n".join(lines) + "\n")
+    Path(a.out).write_text("\n".join(out))
+    long_lines = sum(len(x) > a.width for c in cues for x in _lines(c["text"], a.width))
+    print(f"{len(cues)} cues, {long_lines} lines over {a.width} chars -> {a.out}")
+
+
+def load_chapters(path: str | None, map_path: str | None) -> list[dict]:
+    if not path:
+        return []
+    ch = jload(path)
+    segs = jload(map_path)["segments"] if map_path else None
+    for c in ch:
+        c["t_edit"] = map_time(c["t"], segs) if segs else c["t"]
+    ch.sort(key=lambda c: c["t_edit"])
+    if ch:
+        ch[0]["t_edit"] = 0.0
+    return ch
+
+
+def cmd_chapters(a):
+    ch = load_chapters(a.chapters, a.map)
+    for x, y in zip(ch, ch[1:], strict=False):
+        if y["t_edit"] - x["t_edit"] < 10:
+            print(f"WARN chapter '{y['title']}' starts {y['t_edit'] - x['t_edit']:.1f} s after the previous one")
+    for c in ch:
+        print(f"{fmt_ts(c['t_edit'], srt=False)} {c['title']}")
+
+
+def cmd_transcript(a):
+    W = clean_words(jload(a.words)["words"])
+    ch = load_chapters(a.chapters, a.map)
+    lines: list[str] = []
+    if a.title:
+        lines += [f"# {a.title}", ""]
+    ci = 0
+    para: list[str] = []
+    spk = None
+    count = 0
+
+    def flush(label: str | None):
+        if para:
+            lines.append((f"**{label}:** " if label else "") + " ".join(para))
+            lines.append("")
+            para.clear()
+
+    label_next = True
+    for w in W:
+        new_ch = ci < len(ch) and w["start"] >= ch[ci]["t_edit"] - 0.01
+        if w["spk"] != spk or new_ch:
+            flush(spk if label_next else None)
+            label_next = True
+            count = 0
+            while ci < len(ch) and w["start"] >= ch[ci]["t_edit"] - 0.01:
+                lines += [f"## {ch[ci]['title']}", "", f"*[{fmt_ts(ch[ci]['t_edit'], srt=False)}]*", ""]
+                ci += 1
+            spk = w["spk"]
+        elif count >= a.para_words and para and para[-1].endswith(PUNCT_END):
+            flush(spk if label_next else None)
+            label_next = False
+            count = 0
+        para.append(w["w"])
+        count += 1
+    flush(spk if label_next else None)
+    Path(a.out).write_text("\n".join(lines).rstrip() + "\n")
+    print(f"{len(W)} words, {sum(1 for x in lines if x.startswith('**'))} turns -> {a.out}")
+
+
+# ---------------------------------------------------------------- vote
+Token = tuple[str, float, float, str]  # (core, start, end, text as written)
+
+
+def _ref_tokens(path: str, segs: list[list[float]] | None) -> list[Token]:
+    """Tokens from a words JSON, or from utterances ({start_time, end_time in ms, content}).
+    With segs, original times go to the edited timeline and removed tokens are dropped."""
+    d = jload(path)
+    raw: list[Token] = []
+    if isinstance(d, dict) and "words" in d:
+        raw = [(_core(w["w"]), w["start"], w["end"], w["w"]) for w in d["words"]]
+    else:
+        for u in d if isinstance(d, list) else d.get("transaction", []):
+            t0, t1 = u["start_time"] / 1000, u["end_time"] / 1000
+            ws = u["content"].split()
+            raw += [(_core(x), t0 + (t1 - t0) * k / len(ws), t0 + (t1 - t0) * (k + 1) / len(ws), x)
+                    for k, x in enumerate(ws)]
+    out: list[Token] = []
+    for c, s, e, x in raw:
+        if not c:
+            continue
+        if segs is not None:
+            if not any(a <= (s + e) / 2 <= b for a, b, _ in segs):
+                continue
+            s, e = map_time(s, segs), map_time(e, segs)
+        out.append((c, s, e, x))
+    return out
+
+
+def _has_run(cores: list[str], run: list[str]) -> bool:
+    n = len(run)
+    return any(cores[i:i + n] == run for i in range(len(cores) - n + 1))
+
+
+def cmd_vote(a):
+    """Compare WORDS with a second transcript word by word, and let more transcripts vote.
+
+    `add`: the second transcript and at least one voter have words that WORDS lacks (a drop).
+    `change`: they agree on other words than WORDS has. `extra?`: no transcript has the words
+    that WORDS has (a hallucination, or a drop in all of them). With --map, `joint` marks a
+    difference within --joint s of an edit joint: there, a cut can have clipped a word.
+    """
+    import difflib
+
+    segs = jload(a.map)["segments"] if a.map else None
+    ours = [(_core(w["w"]), w["start"], w["end"], w["w"]) for w in jload(a.words)["words"] if _core(w["w"])]
+    second = _ref_tokens(a.ref[0], None)
+    voters = [_ref_tokens(p, None) for p in a.ref[1:]] + [_ref_tokens(p, segs) for p in a.ref_orig or []]
+    joints = [o for _, _, o in segs[1:]] if segs else []
+    sm = difflib.SequenceMatcher(None, [t[0] for t in ours], [t[0] for t in second], autojunk=False)
+    rows = []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        mine = [t for t in ours[i1:i2] if t[0] not in FILLERS]
+        theirs = [t for t in second[j1:j2] if t[0] not in FILLERS]
+        if tag == "equal" or not (mine or theirs):
+            continue
+        t0, t1 = min(t[1] for t in mine + theirs), max(t[2] for t in mine + theirs)
+        v_theirs = v_mine = 0
+        for ref in voters:
+            near = [t[0] for t in ref if t0 - a.window <= t[1] <= t1 + a.window]
+            v_theirs += bool(theirs) and _has_run(near, [t[0] for t in theirs])
+            v_mine += bool(mine) and _has_run(near, [t[0] for t in mine])
+        if theirs and v_theirs and not v_mine:
+            verdict = "add" if not mine else "change"
+        elif mine and not theirs and not v_mine:
+            verdict = "extra?"
+        else:
+            verdict = "keep"
+        near_joint = any(t0 - a.joint <= j <= t1 + a.joint for j in joints)
+        ctx = " ".join(t[3] for t in ours[max(0, i1 - 5):i1])
+        rows.append({"t": round(t0, 2), "verdict": verdict, "joint": near_joint, "ours": " ".join(t[3] for t in mine),
+                     "second": " ".join(t[3] for t in theirs), "votes": [v_theirs, v_mine], "before": ctx})
+    jdump(rows, a.out)
+    shown = [r for r in rows if r["verdict"] != "keep" or r["joint"]]
+    for r in shown:
+        print(f"{fmt_ts(r['t'], srt=False):>7} {r['verdict']:7}{' JOINT' if r['joint'] else ''}  ...{r['before'][-40:]} "
+              f"[{r['ours']}] -> [{r['second']}]  votes {r['votes']}")
+    counts: dict[str, int] = {}
+    for r in rows:
+        counts[r["verdict"]] = counts.get(r["verdict"], 0) + 1
+    print(f"{len(rows)} differences {counts}, {sum(r['joint'] for r in rows)} near a joint -> {a.out}")
+
+
+def cmd_ab(a):
+    """Blind A/B pairs: the source and the master over the same words, at one loudness, in a
+    random order. The key goes to key.json, so the listener decides before looking."""
+    import random
+
+    segs = jload(a.map)["segments"]
+    rng = random.Random(a.seed)
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    key = []
+    for n, t in enumerate(float(x) for x in a.at.split(",")):
+        seg = next((g for g in segs if g[0] <= t and t + a.len <= g[1]), None)
+        if seg is None:
+            sys.exit(f"{t}: a {a.len:.0f} s window from here crosses a cut; pick a time inside one kept segment")
+        te = seg[2] + (t - seg[0])
+        clips = {}
+        for name, path, start in (("source", a.source, t), ("master", a.master, te)):
+            trim = f"atrim=start={start:.3f}:duration={a.len},asetpts=PTS-STARTPTS,aformat=channel_layouts=mono"
+            clips[name] = (path, trim, a.lufs - ebur128(path, trim)["I"])
+        order = ["source", "master"]
+        rng.shuffle(order)
+        row: dict = {"pair": n + 1, "source_t": t, "master_t": round(te, 3)}
+        for label, name in zip("AB", order, strict=True):
+            path, trim, gain = clips[name]
+            f = out / f"pair{n + 1}-{label}.mp3"
+            ffmpeg("-y", "-i", path, "-map", "0:a:0", "-af", f"{trim},volume={gain:.2f}dB",
+                   "-c:a", "libmp3lame", "-b:a", "192k", str(f))
+            tp = ebur128(str(f))["TP"]
+            if tp > -0.5:
+                print(f"WARN {f.name} peaks at {tp} dBTP; use a lower --lufs")
+            row[label] = name
+        key.append(row)
+    jdump(key, out / "key.json")
+    print(f"{len(key)} pairs at {a.lufs} LUFS -> {out}/ (the order is in key.json)")
+
+
+def cmd_review(a):
+    """Verbatim text for an edit pass: one line per turn with its time, {low-confidence words} in braces."""
+    W = jload(a.words)["words"]
+    out, cur, spk, t0, prev_end = [], [], None, 0.0, 0.0
+    for w in W:
+        if w.get("spk") != spk or (cur and w["start"] - prev_end > a.gap):
+            if cur:
+                out.append(f"[{fmt_ts(t0, srt=False)}|{t0:.1f}] {spk}: " + " ".join(cur))
+            cur, spk, t0 = [], w.get("spk"), w["start"]
+        cur.append(f"{{{w['w']}}}" if w.get("p", 1) < a.low else w["w"])
+        prev_end = w["end"]
+    if cur:
+        out.append(f"[{fmt_ts(t0, srt=False)}|{t0:.1f}] {spk}: " + " ".join(cur))
+    Path(a.out).write_text("\n".join(out) + "\n")
+    print(f"{len(out)} turns -> {a.out}")
+
+
+# ---------------------------------------------------------------- qc
+def cmd_qc(a):
+    import librosa
+    from speechmos import dnsmos
+
+    rows = []
+    at = [float(x) for x in a.at.split(",")] if a.at else None
+    for path in a.audio:
+        m = ebur128(path)
+        db, sr, dur = frame_db(path, fps=20)
+        times = at or list(np.linspace(30, dur - 40, a.windows))
+        sig, bak, ovr = [], [], []
+        for t in times:
+            y, ysr = sf.read(path, start=int(t * sr), frames=int(a.win * sr), dtype="float32", always_2d=True)
+            y16 = librosa.resample(y.mean(1), orig_sr=ysr, target_sr=16000)
+            peak = float(np.abs(y16).max())
+            if peak < 1e-4:
+                continue
+            r = dnsmos.run(y16 / peak * 0.5, 16000)
+            sig.append(r["sig_mos"]); bak.append(r["bak_mos"]); ovr.append(r["ovrl_mos"])
+        rows.append({"file": Path(path).name, "I": m["I"], "LRA": m["LRA"], "TP": m["TP"],
+                     "floor_p5": round(float(np.percentile(db, 5)), 1),
+                     "SIG": round(float(np.mean(sig)), 3), "BAK": round(float(np.mean(bak)), 3),
+                     "OVRL": round(float(np.mean(ovr)), 3), "n": len(sig)})
+    print(f"{'file':34} {'LUFS':>6} {'LRA':>5} {'dBTP':>6} {'floor':>6} {'SIG':>6} {'BAK':>6} {'OVRL':>6}")
+    for r in rows:
+        print(f"{r['file'][:34]:34} {r['I']:6.1f} {r['LRA']:5.1f} {r['TP']:6.1f} {r['floor_p5']:6.1f} "
+              f"{r['SIG']:6.3f} {r['BAK']:6.3f} {r['OVRL']:6.3f}")
+    if a.json:
+        jdump(rows, a.json)
+
+
+# ---------------------------------------------------------------- cli
+def main():
+    ap = argparse.ArgumentParser(prog="pod", description=(__doc__ or "").split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("chunks"); p.set_defaults(fn=cmd_chunks)
+    p.add_argument("audio"); p.add_argument("turns"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--max-len", type=float, default=28.0)
+    p.add_argument("--join-gap", type=float, default=3.0, help="start a new chunk after a pause this long")
+    p.add_argument("--energy-db", type=float, default=15.0)
+
+    p = sub.add_parser("words"); p.set_defaults(fn=cmd_words)
+    p.add_argument("chunks"); p.add_argument("-o", "--out", required=True); p.add_argument("--prompt")
+
+    p = sub.add_parser("holes"); p.set_defaults(fn=cmd_holes)
+    p.add_argument("words"); p.add_argument("turns"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--names"); p.add_argument("--ignore", help="labels that are not speech, comma separated")
+    p.add_argument("--pad", type=float, default=0.25, help="seconds each word covers on each side")
+    p.add_argument("--min-len", type=float, default=1.2)
+    p.add_argument("--ref", help="a second transcript: JSON list of {start_time, end_time, content}, ms")
+    p.add_argument("--ref-min-words", type=int, default=4)
+    p.add_argument("--ref-recall", type=float, default=0.5)
+    p.add_argument("--clips", help="folder for a 16 kHz clip of each hole"); p.add_argument("--audio")
+    p.add_argument("--clip-pad", type=float, default=0.6)
+
+    p = sub.add_parser("fill"); p.set_defaults(fn=cmd_fill)
+    p.add_argument("words"); p.add_argument("holes"); p.add_argument("fill", help="words.json of the clips")
+    p.add_argument("-o", "--out", required=True); p.add_argument("--margin", type=float, default=0.3)
+    p.add_argument("--ref", help="reference transcript (as for holes) that decides between base and clip")
+    p.add_argument("--min-gain", type=float, default=0.1, help="score margin the clip needs to replace the base")
+
+    p = sub.add_parser("speakers"); p.set_defaults(fn=cmd_speakers)
+    p.add_argument("words"); p.add_argument("turns"); p.add_argument("--names"); p.add_argument("-o", "--out")
+
+    p = sub.add_parser("fix"); p.set_defaults(fn=cmd_fix)
+    p.add_argument("words"); p.add_argument("fixes"); p.add_argument("-o", "--out", required=True)
+
+    p = sub.add_parser("mix"); p.set_defaults(fn=cmd_mix)
+    p.add_argument("clean"); p.add_argument("noisy"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--atten", type=float, default=24.0)
+
+    p = sub.add_parser("level"); p.set_defaults(fn=cmd_level)
+    p.add_argument("audio"); p.add_argument("turns"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--names"); p.add_argument("--report")
+    p.add_argument("--ignore", help="labels to treat as no speech (after --names), comma separated")
+    p.add_argument("--target", type=float, help="LUFS for every speaker (default: the loudest speaker)")
+    p.add_argument("--turn-weight", type=float, default=0.6, help="0 = one gain per speaker")
+    p.add_argument("--turn-range", type=float, default=4.0, help="max dB a turn moves from its speaker gain")
+    p.add_argument("--smooth", type=float, default=0.08, help="gain smoothing window, s")
+
+    p = sub.add_parser("pauses"); p.set_defaults(fn=cmd_pauses)
+    p.add_argument("audio"); p.add_argument("words"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--max-pause", type=float, default=1.0); p.add_argument("--keep", type=float, default=0.7)
+    p.add_argument("--energy-db", type=float, default=15.0)
+
+    p = sub.add_parser("cut"); p.set_defaults(fn=cmd_cut)
+    p.add_argument("audio"); p.add_argument("words"); p.add_argument("--remove", nargs="+", required=True)
+    p.add_argument("-o", "--out", required=True); p.add_argument("--words-out", required=True)
+    p.add_argument("--map-out", required=True); p.add_argument("--xfade", type=float, default=0.02)
+    p.add_argument("--snap", type=float, default=0.06)
+
+    p = sub.add_parser("master"); p.set_defaults(fn=cmd_master)
+    p.add_argument("audio"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--lufs", type=float, default=-16.0); p.add_argument("--tp", type=float, default=-1.5)
+    p.add_argument("--highpass", type=float, default=70.0)
+    p.add_argument("--comp-above", type=float, default=5.0, help="compressor threshold, dB above input LUFS")
+    p.add_argument("--ratio", type=float, default=2.5)
+    p.add_argument("--mp3"); p.add_argument("--mp3-rate", default="128k")
+    p.add_argument("--tag", action="append", help="ID3 tag key=value, repeatable")
+
+    p = sub.add_parser("captions"); p.set_defaults(fn=cmd_captions)
+    p.add_argument("words"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--width", type=int, default=42); p.add_argument("--max-dur", type=float, default=6.0)
+    p.add_argument("--no-names", dest="names", action="store_false")
+    p.add_argument("--cps", type=float, default=17.0, help="reading speed for the cue hold time")
+
+    p = sub.add_parser("transcript"); p.set_defaults(fn=cmd_transcript)
+    p.add_argument("words"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--chapters"); p.add_argument("--map"); p.add_argument("--title")
+    p.add_argument("--para-words", type=int, default=140)
+
+    p = sub.add_parser("vote"); p.set_defaults(fn=cmd_vote)
+    p.add_argument("words"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--ref", action="append", required=True,
+                   help="transcript on the same timeline as WORDS; the first one is the second opinion, more vote")
+    p.add_argument("--ref-orig", action="append", help="voter on the original timeline (needs --map)")
+    p.add_argument("--map", help="timemap.json from cut, when WORDS is on the edited timeline")
+    p.add_argument("--window", type=float, default=3.0, help="seconds around a difference to search a voter")
+    p.add_argument("--joint", type=float, default=0.5)
+
+    p = sub.add_parser("ab"); p.set_defaults(fn=cmd_ab)
+    p.add_argument("source"); p.add_argument("master"); p.add_argument("--map", required=True)
+    p.add_argument("--at", required=True, help="start times on the source timeline, comma separated")
+    p.add_argument("--len", type=float, default=30.0); p.add_argument("--lufs", type=float, default=-24.0)
+    p.add_argument("--seed", type=int, default=0); p.add_argument("-o", "--out", required=True)
+
+    p = sub.add_parser("review"); p.set_defaults(fn=cmd_review)
+    p.add_argument("words"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--low", type=float, default=0.4, help="mark words below this whisper probability")
+    p.add_argument("--gap", type=float, default=2.0, help="start a new line after a pause this long")
+
+    p = sub.add_parser("chapters"); p.set_defaults(fn=cmd_chapters)
+    p.add_argument("chapters"); p.add_argument("--map")
+
+    p = sub.add_parser("qc"); p.set_defaults(fn=cmd_qc)
+    p.add_argument("audio", nargs="+"); p.add_argument("--at", help="window start times, s, comma separated")
+    p.add_argument("--windows", type=int, default=24); p.add_argument("--win", type=float, default=9.01)
+    p.add_argument("--json")
+
+    a = ap.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

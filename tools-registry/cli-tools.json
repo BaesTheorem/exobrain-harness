@@ -328,6 +328,14 @@
     "notes": "Status-aware job-listing dedup across Job Listings/ and Archive/. Indexes ~331 notes by frontmatter type: job-listing, reports status/reapply/date_added so the Re-Apply on Repost table can be applied instead of blanket-skipping. --stats shows status counts and every reapply:true watchlist employer."
   },
   {
+    "name": "deep-filter",
+    "command": "deep-filter-0.5.6-aarch64-apple-darwin -D -o <outdir> <in48k.wav>",
+    "repo_dir": "~/Documents/tools-dl/deepfilternet",
+    "source": "installed",
+    "added": "2026-12-15",
+    "notes": "GitHub release v0.5.6 binary (aarch64, ad-hoc signed). Always pass -D (compensate delay), or the output lags the input. Writes <outdir>/<same name>.wav as int16 at 48 kHz. Full strength sounds processed. Limit the attenuation with its own --atten-lim-db flag, or mix the noisy input back afterwards with podcast/bin/pod mix --atten 24. On one voice recording, DNSMOS gave SIG 3.27 / BAK 3.50 / OVRL 2.74 at a 24 dB limit, SIG 3.30 at 18 dB, and SIG 3.10 / OVRL 2.78 at full strength; 24 dB was the balance chosen, not the top score."
+  },
+  {
     "name": "defuddle",
     "command": "npx defuddle-cli parse <url> -m",
     "repo_dir": "",
