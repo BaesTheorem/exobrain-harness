@@ -127,6 +127,9 @@ def cmd_add(a: argparse.Namespace) -> int:
     if not v:
         print(f"The geocoder did not find '{a.address}'.")
         return 1
+    if v.get("existing"):
+        print(f"Already in the list as {v['id']}: {V.label(v)}. Nothing added.")
+        return 0
     print(f"Added {v['id']}: {V.label(v)} ({v['lat']}, {v['lon']}). Next: wifi-scout scan {v['id']}")
     return 0
 

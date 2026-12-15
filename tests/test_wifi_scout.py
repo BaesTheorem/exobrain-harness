@@ -287,6 +287,27 @@ def test_find_and_home_point():
     assert venues.venue_id("Bluebird Coffee", 39.1226, -94.5105) == venues.venue_id("Bluebird Coffee", 39.12261, -94.51049)
 
 
+
+def _branch(vid, name, address, lat, lon):
+    return {"id": vid, "name": name, "kind": "cafe", "lat": lat, "lon": lon, "address": address}
+
+
+def test_find_folds_accents_and_keeps_every_branch_of_a_chain():
+    vs = {v["id"]: v for v in (_branch("a", "Café Corazón", "110 Southwest Boulevard", 39.0904, -94.5852),
+                                _branch("b", "Café Corazón", "1721 Westport Rd", 39.0500, -94.6064),
+                                _branch("c", "Café Corazón", "5911 Main Street", 39.0201, -94.5875))}
+    assert {v["id"] for v in venues.find("Cafe Corazon", vs)} == {"a", "b", "c"}
+    assert {v["id"] for v in venues.find("Cafe Corazn", vs)} == {"a", "b", "c"}   # the near-name path keeps all three
+
+
+def test_add_returns_the_known_venue_at_the_same_address(monkeypatch):
+    known = _branch("caf-coraz-n-553b", "Café Corazón", "110 Southwest Boulevard", 39.090396, -94.585236)
+    venues.save({known["id"]: known})
+    monkeypatch.setattr(venues, "geocode", lambda _a: (39.090404, -94.585029, "110 SOUTHWEST BLVD, KANSAS CITY, MO, 64108"))
+    v = venues.add_manual("Café Corazón Crossroads", "110 Southwest Blvd, Kansas City, MO")
+    assert v is not None and v["id"] == "caf-coraz-n-553b" and v["existing"]
+    assert list(venues.load()) == ["caf-coraz-n-553b"]
+
 # ---------------------------------------------------------------- testimony
 
 @pytest.mark.parametrize("text,tags", [

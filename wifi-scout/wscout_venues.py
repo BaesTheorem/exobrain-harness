@@ -410,6 +410,7 @@ def discover_overture(lat: float, lon: float, radius_m: float) -> tuple[list[dic
 
 
 def add_manual(name: str, address: str, kind: str = "cafe", website: str = "") -> dict | None:
+    """Add one venue by hand. When the list already has the place (same_place), return that record and add nothing."""
     hit = geocode(address)
     if not hit:
         return None
@@ -418,6 +419,9 @@ def add_manual(name: str, address: str, kind: str = "cafe", website: str = "") -
          "lat": round(lat, 6), "lon": round(lon, 6), "address": matched, "city": "", "website": website,
          "brand": "", "osm": "", "tags": {}, "source": "manual", "added": iso()}
     venues = load()
+    known = next((o for o in venues.values() if same_place(o, v)), None)
+    if known is not None:
+        return {**known, "existing": True}
     venues[v["id"]] = v
     save(venues)
     return v
@@ -443,19 +447,23 @@ def set_closed(venue_id: str, how: str | None) -> dict | None:
 
 def find(query: str, venues: dict[str, dict]) -> list[dict]:
     """Venues that match a query: the exact id, then all the words of the query, then near names."""
-    q = query.strip().lower()
-    if q in venues:
-        return [venues[q]]
+    if query.strip().lower() in venues:
+        return [venues[query.strip().lower()]]
+    # Accents fold away on both sides, so "Cafe Corazon" finds "Café Corazón".
+    q = _plain(query.strip())
     words = [w for w in re.split(r"[^a-z0-9]+", q) if w]
     hits = []
     for v in venues.values():
-        hay = re.sub(r"[^a-z0-9]+", " ", f"{v['name']} {v.get('address', '')} {v['id']} {v['kind']}".lower().replace("'", ""))
+        hay = re.sub(r"[^a-z0-9]+", " ", _plain(f"{v['name']} {v.get('address', '')} {v['id']} {v['kind']}"))
         if words and all(w in hay for w in words):
             hits.append(v)
     if hits:
         return sorted(hits, key=lambda v: (len(v["name"]), v["id"]))
-    names = {v["name"].lower(): v for v in venues.values()}
-    return [names[n] for n in difflib.get_close_matches(q, list(names), n=5, cutoff=0.6)]
+    # Branches of a chain share a name, so the near-name match keeps every venue with that name.
+    names: dict[str, list[dict]] = {}
+    for v in venues.values():
+        names.setdefault(_plain(v["name"]), []).append(v)
+    return [v for n in difflib.get_close_matches(q, list(names), n=5, cutoff=0.6) for v in names[n]]
 
 
 def label(v: dict) -> str:
