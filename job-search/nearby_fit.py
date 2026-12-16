@@ -590,6 +590,7 @@ def ask(prompt: str, system_file: Path, model: str, effort: str | None, timeout:
         cmd += ["--effort", effort]
     env = {k: v for k, v in os.environ.items() if k not in DROP_ENV}
     env["MIST_UNATTENDED"] = "1"
+    env["FORCE_PROMPT_CACHING_5M"] = "1"  # calls come back to back
     try:
         p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, env=env,
                            cwd=tempfile.gettempdir(), check=False)

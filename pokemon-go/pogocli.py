@@ -1422,6 +1422,7 @@ def notify(msg: str, link: str = "console", sound: str = "Purr") -> None:
 
 def cmd_inbox(a: argparse.Namespace) -> None:
     os.environ["MIST_UNATTENDED"] = "1"  # headless runner; the guard hook covers anything spawned from here
+    os.environ["FORCE_PROMPT_CACHING_5M"] = "1"  # calls come back to back
     dirs = [Path(d).expanduser() for d in a.dir] if a.dir else DEFAULT_INBOXES
     if ICLOUD_INBOX in dirs:
         ICLOUD_INBOX.mkdir(parents=True, exist_ok=True)  # shows up in Files on the phone as iCloud Drive/Pokemon GO

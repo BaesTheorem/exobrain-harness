@@ -93,7 +93,7 @@ CLAUDE_TIMEOUT = 600
 # The session this starts is unattended, so the harness guard hook
 # (.claude/hooks/guard-unattended.py) applies: no instruction-file writes, no
 # persistence shells, whatever a leaguemate's message convinced the model of.
-UNATTENDED_ENV = {**os.environ, "MIST_UNATTENDED": "1"}
+UNATTENDED_ENV = {**os.environ, "MIST_UNATTENDED": "1", "FORCE_PROMPT_CACHING_5M": "1"}
 FRAME = HARNESS / "security" / "bin" / "mist-frame"
 
 

@@ -137,6 +137,7 @@ def system_prompt(cfg: dict[str, Any], agent: Agent) -> str:
 def agent_env() -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "MIST_"))}
     env["MIST_UNATTENDED"] = "1"
+    env["FORCE_PROMPT_CACHING_5M"] = "1"  # calls come back to back
     env["MCP_TOOL_TIMEOUT"] = str(35 * 60 * 1000)  # ask_client may wait up to 30 min
     return env
 

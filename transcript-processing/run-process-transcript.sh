@@ -9,6 +9,9 @@ source "$SCRIPT_DIR/config.sh"
 # instruction-file writes and persistence shells for this session. Transcripts
 # are other people's speech, so a fooled model here is the case it exists for.
 export MIST_UNATTENDED=1
+# The calls of one run come back to back (98% of the gaps are under 5 min), so a
+# 5-minute cache write (1.25x the input price) costs less than a 1-hour one (2x).
+export FORCE_PROMPT_CACHING_5M=1
 
 LOG_DIR="$EXOBRAIN_LOG_DIR"
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)

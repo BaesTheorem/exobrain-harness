@@ -155,7 +155,7 @@ def opus_review(ev: dict) -> dict:
     try:
         r = subprocess.run([claude, "-p", prompt, "--model", REVIEW_MODEL, "--permission-mode", "bypassPermissions"],
                            capture_output=True, text=True, timeout=REVIEW_TIMEOUT, check=False,
-                           cwd=HARNESS, env={**os.environ, "MIST_UNATTENDED": "1"})
+                           cwd=HARNESS, env={**os.environ, "MIST_UNATTENDED": "1", "FORCE_PROMPT_CACHING_5M": "1"})
     except (OSError, subprocess.SubprocessError) as exc:
         return {"verdict": "HOLD", "reason": f"review did not finish: {str(exc)[:160]}"}
     return parse_verdict(r.stdout or "")

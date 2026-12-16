@@ -171,7 +171,7 @@ def run_claude(m: Meeting, packet: Path, note_path: Path, timeout: int = 1800) -
                  "--add-dir", str(note_path.parent.parent), "--add-dir", str(Path.home() / "Exobrain"),
                  "--no-session-persistence", _preamble() + prompt],
                 stdout=fh, stderr=subprocess.STDOUT, timeout=timeout, cwd=str(HARNESS),
-                env={**os.environ, "MIST_UNATTENDED": "1"},
+                env={**os.environ, "MIST_UNATTENDED": "1", "FORCE_PROMPT_CACHING_5M": "1"},
             )
     except (subprocess.TimeoutExpired, FileNotFoundError) as e:
         with log.open("a") as fh:

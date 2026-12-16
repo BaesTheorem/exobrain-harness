@@ -57,6 +57,9 @@ fi
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 # Unattended: the guard hook (.claude/hooks/guard-unattended.py) applies.
 export MIST_UNATTENDED=1
+# The calls of one run come back to back (98% of the gaps are under 5 min), so a
+# 5-minute cache write (1.25x the input price) costs less than a 1-hour one (2x).
+export FORCE_PROMPT_CACHING_5M=1
 
 # launchd fires missed jobs the instant the Mac wakes, before Wi-Fi and DNS are
 # back. See scripts/wait-for-network.sh for the history.

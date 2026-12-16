@@ -252,7 +252,7 @@ def _geocode_with_claude(timeout: int = 900) -> bool:
                         "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
                         "--no-session-persistence", preamble + prompt],
                        capture_output=True, timeout=timeout, cwd=str(HERE),
-                       env={**os.environ, "MIST_UNATTENDED": "1"})
+                       env={**os.environ, "MIST_UNATTENDED": "1", "FORCE_PROMPT_CACHING_5M": "1"})
     except (subprocess.TimeoutExpired, FileNotFoundError) as e:
         print(f"geocode: claude run failed ({type(e).__name__}: {e}); no geocodes this pass", file=sys.stderr)
         return False

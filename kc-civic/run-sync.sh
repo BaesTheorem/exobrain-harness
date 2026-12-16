@@ -10,6 +10,9 @@
 # ~/Documents and exits 126.
 set -uo pipefail
 export MIST_UNATTENDED=1
+# The calls of one run come back to back (98% of the gaps are under 5 min), so a
+# 5-minute cache write (1.25x the input price) costs less than a 1-hour one (2x).
+export FORCE_PROMPT_CACHING_5M=1
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
