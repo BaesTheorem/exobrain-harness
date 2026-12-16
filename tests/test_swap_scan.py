@@ -171,3 +171,27 @@ def test_playoff_units_come_from_a_fresh_leverage_run(tmp_path):
     assert swap_scan.playoff_units_cached(cache) == 19.0
     stale = cache.stat().st_mtime + swap_scan.LEVERAGE_MAX_AGE + 60
     assert swap_scan.playoff_units_cached(cache, now=stale) == swap_scan.PLAYOFF_UNITS, "a stale run is ignored"
+
+
+def test_playoff_horizon_counts_only_open_weeks_we_play(tmp_path):
+    """2026-12-16: in week 15, on the first-round bye, the horizon still held week 15."""
+    missing = tmp_path / "none.json"
+    assert swap_scan.playoff_units_cached(missing) == swap_scan.PLAYOFF_UNITS
+    assert swap_scan.playoff_units_cached(missing, week=15, idle={15}) == pytest.approx(10.7 + 11.7)
+    assert swap_scan.playoff_units_cached(missing, week=16) == pytest.approx(10.7 + 11.7)
+    assert swap_scan.playoff_units_cached(missing, week=17) == pytest.approx(11.7)
+    cache = tmp_path / "leverage.json"
+    cache.write_text('{"weight": {"14": 1.0, "15": 1.5, "16": 8.0, "17": 9.5}}')
+    assert swap_scan.playoff_units_cached(cache, week=15, idle={15}) == 17.5
+    assert swap_scan.playoff_games(15, {15}) == 2 and swap_scan.playoff_games(13, set()) == 3
+
+
+def test_idle_playoff_weeks_reads_a_bye_and_not_an_unbuilt_week():
+    sched = [
+        {"matchupPeriodId": 14, "home": {"teamId": 12}},                        # a regular-season idle week
+        {"matchupPeriodId": 15, "home": {"teamId": 12}},                        # the first-round bye
+        {"matchupPeriodId": 15, "home": {"teamId": 5}, "away": {"teamId": 11}},
+        {"matchupPeriodId": 16, "home": {"teamId": 3}, "away": {"teamId": 12}},
+    ]
+    assert swap_scan.idle_playoff_weeks(sched, 12) == {15}
+    assert swap_scan.idle_playoff_weeks(sched, 5) == set()

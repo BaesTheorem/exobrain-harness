@@ -473,7 +473,8 @@ def swap_gate_event(st: dict) -> dict | None:
     if scan is None:
         return None
     gate = float(scan.get("gate", 20.0))
-    games_left = int(scan.get("remaining_weeks") or 0) + PLAYOFF_WEEKS
+    # swap-scan counts the playoff games we still play (a bye week is not one, 2026-12-16)
+    games_left = int(scan.get("remaining_weeks") or 0) + int(scan.get("playoff_games", PLAYOFF_WEEKS))
     pairs: list[dict] = []
     for row in scan.get("swaps", []):
         if row.get("pending_drop"):
