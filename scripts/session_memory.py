@@ -724,6 +724,10 @@ How to decide, idea by idea (the Zettelkasten method: integrate, do not append):
 7. Resolve an open-thread zettel when the session closed it. Create an open thread only for work someone must pick up, with what is left to do.
 0-8 creates per session is normal; a long build session may earn more. Most sessions should UPDATE more than they CREATE."""
 
+# Claude Code reads one cache switch for each model family (checked in CLI 2.1.348).
+CACHE_FAMILIES = ("OPUS", "FABLE", "SONNET", "HAIKU", "MYTHOS")
+
+
 def run_claude(prompt: str, label: str) -> dict | None:
     env = dict(os.environ)
     env["MIST_UNATTENDED"] = "1"
@@ -731,6 +735,11 @@ def run_claude(prompt: str, label: str) -> dict | None:
     for k in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET",
               "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_PID"):
         env.pop(k, None)
+    # One API call per run, so no later call reads a cache write. Uncached
+    # input bills at 1x the input price; a 1-hour cache write bills at 2x
+    # (token audit 2026-12-15: $533 of writer cache writes in 30 days).
+    for family in CACHE_FAMILIES:
+        env[f"DISABLE_PROMPT_CACHING_{family}"] = "1"
     prompt = SENTINEL + "\n" + prompt
     cmd = ["claude", "-p", "--output-format", "json", "--tools", "", "--setting-sources", ""]
     if os.environ.get("SESSION_MEMORY_MODEL"):

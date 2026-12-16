@@ -151,6 +151,22 @@ def test_coverage_prefers_latest_note_for_session(sm):
     assert sm.existing_coverage("zzz") == (None, None)
 
 
+def test_run_claude_turns_off_the_prompt_cache(sm, monkeypatch):
+    """One call per run: a cache write is never read, so the writer runs uncached."""
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(cmd=cmd, env=kw["env"])
+        return type("R", (), {"returncode": 1, "stderr": "stop here", "stdout": ""})()
+
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "parent")
+    monkeypatch.setattr(sm.subprocess, "run", fake_run)
+    assert sm.run_claude("prompt", "t") is None
+    env = seen["env"]
+    assert all(env[f"DISABLE_PROMPT_CACHING_{f}"] == "1" for f in ("OPUS", "FABLE", "SONNET", "HAIKU"))
+    assert env["MIST_UNATTENDED"] == "1" and "CLAUDE_CODE_SESSION_ID" not in env
+
+
 def test_write_skips_trivial_and_covered_without_calling_the_model(sm, tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(sm, "run_claude", lambda prompt, label: calls.append(label) or None)
