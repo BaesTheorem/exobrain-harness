@@ -9,4 +9,12 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UV="${UV:-$HOME/.local/bin/uv}"
 cd "$HERE"
-exec "$UV" run --no-project --quiet --python 3.12 --with patchright python -m evsync "$@"
+UVRUN=("$UV" run --no-project --quiet --python 3.12 --with patchright)
+# uv looks patchright up on pypi.org at each run. With no network that lookup
+# fails before evsync starts (exit 2 at the 17:50 run on 2026-12-15), so use the
+# cached copy when pypi.org does not answer. evsync's lanes treat offline as a
+# deferral.
+if ! /usr/bin/curl -s -m 5 -o /dev/null -I https://pypi.org/simple/patchright/; then
+  UVRUN+=(--offline)
+fi
+exec "${UVRUN[@]}" python -m evsync "$@"
