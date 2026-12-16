@@ -307,6 +307,8 @@ def scan(api, args) -> dict:
     pool = [p for p in pool if p["id"] not in adds]
 
     ours = {wk: lineup(mine, wk) for wk in po_weeks}
+    if week > reg_weeks:    # the bracket is set: the cached pre-bracket bye odds are history (2026-12-16)
+        bye = None
     out: dict = {
         "week": week, "weights": w, "weeks_played": played, "bye": bye,
         "notes": [n for n in (pending_note,
