@@ -5,16 +5,54 @@
 # This shim exits unless today's weekday (0=Sunday..6=Saturday) is in the
 # list, then hands off to the wrapper unchanged. "*" means any day.
 #
+# A day written D>C (for example 2>3) is a run on day D with a catch-up on day
+# C: on day C the routine runs only when the wrapper's marker does not show
+# that day D's run finished. The wrapper leaves the marker unstamped after a
+# transient failure and never runs outside its window, so before this a
+# Tuesday evening with no network lost the week's fantasy-tuesday run
+# (2026-12-15: api.anthropic.com unreachable at 18:00, 20:00 and 22:05). The
+# plist needs fires on day C too.
+#
 # Invoke it as `/bin/bash <this file> ...` in the plist, never `/bin/sh`: under
 # launchd, /bin/sh could not read this script inside ~/Documents (exit 126,
 # nothing logged) while /bin/bash, which holds Full Disk Access on this Mac
 # for exactly this reason, runs it fine (2026-09-07).
+#
+# ROUTINE_GUARD_NOW (epoch seconds) and ROUTINE_ONTIME (the wrapper) exist for
+# tests/test_routine_guard.py.
 DAYS="$1"; shift
-today="$(date +%w)"
+NOW="${ROUTINE_GUARD_NOW:-$(date +%s)}"
+ONTIME="${ROUTINE_ONTIME:-/Users/alexhedtke/Documents/mist-console/run-routine-ontime.sh}"
+today="$(date -r "$NOW" +%w)"
+log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
+
+run=""
 case ",$DAYS," in
-  *",*,"*|*",$today,"*) ;;
-  *) echo "[$(date '+%Y-%m-%d %H:%M:%S')] SKIP $1. Not a scheduled weekday ($today not in $DAYS)."; exit 0 ;;
+  *",*,"*) run=yes ;;
 esac
+set -f   # a bare * in the list must not expand to file names
+for d in $(echo "$DAYS" | tr ',' ' '); do
+  [ -n "$run" ] && break
+  case "$d" in
+    "$today"|"$today>"*) run=yes ;;
+    *">$today")
+      due_day="${d%%>*}"
+      back=$(( (today - due_day + 7) % 7 ))
+      due="$(date -r $(( NOW - back * 86400 )) +%Y-%m-%d)"
+      last="$(cat "$HOME/.mist/routine-markers/$1.lastrun" 2>/dev/null)"
+      if [ "$last" = "$due" ] || [ "$last" = "$(date -r "$NOW" +%Y-%m-%d)" ]; then
+        log "SKIP $1. Catch-up day; the run due $due finished (last finished run: $last)."
+        exit 0
+      fi
+      log "CATCH-UP $1. The run due $due did not finish (last finished run: ${last:-none})."
+      run=yes ;;
+  esac
+done
+set +f
+if [ -z "$run" ]; then
+  log "SKIP $1. Not a scheduled weekday ($today not in $DAYS)."
+  exit 0
+fi
 # A lineup run with nothing locking in the next 27 hours is skipped before the
 # model starts (lineup-precheck exits 3); any other result runs the routine.
 case "$1" in
@@ -25,4 +63,4 @@ case "$1" in
       exit 0
     fi ;;
 esac
-exec /bin/bash /Users/alexhedtke/Documents/mist-console/run-routine-ontime.sh "$@"
+exec /bin/bash "$ONTIME" "$@"

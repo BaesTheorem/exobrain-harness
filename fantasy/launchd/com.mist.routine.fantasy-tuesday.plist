@@ -9,7 +9,8 @@
 		<string>/Users/alexhedtke/.local/bin/mist-launch</string>
 		<string>/bin/bash</string>
 		<string>/Users/alexhedtke/Documents/Exobrain harness/fantasy/bin/routine-guard</string>
-		<string>2</string>
+		<!-- Tuesday, with a Wednesday catch-up when Tuesday's run did not finish (routine-guard). -->
+		<string>2&gt;3</string>
 		<string>fantasy-tuesday</string>
 		<string>18:00</string>
 		<string>23:30</string>
@@ -45,6 +46,30 @@
 			<integer>5</integer>
 			<key>Weekday</key>
 			<integer>2</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
+			<integer>18</integer>
+			<key>Minute</key>
+			<integer>0</integer>
+			<key>Weekday</key>
+			<integer>3</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
+			<integer>20</integer>
+			<key>Minute</key>
+			<integer>0</integer>
+			<key>Weekday</key>
+			<integer>3</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
+			<integer>22</integer>
+			<key>Minute</key>
+			<integer>5</integer>
+			<key>Weekday</key>
+			<integer>3</integer>
 		</dict>
 	</array>
 	<!-- Login Items shows the job under this app instead of its executable's name;
