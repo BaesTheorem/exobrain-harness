@@ -41,6 +41,8 @@ INVARIANTS:
 - No token refresh. The CLI owns the OAuth token; a 401 ends the run with
   exit 2 and a log line, and the next run reads the refreshed token.
 - The API key is never read, set or sent. This is the plan's own allowance.
+- Each successful usage read appends one line to USAGE_LOG, and a failed
+  write of that line never stops the run.
 """
 
 from __future__ import annotations
@@ -51,6 +53,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -67,6 +70,10 @@ CLAIM_RESULTS = ("reset", "already_used", "not_limited", "cooldown", "ineligible
 FALLBACK_CLI_VERSION = "2.1.310"
 LOG = os.path.expanduser("~/Library/Logs/exobrain/limit-reset.log")
 STATE = os.path.expanduser("~/.claude/channels/limit-reset/state.json")
+# One line per successful usage read: the meter history that the Console's
+# rate-util.json (newest value only) does not keep. bin/traces cost gives the
+# API-equivalent USD for the same days, so the two can be compared.
+USAGE_LOG = os.path.expanduser("~/.claude/channels/limit-reset/usage.jsonl")
 CLAUDE_JSON = os.path.expanduser("~/.claude.json")
 NOTIFY = os.path.expanduser("~/Documents/Exobrain harness/mist-voice/bin/mist-notify")
 USAGE_PAGE = "https://claude.ai/settings/usage"
@@ -261,8 +268,26 @@ def parse_status(data: dict) -> dict:
     }
 
 
+def record_usage(data: dict, now: float | None = None) -> None:
+    """Append the utilization of each window to USAGE_LOG. A failed write is
+    logged and never stops the read that called it."""
+    row: dict = {"ts": round(now if now is not None else time.time(), 1)}
+    for w in WINDOWS:
+        block = _block(data, w)
+        if block:
+            row[w] = {"utilization": block.get("utilization"), "resets_at": block.get("resets_at")}
+    try:
+        os.makedirs(os.path.dirname(USAGE_LOG), exist_ok=True)
+        with open(USAGE_LOG, "a") as f:
+            f.write(json.dumps(row) + "\n")
+    except OSError as exc:
+        _log(f"usage log write failed: {exc}")
+
+
 def read_status() -> dict:
-    return parse_status(_request(USAGE_PATH))
+    data = _request(USAGE_PATH)
+    record_usage(data)
+    return parse_status(data)
 
 
 # --- policy ------------------------------------------------------------------

@@ -17,6 +17,12 @@ _loader.exec_module(lr)
 NOW = 1_800_000_000.0
 
 
+@pytest.fixture(autouse=True)
+def _no_real_usage_log(monkeypatch, tmp_path):
+    """A test that reaches read_status must never append to the real meter history."""
+    monkeypatch.setattr(lr, "USAGE_LOG", str(tmp_path / "usage.jsonl"))
+
+
 def _iso(ts):
     import datetime as dt
     return dt.datetime.fromtimestamp(ts, dt.timezone.utc).isoformat()
@@ -209,3 +215,28 @@ def test_date_only_anytime_grant_is_used_the_day_before():
 def test_timed_expiry_keeps_the_short_window():
     s = _status(grants=[_grant("t", requires_limit=False, ends=NOW + 20 * 3600)])
     assert lr.decide(s, NOW, 6.0) == ("none", None)
+
+
+def test_read_status_records_each_window_of_a_usage_read(monkeypatch, tmp_path):
+    log = tmp_path / "usage.jsonl"
+    monkeypatch.setattr(lr, "USAGE_LOG", str(log))
+    data = {"seven_day": {"utilization": 42.5, "resets_at": "2026-12-23T23:00:00Z"},
+            "seven_day_opus": {"utilization": 10.0, "resets_at": None}, "cedar_ember": {}}
+    monkeypatch.setattr(lr, "_request", lambda *a, **k: data)
+    assert lr.read_status()["windows"]["seven_day"]["utilization"] == 42.5
+    lr.read_status()
+    rows = [json.loads(x) for x in log.read_text().splitlines()]
+    assert len(rows) == 2
+    assert rows[0]["seven_day"] == {"utilization": 42.5, "resets_at": "2026-12-23T23:00:00Z"}
+    assert rows[0]["seven_day_opus"]["utilization"] == 10.0
+    assert "seven_day_sonnet" not in rows[0] and isinstance(rows[0]["ts"], float)
+
+
+def test_a_usage_log_that_cannot_be_written_does_not_stop_the_read(monkeypatch, tmp_path):
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    monkeypatch.setattr(lr, "USAGE_LOG", str(blocker / "usage.jsonl"))
+    monkeypatch.setattr(lr, "LOG", str(tmp_path / "log"))
+    monkeypatch.setattr(lr, "_request", lambda *a, **k: {"seven_day": {"utilization": 1.0}})
+    assert lr.read_status()["windows"]["seven_day"]["utilization"] == 1.0
+    assert "usage log write failed" in (tmp_path / "log").read_text()
