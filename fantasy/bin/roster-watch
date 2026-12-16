@@ -193,13 +193,20 @@ def gain_text(ev: dict) -> str:
     11 units to 74 and 84, and the same 1.46-a-game Montgomery-for-Vele gap
     bannered as "+66.3 pts" one day and "+241.1 pts" the next. The gate
     scales the same way, so pass or fail did not change, but the total read
-    as real points to Alex and to the Opus review."""
+    as real points to Alex and to the Opus review.
+
+    The total is the gain's share of the horizon times the games left, so a
+    backup QB priced on a fifth of the games is not credited with all of them
+    (2026-12-16: "+18 pts over the 3 games left" for Mayfield over Rattler,
+    where swap-scan priced 0.17 of the playoff games). swap-scan now counts
+    its horizon in games, which makes that share the gain itself."""
     gain, gate, weeks = float(ev["gain"]), float(ev.get("gate") or 0), float(ev.get("weeks") or 0)
     if weeks <= 0:
         return f"+{gain:.1f} on the swap-scan horizon (gate +{gate:.1f})"
     out = f"+{gain / weeks:.2f} pts a game over {ev.get('drop') or 'the drop'} (gate {gate / weeks:.2f})"
     if ev.get("games"):
-        out += f", about {gain / weeks * ev['games']:+.0f} pts over the {ev['games']} games left"
+        horizon = float(ev.get("horizon") or weeks)
+        out += f", about {gain / horizon * ev['games']:+.0f} pts over the {ev['games']} games left"
     return out
 
 
@@ -475,6 +482,7 @@ def swap_gate_event(st: dict) -> dict | None:
     gate = float(scan.get("gate", 20.0))
     # swap-scan counts the playoff games we still play (a bye week is not one, 2026-12-16)
     games_left = int(scan.get("remaining_weeks") or 0) + int(scan.get("playoff_games", PLAYOFF_WEEKS))
+    horizon = float(scan.get("horizon") or 0)
     pairs: list[dict] = []
     for row in scan.get("swaps", []):
         if row.get("pending_drop"):
@@ -485,7 +493,7 @@ def swap_gate_event(st: dict) -> dict | None:
             if float(c["gain"]) < gate:
                 continue
             pairs.append({"drop": row["drop"], "drop_pos": row["pos"], "add": c["add"],
-                          "weeks": float(row.get("weeks") or 0), "games": games_left,
+                          "weeks": float(row.get("weeks") or 0), "games": games_left, "horizon": horizon,
                           "add_rate": c.get("add_rate"), "drop_rate": row.get("drop_rate"),
                           "add_pos": c["pos"], "avail": c["avail"], "gain": float(c["gain"]),
                           "owned": c["owned"], "trend": c["trend"], "flags": c.get("flags") or []})

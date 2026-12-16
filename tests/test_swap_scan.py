@@ -138,15 +138,17 @@ def test_a_backup_qb_is_priced_on_the_weeks_he_starts():
     ros = roster() + [r("Bench QB", "QB", 20, 12.0, 200.0)]
     out = swap_scan.scan(5, ros, pool(), position_max={"QB": 4}, backup_weeks={"QB": 2})
     qb = {s["drop"]: s for s in out["swaps"]}["Bench QB"]
-    # two starter byes plus the measured 13% injury share (2026-10-15), in horizon units
-    want = round(2 + swap_scan.BACKUP_START_REG * 9 + swap_scan.BACKUP_START_PO * swap_scan.PLAYOFF_UNITS, 1)
+    # two starter byes plus the measured 13% injury share (2026-10-15), in regular-week
+    # units, then put in games like the rest of the horizon (2026-12-16)
+    scale = 12 / (9 + swap_scan.PLAYOFF_UNITS)
+    want = round(scale * (2 + swap_scan.BACKUP_START_REG * 9 + swap_scan.BACKUP_START_PO * swap_scan.PLAYOFF_UNITS), 3)
     assert qb["weeks"] == want and out["remaining_weeks"] == 9
     free = next(c for c in qb["candidates"] if c["add"] == "Free QB")
     # priced on the backup's weeks, not the season: a fraction of the full-horizon gap
     full = (free["add_rate"] - qb["drop_rate"]) * out["horizon"]
     assert free["gain"] == pytest.approx((free["add_rate"] - qb["drop_rate"]) * want, abs=0.2)
     assert free["gain"] < full / 3, "a backup upgrade is priced on the weeks he starts"
-    assert out["horizon"] == 9 + swap_scan.PLAYOFF_UNITS
+    assert out["horizon"] == 12 == out["games"], "9 regular weeks and 3 playoff weeks are 12 games"
     assert {s["drop"]: s for s in out["swaps"]}["Bench WR"]["weeks"] == out["horizon"], "skill drops keep the full horizon"
 
 
@@ -159,7 +161,7 @@ def test_the_gate_does_not_choke_in_the_last_regular_season_weeks():
     small = r("Small WR", "WR", 20, 6.5, 108.0)   # about +0.5 a game over the bench WR
     out = swap_scan.scan(13, roster(), [*pool(), small], position_max={"WR": 8, "TE": 3, "QB": 4})
     cands = {c["add"]: c for c in {s["drop"]: s for s in out["swaps"]}["Bench WR"]["candidates"]}
-    assert out["remaining_weeks"] == 1 and out["horizon"] > 20
+    assert out["remaining_weeks"] == 1 and out["horizon"] == 4, "week 14 and the three playoff weeks"
     assert cands["Hot WR"]["gain"] >= out["gate"], "a real upgrade in week 13 must still clear"
     assert cands["Small WR"]["gain"] < out["gate"], "a swap under the per-game gate fails at any horizon"
 
@@ -183,7 +185,7 @@ def test_playoff_horizon_counts_only_open_weeks_we_play(tmp_path):
     cache = tmp_path / "leverage.json"
     cache.write_text('{"weight": {"14": 1.0, "15": 1.5, "16": 8.0, "17": 9.5}}')
     assert swap_scan.playoff_units_cached(cache, week=15, idle={15}) == 17.5
-    assert swap_scan.playoff_games(15, {15}) == 2 and swap_scan.playoff_games(13, set()) == 3
+    assert swap_scan.playoff_games_left(15, {15}) == 2 and swap_scan.playoff_games_left(13, set()) == 3
 
 
 def test_idle_playoff_weeks_reads_a_bye_and_not_an_unbuilt_week():
@@ -195,3 +197,56 @@ def test_idle_playoff_weeks_reads_a_bye_and_not_an_unbuilt_week():
     ]
     assert swap_scan.idle_playoff_weeks(sched, 12) == {15}
     assert swap_scan.idle_playoff_weeks(sched, 5) == set()
+
+
+def test_the_leverage_scale_does_not_reach_the_gain():
+    """2026-12-16: with the bye nearly safe, season_sim's unit (the mean regular week
+    left) went to almost 0, weeks 16-17 read 285 units, and a 5.9-a-game swap showed
+    "+287 pts". The weights only split the games now: the same swap at either scale
+    is the same points over the same games, and the same PASS."""
+    small = r("Small WR", "WR", 20, 6.5, 108.0)
+    normal = swap_scan.scan(15, roster(), [*pool(), small], {"WR": 8, "TE": 3, "QB": 4},
+                            playoff_units=10.7 + 11.7, playoff_games=2)
+    collapsed = swap_scan.scan(15, roster(), [*pool(), small], {"WR": 8, "TE": 3, "QB": 4},
+                               playoff_units=121.7 + 163.2, playoff_games=2)
+    for out in (normal, collapsed):
+        assert out["horizon"] == 2 and out["gate"] == 2.0, "two games left, 1.0 a game"
+    hot = [{c["add"]: c for c in {s["drop"]: s for s in out["swaps"]}["Bench WR"]["candidates"]}["Hot WR"]
+           for out in (normal, collapsed)]
+    assert hot[0]["gain"] == hot[1]["gain"] == pytest.approx((hot[0]["add_rate"] - 5.9) * 2, abs=0.3)
+    verdict = [{c["add"]: c["gain"] >= out["gate"] for s in out["swaps"] for c in s["candidates"]}
+               for out in (normal, collapsed)]
+    assert verdict[0] == verdict[1] and verdict[0]["Hot WR"] and not verdict[0]["Small WR"]
+
+
+def test_no_game_left_scores_no_swap():
+    """With no title game left, a 0 gate would pass every swap (found 2026-12-16)."""
+    for out in (swap_scan.scan(18, roster(), pool(), {}),
+                swap_scan.scan(17, roster(), pool(), {}, playoff_units=0.0, playoff_games=0)):
+        assert out["games"] == 0 and out["swaps"] == []
+    assert swap_scan.scan(17, roster(), pool(), {})["swaps"], "positive control: the final itself is a game"
+
+
+def test_a_playoff_loss_ends_the_title_games():
+    sched = [{"matchupPeriodId": 15, "home": {"teamId": 12}, "winner": "UNDECIDED"},
+             {"matchupPeriodId": 16, "home": {"teamId": 3}, "away": {"teamId": 12}, "winner": "HOME"},
+             {"matchupPeriodId": 17, "home": {"teamId": 12}, "away": {"teamId": 9}, "winner": "UNDECIDED"}]
+    assert swap_scan.idle_playoff_weeks(sched, 12) == {15, 17}, "the bye, and the week after the semifinal loss"
+    sched[1]["winner"] = "AWAY"
+    assert swap_scan.idle_playoff_weeks(sched, 12) == {15}, "a win keeps the final"
+    sched[1]["winner"] = "UNDECIDED"
+    assert swap_scan.idle_playoff_weeks(sched, 12) == {15}, "an undecided game is still alive"
+
+
+def test_cache_weights_survive_a_certain_bye_and_a_post_season_run(tmp_path):
+    cache = tmp_path / "leverage.json"
+    # a certain bye: week 15 comes out a hair under 0; the measured split of 16-17 is kept
+    cache.write_text('{"weight": {"14": 1.0, "15": -0.02, "16": 120.0, "17": 160.0}}')
+    w, src = swap_scan.playoff_weights_cached(cache, week=13)
+    assert src == "season_sim --leverage" and w == {15: 0.0, 16: 120.0, 17: 160.0}
+    # after week 14 season_sim has no regular week to divide by and writes None
+    cache.write_text('{"weight": {"15": null, "16": null, "17": null}}')
+    w, src = swap_scan.playoff_weights_cached(cache, week=15, idle={15})
+    assert src == "default" and w == {16: 10.7, 17: 11.7}
+    assert swap_scan.PLAYOFF_UNITS == pytest.approx(sum(swap_scan.PLAYOFF_WEEK_UNITS.values())), \
+        "the literal research/rule_backtests.py reads must match the split"

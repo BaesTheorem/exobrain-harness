@@ -140,6 +140,18 @@ def test_gain_text_is_per_game_and_ignores_the_leverage_scale(rw):
     assert "horizon" in rw.mod.gain_text({"gain": 5.0, "gate": 2.0})
 
 
+def test_gain_text_credits_a_backup_only_his_share_of_the_games(rw):
+    """2026-12-16: Mayfield for Rattler read "+18 pts over the 3 games left", the
+    5.9-a-game gap times every game, where swap-scan priced the backup on 0.17 of
+    them. The banner total now follows swap-scan's own share."""
+    ev = {"drop": "Spencer Rattler", "games": 2, "horizon": 2.0, "gate": 2.0, "weeks": 0.34, "gain": 2.0}
+    text = rw.mod.gain_text(ev)
+    assert text.startswith("+5.88 pts a game over Spencer Rattler (gate 5.88)")
+    assert "about +2 pts over the 2 games left" in text
+    skill = {**ev, "weeks": 2.0, "gain": 11.8}   # a skill drop is priced on every game: control
+    assert "about +12 pts over the 2 games left" in rw.mod.gain_text(skill)
+
+
 def test_stream_event_uses_its_slot_and_drop(rw):
     ev = {"kind": "stream_gate", "slot": "K", "add": "Chase McLaughlin", "avail": "FA", "drop": "Wil Lutz",
           "ours": "Wil Lutz", "why": "offense implied 6+ higher"}

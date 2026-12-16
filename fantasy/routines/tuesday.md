@@ -74,9 +74,11 @@ Follow `fantasy/routines/COMMON.md` first. If today is not Tuesday, stop.
 3. **Waivers.** Priority resets weekly, so never hoard it; but a claim still
    has to clear the gate. **Start with `fantasy/bin/swap-scan`**
    (Alex, 2026-09-20: actively monitor for these): it prices every
-   bench-for-wire swap as `(add - drop) x horizon` (the regular-season weeks
-   left plus weeks 15-17 at their `--leverage` weight, about 24 more) against
-   a gate of 2.5 points a game, and marks the ones that clear it, with position maximums
+   bench-for-wire swap as `(add - drop) x horizon`, the horizon counted in
+   games we still play (regular-season weeks left plus the playoff weeks that
+   are not our bye or after a playoff loss; the `--leverage` weights only split
+   those games, since 2026-12-16), against a gate of 1.0 point a game (2.5
+   until the 2026-10-15 backtest), and marks the ones that clear it, with position maximums
    applied (WR sits at 8/8 since the Bateman add, so a WR add needs a WR
    drop), never a second QB or TE, with Sleeper's 24-hour adds (`heat`, the
    national wire) and the volume flags beside each candidate, and the bye

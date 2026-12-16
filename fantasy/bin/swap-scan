@@ -61,6 +61,17 @@ INVARIANTS
   the starter's remaining byes plus his measured chance of missing time
   (BACKUP_START_REG a regular week, BACKUP_START_PO of the playoff units),
   capped at the horizon; the whole gap is priced on those weeks.
+- **The horizon is counted in games (2026-12-16).** The leverage weights
+  are title value per point over the mean regular-season week left, and
+  that mean goes to zero once the bye is safe: on 2026-12-08 week 14 was
+  the only regular week left and nearly decided, so weeks 16 and 17 read
+  122 and 163 units, the horizon 285, and a 5.9-a-game swap "+287 pts".
+  The weights now only split the games: every week's weight is scaled so
+  that the games we still play average 1, the horizon is that game count,
+  and a gain is points over those games. Pass or fail does not move (gain
+  and gate scale together); a backup's weeks scale with them. A playoff
+  week we do not play (our bye, or any week after a playoff loss) is not a
+  game, and with no game left no swap is scored.
 
     swap-scan [--gate 20] [--top 3] [--json]
 """
@@ -91,7 +102,7 @@ REG_SEASON_END = 14
 # predicted sign right 80% of the time; the gate is for points, so it is 1.0.
 GATE_PER_GAME = 1.0
 PLAYOFF_WEEK_UNITS = {15: 2.0, 16: 10.7, 17: 11.7}   # each playoff week in regular-week units (--leverage 2026-10-14)
-PLAYOFF_UNITS = sum(PLAYOFF_WEEK_UNITS.values())   # 24.4: weeks 15-17 seen from the regular season
+PLAYOFF_UNITS = 24.4                  # sum of PLAYOFF_WEEK_UNITS; a literal because research/rule_backtests.py parses it
 LEVERAGE_CACHE = FANTASY / ".cache" / "leverage.json"
 LEVERAGE_MAX_AGE = 8 * 86400          # older than a Tuesday cycle: fall back to PLAYOFF_UNITS
 ONE_OF = {"QB", "TE"}                 # never a second one on the roster
@@ -164,7 +175,7 @@ def scan(week: int, roster: list[dict], pool: list[dict], position_max: dict[str
          volume: dict[str, dict] | None = None, gate_per_game: float = GATE_PER_GAME, top: int = 3,
          committed: set[str] | None = None, claimed: set[str] | None = None,
          backup_weeks: dict[str, int] | None = None,
-         playoff_units: float = PLAYOFF_UNITS) -> dict:
+         playoff_units: float = PLAYOFF_UNITS, playoff_games: int | None = None) -> dict:
     """Pure: rows in, ranked swaps out. `games` is pro-team abbrev -> games played;
     `committed` is the normalized names already listed as a DROP in a pending claim;
     `claimed` is the normalized names already listed as an ADD in a pending claim;
@@ -173,12 +184,21 @@ def scan(week: int, roster: list[dict], pool: list[dict], position_max: dict[str
     The whole gap is priced on the drop's weeks. (2026-10-15: pricing the add
     on the full horizon against a backup QB's few starts valued dropping the
     approved QB bridge for a bench WR at +200 the same hour; a bench add does
-    not play every week either, so the symmetric gap stays.)"""
+    not play every week either, so the symmetric gap stays.)
+
+    `playoff_units` is the open playoff weeks in regular-week units and
+    `playoff_games` how many they are (default: every playoff week from
+    `week` on). Everything is then put in games: see the module docstring."""
     games, heat, volume = games or {}, heat or {}, volume or {}
     committed = committed or set()
     claimed = claimed or set()
     remaining = max(REG_SEASON_END - week, 0)
-    horizon = round(remaining + playoff_units, 1)
+    if playoff_games is None:
+        playoff_games = playoff_games_left(week, set())
+    n_games = remaining + playoff_games
+    raw = remaining + playoff_units
+    scale = n_games / raw if n_games and raw > 0 else 0.0   # regular-week units -> games
+    horizon = round(raw * scale, 3)   # 3 places: in games, 0.1 is up to 30% of a backup's share
     bench = [p for p in roster if p["slotId"] == BENCH]
     held: dict[str, int] = {}
     for p in roster:
@@ -194,12 +214,12 @@ def scan(week: int, roster: list[dict], pool: list[dict], position_max: dict[str
 
     def weeks_for(pos: str) -> float:
         if pos in ONE_OF and pos in starting:
-            return round(min(horizon, backup_weeks.get(pos, 0) + BACKUP_START_REG * remaining
-                             + BACKUP_START_PO * playoff_units), 1)
+            return round(min(horizon, scale * (backup_weeks.get(pos, 0) + BACKUP_START_REG * remaining
+                                               + BACKUP_START_PO * playoff_units)), 3)
         return horizon
 
     results = []
-    for drop in bench:
+    for drop in bench if n_games else []:   # no game left: nothing to gain, and a 0 gate would pass anything
         weeks = weeks_for(drop["pos"])
         scored = []
         for c in pool:
@@ -210,7 +230,7 @@ def scan(week: int, roster: list[dict], pool: list[dict], position_max: dict[str
             scored.append({
                 "add": c["name"], "pos": c["pos"], "avail": c["avail"], "team": c.get("team"),
                 "owned": round(float(c.get("owned") or 0), 1), "trend": round(float(c.get("trend") or 0), 1),
-                "add_rate": round(c["rate"], 2), "gain": round((c["rate"] - drop["rate"]) * weeks, 1),
+                "add_rate": round(c["rate"], 2), "gain": round((c["rate"] - drop["rate"]) * weeks, 3),
                 "heat": heat.get(vkey(c), 0), "flags": flags,
                 "role": bool({"BUY", "ROLE-UP"} & set(flags)),
                 "snap": (v.get("last") or {}).get("snap"), "tgt_share": (v.get("last") or {}).get("tgt_share"),
@@ -223,8 +243,9 @@ def scan(week: int, roster: list[dict], pool: list[dict], position_max: dict[str
                         "pending_drop": norm(drop["name"]) in committed, "weeks": weeks,
                         "candidates": scored[:top]})
     return {"week": week, "remaining_weeks": remaining, "playoff_units": playoff_units,
+            "playoff_games": playoff_games, "games": n_games, "scale": round(scale, 4),
             "horizon": horizon, "gate_per_game": gate_per_game,
-            "gate": round(gate_per_game * horizon, 1), "held": held,
+            "gate": round(gate_per_game * horizon, 3), "held": held,
             "position_max": position_max, "swaps": results}
 
 
@@ -295,48 +316,65 @@ def pending_names(api: Espn) -> tuple[set[str], set[str]]:
         return set(), set()
 
 
-def playoff_units_cached(path: Path = LEVERAGE_CACHE, now: float | None = None,
-                         week: int = 0, idle: set[int] | frozenset[int] = frozenset()) -> float:
-    """The playoff weeks still open, in regular-week units: weeks from `week`
-    on that are not in `idle` (our bye, read from the schedule). The weights
-    come from the last `season_sim.py --leverage` run, or PLAYOFF_WEEK_UNITS
-    when there is none from this Tuesday cycle. Found 2026-12-16: in week 15,
-    on the first-round bye, the horizon still counted week 15 at 2 units, and a
-    week the team does not play is worth nothing."""
+def playoff_weights_cached(path: Path = LEVERAGE_CACHE, now: float | None = None, week: int = 0,
+                           idle: set[int] | frozenset[int] = frozenset()) -> tuple[dict[int, float], str]:
+    """(open playoff week -> weight in regular-week units, source). Open: from
+    `week` on and not in `idle` (a bye or a week after our playoff loss, from
+    the schedule). Found 2026-12-16: in week 15, on the first-round bye, the
+    horizon still counted week 15. The weights come from the last
+    `season_sim.py --leverage` run, or PLAYOFF_WEEK_UNITS when there is none
+    from this Tuesday cycle or it has no playoff weight (after week 14 the
+    regular-week mean it divides by is gone and it writes None)."""
     import time  # noqa: PLC0415
 
-    def open_sum(weight: dict[int, float]) -> float:
-        return sum(v for k, v in weight.items() if k > REG_SEASON_END and k >= week and k not in idle)
+    def open_weeks(weight: dict[int, float]) -> dict[int, float]:
+        return {k: v for k, v in sorted(weight.items()) if k in PLAYOFF_WEEK_UNITS and k >= week and k not in idle}
 
-    fallback = open_sum(PLAYOFF_WEEK_UNITS)
+    fallback = (open_weeks(PLAYOFF_WEEK_UNITS), "default")
     try:
         if (now or time.time()) - path.stat().st_mtime > LEVERAGE_MAX_AGE:
             return fallback
         raw = json.loads(path.read_text()).get("weight") or {}
-        weight = {int(k): float(v) for k, v in raw.items() if v is not None}
-        if not any(v > 0 for k, v in weight.items() if k > REG_SEASON_END):
+        # A week the simulation says is worth nothing (a certain bye) can come out a hair under 0.
+        weight = {int(k): max(float(v), 0.0) for k, v in raw.items() if v is not None}
+        found = open_weeks(weight)
+        if set(found) != set(fallback[0]) or (found and sum(found.values()) <= 0):
             return fallback
-        return open_sum(weight)
+        return found, "season_sim --leverage"
     except (OSError, ValueError, TypeError):
         return fallback
 
 
-def playoff_games(week: int, idle: set[int]) -> int:
-    """Playoff games we still play: the weeks from `week` on, less our byes."""
+def playoff_units_cached(path: Path = LEVERAGE_CACHE, now: float | None = None,
+                         week: int = 0, idle: set[int] | frozenset[int] = frozenset()) -> float:
+    """The open playoff weeks summed, in regular-week units."""
+    return sum(playoff_weights_cached(path, now, week, idle)[0].values())
+
+
+def playoff_games_left(week: int, idle: set[int]) -> int:
+    """Playoff games we still play for the title: the weeks from `week` on, less `idle`."""
     return sum(1 for wk in PLAYOFF_WEEK_UNITS if wk >= week and wk not in idle)
 
 
 def idle_playoff_weeks(schedule: list[dict], team_id: int) -> set[int]:
-    """Playoff weeks the schedule already shows us without an opponent (a bye).
-    A week ESPN has not built yet is not idle: until the bracket says so, we play."""
-    idle = set()
+    """Playoff weeks that are not a title game for us: a week the schedule
+    shows us without an opponent (a bye), and every week after a playoff game
+    we lost (the bracket is single elimination). A week ESPN has not built yet
+    is not idle: until the schedule says otherwise, we play."""
+    idle, lost = set(), None
     for m in schedule:
         wk = int(m.get("matchupPeriodId") or 0)
         if wk <= REG_SEASON_END:
             continue
         home, away = (m.get("home") or {}).get("teamId"), (m.get("away") or {}).get("teamId")
-        if team_id in (home, away) and (home is None or away is None):
+        if team_id not in (home, away):
+            continue
+        if home is None or away is None:
             idle.add(wk)
+        elif m.get("winner") in ("HOME", "AWAY") and m["winner"] != ("HOME" if home == team_id else "AWAY"):
+            lost = wk if lost is None else min(lost, wk)
+    if lost is not None:
+        idle |= {wk for wk in PLAYOFF_WEEK_UNITS if wk > lost}
     return idle
 
 
@@ -349,9 +387,18 @@ def api_team_id(api: Espn, r: dict) -> int | None:
 
 def render(out: dict, holes: list[dict], heat_ok: bool, volume_ok: bool) -> int:
     week, remaining, gate, horizon = out["week"], out["remaining_weeks"], out["gate"], out["horizon"]
-    print(f"Swap scan -- week {week}, {remaining} regular-season weeks remain (weeks {week + 1}-{REG_SEASON_END}) "
-          f"+ open playoff weeks at {out['playoff_units']:.1f} regular-week units = horizon {horizon:g}; "
-          f"gate +{gate:g} pts ({out['gate_per_game']:g} a game)")
+    reg = (f"{remaining} regular-season weeks left (weeks {week + 1}-{REG_SEASON_END})" if remaining
+           else "regular season over")
+    pw = out.get("playoff_weights") or {}
+    split = ", ".join(f"week {wk} {v * out['scale']:.2f}" for wk, v in pw.items())
+    print(f"Swap scan -- week {week}, {reg}, {out['playoff_games']} playoff games left; "
+          f"horizon {horizon:g} games, gate +{gate:g} pts ({out['gate_per_game']:g} a game)")
+    if split:
+        reg_w = f"a regular week {out['scale']:.2f}; " if remaining else ""
+        print(f"  each game weighted by its title value, the games averaging 1 ({reg_w}{split}; "
+              f"weights: {out.get('weights_source', '?')})")
+    if not out["games"]:
+        print("  no title game left for us: nothing to score")
     print("  rate = ros_rate: before week 5 half ESPN rest-of-season proj per game left, half weekly proj; "
           "from week 5 0.45 weekly proj + 0.35 that prior + 0.20 PPG over games played")
     full = [f"{pos} {out['held'].get(pos, 0)}/{cap}" for pos, cap in out["position_max"].items()
@@ -362,7 +409,7 @@ def render(out: dict, holes: list[dict], heat_ok: bool, volume_ok: bool) -> int:
     for r in out["swaps"]:
         dflags = f"  [{' '.join(r['drop_flags'])}]" if r["drop_flags"] else ""
         spent = "  PENDING DROP: already spent in a claim or trade, not a free drop" if r.get("pending_drop") else ""
-        backup = f"  BACKUP: priced on {r['weeks']} start(s), not {horizon:g}" if r["weeks"] != horizon else ""
+        backup = f"  BACKUP: priced on {r['weeks']:.2f} start(s), not {horizon:g}" if r["weeks"] != horizon else ""
         print(f"  DROP {r['drop']:<22} {r['pos']:<4} rate {r['drop_rate']}/wk{dflags}{spent}{backup}")
         for c in r["candidates"]:
             gain = float(c["gain"])
@@ -371,13 +418,13 @@ def render(out: dict, holes: list[dict], heat_ok: bool, volume_ok: bool) -> int:
             if c.get("pending_add"):
                 flag = "CLMD"   # already in a pending claim of ours
             role = f"  snap {100 * c['snap']:.0f}% tgt {100 * c['tgt_share']:.0f}%" if c.get("snap") is not None and c.get("tgt_share") is not None else ""
-            print(f"    {flag} +{gain:>6.1f}  {c['add']:<24} {c['pos']:<4} {c['avail']:<3} rate {c['add_rate']:<6} "
+            print(f"    {flag} +{gain:>6.2f}  {c['add']:<24} {c['pos']:<4} {c['avail']:<3} rate {c['add_rate']:<6} "
                   f"own {c['owned']}% ({c['trend']:+})  heat {c['heat']:>6}{role}  {' '.join(c['flags'])}")
         print()
     if best is None:
         print("  no eligible swap on the board")
     else:
-        print(f"  best swap on the board: {best:+.1f} vs a +{gate:g} gate -- "
+        print(f"  best swap on the board: {best:+.2f} vs a +{gate:g} gate -- "
               f"{'GATE MET' if best >= gate else 'gate not met, stand pat'}")
     print("  ROLE = the add carries a volume signal (BUY or ROLE-UP) the projection may not price yet: the gate's"
           "\n  second condition, which is read by hand. heat = Sleeper adds in the last 24 hours, the national wire.")
@@ -412,14 +459,16 @@ def main() -> int:
     heat = sleeper_heat(api.season, week)
     volume = load_volume(api.season)
     idle = idle_playoff_weeks(api.league("mMatchup").get("schedule") or [], t["id"]) if week > REG_SEASON_END else set()
-    units = args.playoff_units if args.playoff_units is not None else playoff_units_cached(week=week, idle=idle)
+    weights, source = playoff_weights_cached(week=week, idle=idle)
+    units = args.playoff_units if args.playoff_units is not None else sum(weights.values())
     committed, claimed = pending_names(api)
     out = scan(week, roster, pool, position_max, games, heat, volume, args.gate_per_game, args.top,
                committed=committed, claimed=claimed, backup_weeks=backup_weeks(api, roster, week),
-               playoff_units=units)
+               playoff_units=units, playoff_games=playoff_games_left(week, idle))
+    out["playoff_weights"] = weights
+    out["weights_source"] = source if args.playoff_units is None else "--playoff-units"
     holes = bye_holes(api, roster, week)
     out["bye_holes"] = holes
-    out["playoff_games"] = playoff_games(week, idle)
     if args.json:
         json.dump(out, sys.stdout, indent=2, default=str)
         return 0

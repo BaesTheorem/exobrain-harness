@@ -105,7 +105,8 @@ autonomously; you decide, act, and record. Work from the harness directory
    reason to change a rule; a rule changes only when its reasoning failed.
 7. Yardsticks: a home league is about 80% luck, so judge process. The
    exchange rates are measured, not quoted: a claim must clear the waiver
-   gate in `swap-scan` (2.5 points a game over the horizon), a lineup swap
+   gate in `swap-scan` (1.0 point a game over the games left; 2.5 until the
+   2026-10-15 backtest), a lineup swap
    must reach `d_net` +1 in `espn check`, and a week's weight in title odds
    comes from `season_sim.py --leverage`. (The research yardstick "+0.7%
    title odds per point a week" is retired: playbook *Corrections ledger*,
