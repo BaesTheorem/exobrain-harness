@@ -811,14 +811,20 @@ def print_leverage(lev, as_json):
           f"{lev['pf_point']['title'] * 100:.4f} title points.\n")
     print("| Week | Opponent | A win is worth (bye) | (title) | Title per point | Points per 1% win | Weight |")
     print("|---|---|---|---|---|---|---|")
+
+    def wt(w) -> str:   # None once the regular season is over: no regular week to divide by
+        return "-" if lev["weight"].get(w) is None else f"{lev['weight'][w]:.1f}"
+
     for w, v in lev["weeks"].items():
         ppw = f"{v['points_per_win_pct']:.1f}" if v["points_per_win_pct"] else "-"
         print(f"| {w} | {v['opp']} | {v['win_bye'] * 100:.1f} | {v['win_title'] * 100:.1f} | "
-              f"{v['title_per_point'] * 100:.3f}% | {ppw} | {lev['weight'][w]:.1f} |")
+              f"{v['title_per_point'] * 100:.3f}% | {ppw} | {wt(w)} |")
     for w, v in lev["playoff_per_point"].items():
-        print(f"| {w} | playoffs | - | - | {v * 100:.3f}% | - | {lev['weight'][w]:.1f} |")
+        print(f"| {w} | playoffs | - | - | {v * 100:.3f}% | - | {wt(w)} |")
     print("\nWeight = title value of a point that week over the mean regular-season week: "
-          "the per-week multiplier for valuing a player's rest of season.")
+          "the per-week multiplier for valuing a player's rest of season. Once the regular season "
+          "is over there is no regular week to divide by and the weight shows -; the title per "
+          "point column still holds.")
 
 
 def main():

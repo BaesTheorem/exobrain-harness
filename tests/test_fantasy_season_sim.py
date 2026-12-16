@@ -234,3 +234,17 @@ def test_record_line_does_the_arithmetic():
     line = ss.record_line(games, actuals, 1, [{"p_win": 0.75}, {"p_win": 0.7}])
     assert "Now 1-1" in line and "1.4 (0 to 2 possible)" in line
     assert "2.5-1.5 over 4 games" in line
+
+
+def test_leverage_report_after_the_regular_season(capsys):
+    """2026-12-16: with every regular week played, there is no regular week to
+    divide by, every weight is None, and the report crashed on `None:.1f` after
+    it wrote the cache, so the Tuesday step exited 1. The playoff title per point
+    still has to come out."""
+    teams, games = league()
+    actuals = {w: {t: 120.0 + t for t in teams} for w in range(1, REG + 1)}
+    lev = ss.leverage(teams, games, REG, actuals, ME, 2000, 25.0, 8.0, 9)
+    assert lev["weeks"] == {} and all(v is None for v in lev["weight"].values())
+    ss.print_leverage(lev, False)
+    out = capsys.readouterr().out
+    assert f"| {REG + 3} | playoffs |" in out and "| - |" in out
