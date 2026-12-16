@@ -166,6 +166,7 @@ def test_source_filter_keeps_matching_sessions_only(runs):
     assert [r["key"] for r in res["rows"]] == ["console: multi-turn chats"]
     assert res["total"]["usd"] == pytest.approx(21.5)
     assert res["total"]["runs"] == 1
+    assert res["unpriced"] == {}
 
 
 def test_unknown_by_is_refused(runs):

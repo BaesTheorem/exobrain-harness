@@ -196,19 +196,16 @@ def _load_sources(con: duckdb.DuckDBPyConnection, bodies: Mapping[str, str]) -> 
         con.executemany("INSERT INTO src VALUES (?, ?, ?)", out)
 
 
-def _load_prices(con: duckdb.DuckDBPyConnection, rates: Rates) -> dict[str, int]:
+def _load_prices(con: duckdb.DuckDBPyConnection, rates: Rates) -> None:
     con.execute("CREATE OR REPLACE TEMP TABLE price (m VARCHAR, r_in DOUBLE, r_out DOUBLE, r_w5 DOUBLE, "
                 "r_w1 DOUBLE, r_cr DOUBLE)")
-    unpriced, priced = {}, []
-    for model, n in con.execute("SELECT m, count(*) FROM calls GROUP BY m").fetchall():
+    priced = []
+    for (model,) in con.execute("SELECT DISTINCT m FROM calls").fetchall():
         r = rate_for(model, rates)
-        if r is None:
-            unpriced[model] = n
-        else:
+        if r is not None:
             priced.append((model, *r))
     if priced:
         con.executemany("INSERT INTO price VALUES (?, ?, ?, ?, ?, ?)", priced)
-    return unpriced
 
 
 def cost(con: duckdb.DuckDBPyConnection, start: datetime, end: datetime, rates: Rates,
@@ -222,7 +219,8 @@ def cost(con: duckdb.DuckDBPyConnection, start: datetime, end: datetime, rates: 
         raise ValueError(f"by must be one of {', '.join(BY)}")
     _load_calls(con, start, end)
     _load_sources(con, bodies)
-    unpriced = _load_prices(con, rates)
+    _load_prices(con, rates)
+    keep = "?::VARCHAR IS NULL OR coalesce(s.cls, 'unattributed') LIKE ?"
     rows = con.execute(f"""
         SELECT {DIM[by]} AS key, count(DISTINCT c.session_id) AS runs, count(*) AS calls,
           sum(c.inp) AS input, sum(c.outp) AS output, sum(c.cr) AS cache_read,
@@ -232,7 +230,7 @@ def cost(con: duckdb.DuckDBPyConnection, start: datetime, end: datetime, rates: 
           sum(c.w5 * coalesce(p.r_w5, 0) + c.w1 * coalesce(p.r_w1, 0)) / 1e6 AS usd_cache_write,
           sum(c.cr * coalesce(p.r_cr, 0)) / 1e6 AS usd_cache_read
         FROM calls c LEFT JOIN src s USING (session_id) LEFT JOIN price p USING (m)
-        WHERE ?::VARCHAR IS NULL OR coalesce(s.cls, 'unattributed') LIKE ?
+        WHERE {keep}
         GROUP BY 1""", [source, source]).fetchall()
     cols = [d[0] for d in con.description]
     out = []
@@ -249,9 +247,11 @@ def cost(con: duckdb.DuckDBPyConnection, start: datetime, end: datetime, rates: 
     for row in out:
         row["share"] = row["usd"] / total if total else None
     out.sort(key=(lambda r: r["key"]) if by in SORT_BY_KEY else (lambda r: -r["usd"]))
-    runs = con.execute("SELECT count(DISTINCT c.session_id) FROM calls c LEFT JOIN src s USING (session_id) "
-                       "WHERE ?::VARCHAR IS NULL OR coalesce(s.cls, 'unattributed') LIKE ?",
-                       [source, source]).fetchone()
+    runs = con.execute(f"SELECT count(DISTINCT c.session_id) FROM calls c LEFT JOIN src s USING (session_id) "
+                       f"WHERE {keep}", [source, source]).fetchone()
+    unpriced = dict(con.execute(
+        f"SELECT c.m, count(*) FROM calls c LEFT JOIN src s USING (session_id) LEFT JOIN price p USING (m) "
+        f"WHERE p.m IS NULL AND ({keep}) GROUP BY 1 ORDER BY 1", [source, source]).fetchall())
     return {
         "start": start.isoformat(), "end": end.isoformat(), "by": by, "source": source,
         "total": {"usd": total, "calls": sum(r["calls"] for r in out), "runs": runs[0] if runs else 0},
