@@ -5,6 +5,8 @@
     traces build [--full] [--progress]          load changed archive files into data/traces.duckdb
     traces baseline [--end DATE] [--days N] [--save] [--json]
                                                 metrics for [END - N days, END), local midnight
+    traces cost [--end DATE] [--days N] [--by source|group|model|effort|ctx|day] [--source LIKE] [--json]
+                                                API-equivalent USD per source of each call
     traces sql "SELECT ..."                     read-only query, printed as a table
     traces nightly                              archive + build; banner and Discord DM on failure
     traces sample --name NAME [--end DATE] [--days N] [--seed S]
@@ -31,6 +33,7 @@ HARNESS = HERE.parent
 BASELINES = HERE / "data" / "baselines"
 BUILD_RUNS = HERE / "data" / "build-runs.jsonl"
 LOG = Path.home() / "Library" / "Logs" / "exobrain" / "traces.log"
+ROUTINES = Path.home() / ".claude" / "scheduled-tasks"
 
 
 def git_state() -> dict:
@@ -60,6 +63,25 @@ def cmd_baseline(args: argparse.Namespace) -> int:
         out.write_text(json.dumps(m, indent=2, default=str) + "\n")
         print(f"saved {out}", file=sys.stderr)
     print(json.dumps(m, indent=2, default=str) if args.json else trace_db.render(m))
+    return 0
+
+
+def load_rates() -> dict[str, list[float]]:
+    """The price table of bin/claude-spend, so both tools price a token the same way."""
+    out = subprocess.run([str(HARNESS / "bin" / "claude-spend"), "--rates"], capture_output=True, text=True,
+                         check=True, timeout=60)
+    return json.loads(out.stdout)
+
+
+def cmd_cost(args: argparse.Namespace) -> int:
+    import trace_cost
+
+    start, end = trace_db.window(args.end, args.days)
+    con = trace_db.connect(read_only=True)
+    res = trace_cost.cost(con, start, end, load_rates(), trace_cost.routine_bodies(ROUTINES), by=args.by,
+                          source=args.source)
+    con.close()
+    print(json.dumps(res, indent=2, default=str) if args.json else trace_cost.render(res))
     return 0
 
 
@@ -125,6 +147,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--days", type=int, default=30)
     p.add_argument("--save", action="store_true", help="write data/baselines/<end>-<days>d.json")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("cost", help="API-equivalent USD per source, model, effort, context band or day")
+    p.add_argument("--end", help="window end date YYYY-MM-DD, exclusive (default: today)")
+    p.add_argument("--days", type=int, default=30)
+    p.add_argument("--by", choices=["source", "group", "model", "effort", "ctx", "day"], default="source")
+    p.add_argument("--source", help="keep sessions whose source class is LIKE this, for example 'console%%'")
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("sql", help="read-only query")
     p.add_argument("query")
     p.add_argument("--rows", type=int, default=40)
@@ -146,6 +174,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "baseline":
         return cmd_baseline(args)
+    if args.cmd == "cost":
+        return cmd_cost(args)
     if args.cmd == "sql":
         return cmd_sql(args)
     if args.cmd == "sample":

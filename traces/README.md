@@ -24,6 +24,7 @@ can measure a change to the harness against the record.
 | `bin/traces archive [--progress]` | Copies new and changed transcripts into `data/archive/` |
 | `bin/traces build [--full] [--progress]` | Loads changed archive files into `data/traces.duckdb` |
 | `bin/traces baseline --end 2026-10-15 --days 30 [--save] [--json]` | Shows the metrics for one window |
+| `bin/traces cost [--end DATE] [--days N] [--by source\|group\|model\|effort\|ctx\|day] [--source 'console%'] [--json]` | Shows API-equivalent USD for each source of calls (see Cost) |
 | `bin/traces sql "SELECT ..."` | Shows the result of a read-only query |
 | `bin/traces nightly` | Does the archive step, then the load step (the launchd agent uses this) |
 | `bin/traces sample --name sample-2 [--end DATE] [--days N]` | Makes a fixed labeling sample (see Labeling) |
@@ -140,6 +141,42 @@ If you change a definition, increase `METRICS_VERSION` in `trace_db.py` and
 write a new baseline with `--save`. Compare a window only with a baseline that
 has the same version.
 
+## Cost
+
+`cost` prices each API call in the window and gives it to the source that
+started its session. It uses the same window and the same dedupe as
+`baseline`, and it drops API-error rows. The prices come from
+`bin/claude-spend --rates`, so the two tools give the same price to a token.
+`trace_cost.py` holds the rules and its docstring holds the invariants.
+
+- **Source**: the class of the first prompt of the session (a human,
+  system-injected or slash-command prompt). Subagent calls get the class of
+  their parent session. A session with more than one primary transcript gets
+  the class of the first one. The first rule that matches wins:
+  - `memory: ...`: the session-memory writer (`<!-- session-memory-writer -->`).
+  - `routine: NAME`: `run-routine.sh` runs. The `--- ROUTINE BEGINS (NAME) ---`
+    line gives the name. Older prompts get the name of the SKILL.md body in
+    `~/.claude/scheduled-tasks/` that has the longest same prefix. Routines
+    with the same body get a shared name with a `*` (`fantasy-lineup*`).
+  - `job-search scan`, `job-search comp research`, `plaud processing`,
+    `framed runners` (prompts that start with the untrusted-data frame),
+    `watcher analysts`: headless runners, by the start of the prompt.
+  - `console: notification chats`, `console: ops dashboard chats`: chats that
+    the Console opened from a banner or from the operations dashboard.
+  - `console: multi-turn chats` (two or more human prompts), then
+    `console: slash-command chats`, then `console: single-prompt chats`.
+  - `no prompt`, `unattributed` (a subagent with no primary transcript).
+- **Group**: `console`, `memory`, `headless` (all other classes) or `other`.
+- **ctx**: input plus cache tokens of the call, in bands of 100K.
+- **Columns**: runs (sessions with calls in the window), calls, USD, USD for
+  each session, and the part of the total. Then the USD for cache writes,
+  cache reads and output. The `1h` column is the part of cache writes with a 1-hour
+  TTL. A model with no price counts as $0, and the output names it.
+
+Use `--source` to keep one class or one family. For example,
+`bin/traces cost --source 'console%' --by ctx` shows the cost of Console calls
+for each context band.
+
 ## Labeling
 
 A person reads traces from actual sessions and labels them. That is the first step of error
@@ -182,5 +219,8 @@ a Discord DM through `mist-notify`. The agent writes its output to
 ## Tests
 
 `tests/test_trace_archive.py` (copies the same as the source, a changed source gets a new copy,
-a deleted source keeps its copy), `tests/test_trace_parse.py`, and
-`tests/test_trace_review.py` (trace turns, labels, and the access rules of the server).
+a deleted source keeps its copy), `tests/test_trace_parse.py`,
+`tests/test_trace_review.py` (trace turns, labels, and the access rules of the server), and
+`tests/test_trace_cost.py` (the source rules, the prices, and that the rows add up to the total
+for each `--by`). The database cases of the cost tests run in `traces/.venv`; set `TRACES_PY`
+to use a different interpreter.

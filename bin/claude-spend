@@ -9,6 +9,7 @@ partial count (first-line output tokens were 19.6% low over 30 days, measured
 2026-10-15).
 
 Usage: claude-spend [--json]
+       claude-spend --rates    print the RATES table as JSON (used by bin/traces cost)
 
 Rates are $/MTok: input, output, cache write 5m, cache write 1h, cache read.
 Source: /claude-api skill model table and prompt-caching economics (cached
@@ -47,6 +48,9 @@ def rate_for(model):
 
 
 def main():
+    if "--rates" in sys.argv:
+        print(json.dumps(RATES, indent=1))
+        return
     calls = {}  # (message id, request id) -> {"ts", "model", usage field -> max}
     for path in glob.glob(os.path.expanduser("~/.claude/projects/**/*.jsonl"), recursive=True):
         with open(path, errors="replace") as fh:
