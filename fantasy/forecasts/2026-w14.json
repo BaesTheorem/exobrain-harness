@@ -809,6 +809,477 @@
    "pf": 1277.2
   }
  ],
- "settled": null,
- "forecast_note": "Not in these lines: six pending claims for Wed 2:00 AM at priority 13 of 13. Rams D/ST for Chimere Dike, RJ Harvey for Mack Hollins, AJ Barner then Colby Parkinson for Mason Rudolph (TE fill for McBride's bye), Jason Sanders then Cairo Santos for Devaughn Vele (K fill for Aubrey's bye). The team total carries the TE and K fills; the player lines do not, and the dropped players' lines become void. Daniels and Gordon are questionable mixtures; lineup-watch owns both locks (Nix covers Daniels, Perine or Harvey covers Gordon)."
+ "settled": {
+  "settled_at": "2026-12-15T18:08-06:00",
+  "players": [
+   {
+    "name": "Jayden Daniels",
+    "pos": "QB",
+    "slot": "QB",
+    "mist": {
+     "actual": 14.7,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": 4.7,
+     "width50": 17.0,
+     "width90": 26.5
+    },
+    "baseline": {
+     "actual": 14.7,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -0.3,
+     "width50": 9.6,
+     "width90": 23.2
+    }
+   },
+   {
+    "name": "Ollie Gordon II",
+    "pos": "RB",
+    "slot": "RB",
+    "mist": {
+     "actual": 0.0,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -6.5,
+     "width50": 13.5,
+     "width90": 25.5
+    },
+    "baseline": {
+     "actual": 0.0,
+     "where": "below",
+     "in50": false,
+     "in90": false,
+     "error": -9.4,
+     "width50": 10.2,
+     "width90": 25.1
+    }
+   },
+   {
+    "name": "Rhamondre Stevenson",
+    "pos": "RB",
+    "slot": "RB",
+    "mist": {
+     "actual": 7.5,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -7.0,
+     "width50": 10.0,
+     "width90": 23.5
+    },
+    "baseline": {
+     "actual": 7.5,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -7.0,
+     "width50": 10.1,
+     "width90": 23.7
+    }
+   },
+   {
+    "name": "Ja'Marr Chase",
+    "pos": "WR",
+    "slot": "WR",
+    "mist": {
+     "actual": 15.0,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -2.0,
+     "width50": 14.0,
+     "width90": 34.5
+    },
+    "baseline": {
+     "actual": 15.0,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -2.1,
+     "width50": 13.9,
+     "width90": 34.7
+    }
+   },
+   {
+    "name": "Christian Watson",
+    "pos": "WR",
+    "slot": "WR",
+    "mist": {
+     "actual": 16.8,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": 3.8,
+     "width50": 10.5,
+     "width90": 28.5
+    },
+    "baseline": {
+     "actual": 16.8,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": 3.6,
+     "width50": 10.6,
+     "width90": 28.5
+    }
+   },
+   {
+    "name": "Trey McBride",
+    "unsettled": "not on the roster at week end"
+   },
+   {
+    "name": "Kenneth Walker III",
+    "pos": "RB",
+    "slot": "FLEX",
+    "mist": {
+     "actual": 10.5,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -9.5,
+     "width50": 13.5,
+     "width90": 36.0
+    },
+    "baseline": {
+     "actual": 10.5,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -9.3,
+     "width50": 13.5,
+     "width90": 35.8
+    }
+   },
+   {
+    "name": "Buccaneers D/ST",
+    "unsettled": "not on the roster at week end"
+   },
+   {
+    "name": "Brandon Aubrey",
+    "unsettled": "not on the roster at week end"
+   },
+   {
+    "name": "Mack Hollins",
+    "pos": "WR",
+    "slot": "BE",
+    "mist": {
+     "actual": 3.4,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -3.6,
+     "width50": 8.0,
+     "width90": 18.5
+    },
+    "baseline": {
+     "actual": 3.4,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -3.5,
+     "width50": 7.6,
+     "width90": 18.7
+    }
+   },
+   {
+    "name": "Bo Nix",
+    "pos": "QB",
+    "slot": "BE",
+    "mist": {
+     "actual": 17.2,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": 3.2,
+     "width50": 8.5,
+     "width90": 21.5
+    },
+    "baseline": {
+     "actual": 17.2,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": 3.3,
+     "width50": 8.7,
+     "width90": 21.6
+    }
+   },
+   {
+    "name": "Samaje Perine",
+    "pos": "RB",
+    "slot": "BE",
+    "mist": {
+     "actual": 3.1,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -2.9,
+     "width50": 6.5,
+     "width90": 15.0
+    },
+    "baseline": {
+     "actual": 3.1,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -2.9,
+     "width50": 6.4,
+     "width90": 15.2
+    }
+   },
+   {
+    "name": "Devaughn Vele",
+    "unsettled": "not on the roster at week end"
+   },
+   {
+    "name": "Malachi Fields",
+    "pos": "WR",
+    "slot": "BE",
+    "mist": {
+     "actual": 0.0,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -6.5,
+     "width50": 7.5,
+     "width90": 18.0
+    },
+    "baseline": {
+     "actual": 0.0,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -6.6,
+     "width50": 7.2,
+     "width90": 17.8
+    }
+   },
+   {
+    "name": "Chimere Dike",
+    "unsettled": "not on the roster at week end"
+   },
+   {
+    "name": "Mason Rudolph",
+    "unsettled": "not on the roster at week end"
+   }
+  ],
+  "team_total": {
+   "mist": {
+    "actual": 93.2,
+    "where": "in90",
+    "in50": false,
+    "in90": true,
+    "error": -24.3,
+    "width50": 31.0,
+    "width90": 76.0
+   },
+   "baseline": {
+    "actual": 93.2,
+    "where": "in50",
+    "in50": true,
+    "in90": true,
+    "error": -8.0,
+    "width50": 30.1,
+    "width90": 73.9
+   }
+  },
+  "opp_total": {
+   "mist": {
+    "actual": 109.3,
+    "where": "in50",
+    "in50": true,
+    "in90": true,
+    "error": 2.8,
+    "width50": 28.5,
+    "width90": 71.0
+   },
+   "baseline": {
+    "actual": 109.3,
+    "where": "in50",
+    "in50": true,
+    "in90": true,
+    "error": 10.9,
+    "width50": 26.7,
+    "width90": 67.8
+   }
+  },
+  "result": {
+   "won": false,
+   "us": 93.16,
+   "them": 109.34,
+   "win_prob_source": "judgment",
+   "mist_win_prob": 0.62,
+   "baseline_win_prob": 0.543,
+   "mist_brier": 0.3844,
+   "baseline_brier": 0.2948
+  },
+  "standing": {
+   "rank": 1,
+   "mist": {
+    "actual": 1,
+    "where": "in50",
+    "in50": true,
+    "in90": true,
+    "error": null,
+    "width50": 0,
+    "width90": 1
+   },
+   "baseline": {
+    "actual": 1,
+    "where": "in50",
+    "in50": true,
+    "in90": true,
+    "error": null,
+    "width50": 0,
+    "width90": 1
+   },
+   "mist_p_first": 0.9,
+   "baseline_p_first": 0.897,
+   "mist_p_top2": 0.993,
+   "baseline_p_top2": 0.993,
+   "first_brier_mist": 0.01,
+   "first_brier_baseline": 0.0106
+  },
+  "standings_after": [
+   {
+    "team_id": 12,
+    "team": "Chaos Legion",
+    "w": 9,
+    "l": 4,
+    "pf": 1558.8
+   },
+   {
+    "team_id": 9,
+    "team": "Waiting for Gordon",
+    "w": 9,
+    "l": 4,
+    "pf": 1446.8
+   },
+   {
+    "team_id": 1,
+    "team": "The Oprah Winfreys",
+    "w": 8,
+    "l": 5,
+    "pf": 1528.9
+   },
+   {
+    "team_id": 5,
+    "team": "End-Zone Dancers",
+    "w": 8,
+    "l": 5,
+    "pf": 1489.8
+   },
+   {
+    "team_id": 11,
+    "team": "The Mighty Marmots",
+    "w": 8,
+    "l": 5,
+    "pf": 1351.9
+   },
+   {
+    "team_id": 7,
+    "team": "Namaslay",
+    "w": 6,
+    "l": 6,
+    "pf": 1442.1
+   },
+   {
+    "team_id": 10,
+    "team": "Cutie Mark Crusaders",
+    "w": 6,
+    "l": 7,
+    "pf": 1525.9
+   },
+   {
+    "team_id": 14,
+    "team": "Ayahuasca Rodgers",
+    "w": 6,
+    "l": 7,
+    "pf": 1456.9
+   },
+   {
+    "team_id": 13,
+    "team": "Goedel, Escher, Butkus",
+    "w": 6,
+    "l": 7,
+    "pf": 1448.0
+   },
+   {
+    "team_id": 4,
+    "team": "Njigba Please!",
+    "w": 5,
+    "l": 8,
+    "pf": 1531.9
+   },
+   {
+    "team_id": 3,
+    "team": "The Chefs",
+    "w": 5,
+    "l": 8,
+    "pf": 1355.4
+   },
+   {
+    "team_id": 6,
+    "team": "KC Breathmints",
+    "w": 5,
+    "l": 8,
+    "pf": 1299.6
+   },
+   {
+    "team_id": 2,
+    "team": "The Winners",
+    "w": 3,
+    "l": 10,
+    "pf": 1413.0
+   }
+  ],
+  "horizon": null,
+  "source_error": {
+   "espn": {
+    "mae": 6.53,
+    "n": 10
+   },
+   "sleeper": {
+    "mae": 5.53,
+    "n": 10
+   },
+   "cbs": {
+    "mae": 5.27,
+    "n": 10
+   },
+   "consensus": {
+    "mae": 5.6,
+    "n": 10
+   },
+   "mist": {
+    "mae": 4.96,
+    "n": 10
+   },
+   "market": {
+    "mae": 5.05,
+    "n": 7
+   }
+  },
+  "coverage": {
+   "mist": {
+    "n": 12,
+    "cov50": 0.5,
+    "cov90": 1.0,
+    "mae": 6.4
+   },
+   "baseline": {
+    "n": 12,
+    "cov50": 0.5,
+    "cov90": 0.917,
+    "mae": 5.58
+   }
+  },
+  "market": {}
+ },
+ "forecast_note": "Not in these lines: six pending claims for Wed 2:00 AM at priority 13 of 13. Rams D/ST for Chimere Dike, RJ Harvey for Mack Hollins, AJ Barner then Colby Parkinson for Mason Rudolph (TE fill for McBride's bye), Jason Sanders then Cairo Santos for Devaughn Vele (K fill for Aubrey's bye). The team total carries the TE and K fills; the player lines do not, and the dropped players' lines become void. Daniels and Gordon are questionable mixtures; lineup-watch owns both locks (Nix covers Daniels, Perine or Harvey covers Gordon).",
+ "review_note": "(cloud) Coverage 0.50 and 1.00 on 12 lines; season 0.47 and 0.92 on 179 (alarm band 0.41 to 0.59, inside). WIS MIST 3.52 against baseline 3.62 (-0.11, se 0.09). Landing slices 5/21/23/19/27/4, no middle slice at 35%, so neither alarm trips. Win probability 0.62 stated by hand, lost: Brier 0.384, the last judged number (the kickoff view files from week 16). Drift test: no settled week has an odds log yet. Closing line value unavailable in the cloud (the player id table download returned 403). FantasyPros method +43.6 for week 14 (worse), mean -2.7 over 8 weeks. Misses judged: Walker 10.5 against 20 (in90), Stevenson 7.5 against 14.5 (in90), Gordon inactive at 0 (inside the 50, which held the zero), our total 93.2 inside the 90. All variance inside the bands, no role read or source weight failed. No rule change."
 }
