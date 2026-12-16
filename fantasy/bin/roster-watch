@@ -242,7 +242,7 @@ def playoff_starters(week: int) -> set[str] | None:
 
 def playoff_note(ev: dict) -> str:
     """The banner tail for a swap the lane refused because of its drop."""
-    return (f"; NOT filed: {ev.get('drop')} starts in a playoff week (playoff-scan), choose another drop"
+    return (f"; NOT filed: {ev.get('drop')} starts in a playoff week (playoff-scan), choose another drop or ask MIST"
             if ev.get("playoff_drop") else "")
 
 
@@ -1017,9 +1017,11 @@ def main() -> int:
     msg = "; ".join(heads)[:400] + (". MIST is on it." if judgment and not args.no_routine else "")
     link = LEAGUE_URL if any(ev["kind"] in ("trade_offer", "watched_trade") for ev in events) else ROSTER_URL
     actions = ["--action", "Ask MIST=console"]
-    swap = next((ev for ev in events if ev["kind"] == "swap_gate"), None)
-    stream = next((ev for ev in events if ev["kind"] == "stream_gate"
-                   or (ev["kind"] == "bye_hole" and ev.get("avail") in ("FA", "WVR"))), None)
+    # A swap the playoff guard refused gets no Do it: the button would file the
+    # very drop the guard protects (2026-12-16, Mayfield for Rattler).
+    swap = next((ev for ev in events if ev["kind"] == "swap_gate" and not ev.get("playoff_drop")), None)
+    stream = next((ev for ev in events if not ev.get("playoff_drop") and (ev["kind"] == "stream_gate"
+                   or (ev["kind"] == "bye_hole" and ev.get("avail") in ("FA", "WVR")))), None)
     if stream and not swap and stream["avail"] == "BE":
         actions = [
             "--action", reply_button(
