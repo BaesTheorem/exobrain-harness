@@ -14,7 +14,7 @@ get the account banned, and it is not negotiable.
 
 | Need | Tool | Notes |
 |---|---|---|
-| What is live right now (events, raid bosses, research, eggs, Rocket lineups, promo codes) | `pokemon-go/bin/pogo today`, `events`, `raids`, `research`, `eggs`, `rocket`, `promos`; or the `pokemon-go` MCP tools in a chat | LeekDuck's hourly scrape; local times |
+| What is live right now (events, raid bosses, research, eggs, Rocket lineups, promo codes) | `pokemon-go/bin/pogo today`, `events`, `raids`, `research`, `eggs`, `rocket`, `promos`; or the `pokemon-go` MCP tools in a chat (on demand since 2026-12-16: `mcp-lazy/bin/mcp-ondemand add pokemon-go` first) | LeekDuck's hourly scrape; local times |
 | A Pokémon's stats, moves, matchups, max CP, shiny status | `pogo dex <name> [--form mega]`, `pogo type`, `pogo shiny` | pogoapi.net |
 | PvP value | `pogo pvp great\|ultra\|master\|little [--find name] [--cup slug]` | PvPoke rankings; `--cups` lists the current cups |
 | CP and IV math | `pogo cp`, `pogo ivs --dust` | same formulas the app uses |

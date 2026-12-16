@@ -14,7 +14,12 @@ covers the travel to and from the trailhead, and the hotel night before, when th
 
 ## Tools
 
-All MCP servers below are registered at user scope. Find their tool names with ToolSearch
+The MCP servers below are on demand (since 2026-12-16): they are not in the config, so a session
+does not pay for their tool lists. Before the first search, run `mcp-lazy/bin/mcp-ondemand add travel`
+from the harness. In a Console chat, the chat then restarts at its next message, with its
+transcript, and has the tools. gondola and letsfg sign in with OAuth: after an add, they need
+`claude mcp login gondola` and `claude mcp login letsfg` (a browser sign-in) one time. When the plan
+is done, run `mcp-lazy/bin/mcp-ondemand remove travel`. Find the tool names with ToolSearch
 (`letsfg`, `kiwi`, `skiplagged`, `trivago`, `fli`, `airbnb`). Each source does one job best:
 
 | Job | Best source | Second source |

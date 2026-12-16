@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""mcp-ondemand: keep low-use MCP servers out of the config until a task needs them.
+
+    mcp-ondemand list                        each on-demand server: group, scope, state
+    mcp-ondemand add NAME|GROUP ...          put the stored definitions back in the config
+    mcp-ondemand remove NAME|GROUP|all ...   store each definition, then take it out of the config
+    mcp-ondemand save NAME|GROUP|all ...     store the current definitions only
+    (add, remove and save take --dry-run)
+
+Every configured MCP server costs context in every session, also when no call
+uses it: its instructions, and its tool names in the deferred-tool list. The
+token audit of 2026-12-15 measured approximately 10K tokens at each session
+start for the 15 servers below, and 12 of them had no call in 30 days.
+
+Changes go through `claude mcp add-json` and `claude mcp remove`, never a hand
+edit of ~/.claude.json, which open sessions also write. Definitions are stored
+in mcp-lazy/ondemand.local.json (gitignored, mode 600). A stub that mcp-lazy
+made keeps its real spec in servers.local.json, so the stub entry is all that
+is stored. A session reads its MCP config only when it starts. Thus, in a
+Console chat (MIST_CONSOLE_SESSION is set), `add` asks the Console to restart
+the chat's backend at its next message, with the transcript kept. Anywhere
+else, a new session gets the servers.
+
+INVARIANTS
+- `remove` stores a definition before it removes the server, and stops if the
+  store cannot be written. The store is written to a temporary file that is
+  renamed into place, so a crash cannot leave half a file.
+- Only the names in ONDEMAND are touched.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+HARNESS = Path(__file__).resolve().parents[2]
+ONDEMAND = {  # name -> (group, config scope)
+    "letsfg": ("travel", "user"), "gondola": ("travel", "user"), "kiwi": ("travel", "user"),
+    "trivago": ("travel", "user"), "fli": ("travel", "user"), "octotrip-cars": ("travel", "user"),
+    "skiplagged": ("travel", "user"), "airbnb": ("travel", "user"),
+    "rea": ("reverse-engineering", "user"), "pokemon-go": ("pokemon-go", "project"),
+    "alltrails": ("trails", "user"), "blender": ("blender", "user"), "mykcmo": ("kc-311", "user"),
+    "mychart": ("health", "user"), "ups-track": ("packages", "user"),
+}
+CLAUDE = os.environ.get("MCP_ONDEMAND_CLAUDE", "claude")
+CLAUDE_JSON = Path(os.environ.get("MCP_ONDEMAND_CLAUDE_JSON", Path.home() / ".claude.json"))
+PROJECT = Path(os.environ.get("MCP_ONDEMAND_PROJECT", HARNESS))
+STORE = Path(os.environ.get("MCP_ONDEMAND_STORE", HARNESS / "mcp-lazy" / "ondemand.local.json"))
+CONSOLE = os.environ.get("MCP_ONDEMAND_CONSOLE", "http://127.0.0.1:5014")
+
+
+def expand(names: list[str]) -> list[str]:
+    out: list[str] = []
+    for n in names:
+        if n == "all":
+            hits = list(ONDEMAND)
+        elif n in ONDEMAND:
+            hits = [n]
+        else:
+            hits = [k for k, (group, _) in ONDEMAND.items() if group == n]
+        if not hits:
+            groups = sorted({g for g, _ in ONDEMAND.values()})
+            sys.exit(f"mcp-ondemand: {n!r} is not an on-demand server or group. Groups: {', '.join(groups)}")
+        out += [h for h in hits if h not in out]
+    return out
+
+
+def configured(name: str) -> dict | None:
+    """The definition in the config now, or None."""
+    if ONDEMAND[name][1] == "project":
+        path = PROJECT / ".mcp.json"
+        servers = json.loads(path.read_text()).get("mcpServers", {}) if path.exists() else {}
+    else:
+        servers = json.loads(CLAUDE_JSON.read_text()).get("mcpServers", {}) if CLAUDE_JSON.exists() else {}
+    return servers.get(name)
+
+
+def load_store() -> dict:
+    return json.loads(STORE.read_text()) if STORE.exists() else {}
+
+
+def write_store(store: dict) -> None:
+    tmp = STORE.with_name(STORE.name + ".tmp")
+    tmp.write_text(json.dumps(store, indent=1, sort_keys=True) + "\n")
+    tmp.chmod(0o600)
+    tmp.replace(STORE)
+
+
+def claude(*args: str, dry: bool) -> bool:
+    if dry:
+        print("would run: claude " + " ".join(args))
+        return True
+    r = subprocess.run([CLAUDE, *args], cwd=PROJECT, capture_output=True, text=True, timeout=120, check=False)
+    if r.returncode != 0:
+        print(f"claude {args[0]} {args[1]} failed: {(r.stderr or r.stdout).strip()[-300:]}", file=sys.stderr)
+    return r.returncode == 0
+
+
+def cmd_list(_: argparse.Namespace) -> int:
+    store = load_store()
+    print(f"{'server':14} {'group':20} {'scope':8} state")
+    for name, (group, scope) in ONDEMAND.items():
+        state = "active" if configured(name) else ("stored" if name in store else "MISSING (not stored)")
+        print(f"{name:14} {group:20} {scope:8} {state}")
+    return 0
+
+
+def cmd_save(a: argparse.Namespace) -> int:
+    store, saved = load_store(), []
+    for name in expand(a.names):
+        spec = configured(name)
+        if spec is not None:
+            store[name] = spec
+            saved.append(name)
+    if saved and not a.dry_run:
+        write_store(store)
+    print(("would store: " if a.dry_run else "stored: ") + (", ".join(saved) or "nothing (none active)"))
+    return 0
+
+
+def cmd_remove(a: argparse.Namespace) -> int:
+    names = expand(a.names)
+    store = load_store()
+    active = [n for n in names if configured(n) is not None]
+    for name in active:
+        store[name] = configured(name)
+    if active and not a.dry_run:
+        write_store(store)  # raises before any removal if the store cannot be written
+    ok = True
+    for name in active:
+        ok &= claude("mcp", "remove", "-s", ONDEMAND[name][1], name, dry=a.dry_run)
+    gone = [n for n in names if n not in active]
+    print(f"removed: {', '.join(active) or 'nothing'}" + (f"; not configured: {', '.join(gone)}" if gone else ""))
+    print("Open sessions keep the removed servers until they restart.")
+    return 0 if ok else 1
+
+
+def restart_console_chat() -> str:
+    sid = os.environ.get("MIST_CONSOLE_SESSION")
+    if not sid:
+        return "Start a new session to get the servers."
+    req = urllib.request.Request(f"{CONSOLE}/sessions/{sid}/restart", data=b"{}", method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            body = json.loads(r.read() or b"{}")
+    except (OSError, ValueError) as exc:
+        return f"The Console did not answer ({exc}). Restart this chat from the Console to get the servers."
+    if body.get("deferred"):
+        return "This chat restarts at its next message, with its transcript, and then has the servers."
+    return "This chat's backend restarted. The next message has the servers."
+
+
+def cmd_add(a: argparse.Namespace) -> int:
+    store, added, ok = load_store(), [], True
+    for name in expand(a.names):
+        if configured(name) is not None:
+            continue
+        spec = store.get(name)
+        if spec is None:
+            print(f"{name}: no stored definition. Add it with `claude mcp add-json` first.", file=sys.stderr)
+            ok = False
+            continue
+        if claude("mcp", "add-json", "-s", ONDEMAND[name][1], name, json.dumps(spec), dry=a.dry_run):
+            added.append(name)
+        else:
+            ok = False
+    print(f"added: {', '.join(added) or 'nothing (already active)'}")
+    if added and not a.dry_run:
+        print(restart_console_chat())
+    return 0 if ok else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="mcp-ondemand", description="Low-use MCP servers, configured only on demand.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list")
+    for name in ("add", "remove", "save"):
+        p = sub.add_parser(name)
+        p.add_argument("names", nargs="+", metavar="NAME|GROUP")
+        p.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args(argv)
+    return {"list": cmd_list, "add": cmd_add, "remove": cmd_remove, "save": cmd_save}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

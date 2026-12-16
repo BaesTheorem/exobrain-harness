@@ -52,3 +52,34 @@ A change to the config applies to new sessions only.
 The wrapped entries point at a stub with no spec, and
 those servers do not start. To repair, put each server back into the config
 with `claude mcp add-json` (or into `.mcp.json`), then run `wrap` again.
+
+## On-demand servers (`bin/mcp-ondemand`)
+
+A stub starts no process, but each configured server costs context in all
+sessions: its instructions and its tool names. The token audit of 2026-12-15
+measured approximately 10K tokens at each session start for 15 servers. 12 of
+these servers had no call in 30 days. Thus these 15 servers are not
+in the config. `bin/mcp-ondemand` stores their definitions in
+`ondemand.local.json` (gitignored, mode 600) and puts them back when a task
+needs them.
+
+| Command | Result |
+| --- | --- |
+| `bin/mcp-ondemand list` | Shows each on-demand server, its group, and if it is active or stored |
+| `bin/mcp-ondemand add travel` | Puts a group or a server back with `claude mcp add-json` |
+| `bin/mcp-ondemand remove travel` | Stores the definition, then removes the server with `claude mcp remove` |
+| `bin/mcp-ondemand save all` | Stores the current definitions and removes nothing |
+
+Groups: `travel` (letsfg, gondola, kiwi, trivago, fli, octotrip-cars,
+skiplagged, airbnb), `reverse-engineering` (rea), `pokemon-go`, `trails`
+(alltrails), `blender`, `kc-311` (mykcmo), `health` (mychart), `packages`
+(ups-track), and `all`.
+
+A session reads its MCP config only when it starts. In a Console chat,
+`add` asks the Console to start the chat's backend again at its next message,
+with the transcript kept. In other places, a new session gets the servers.
+
+`claude mcp remove` also deletes the OAuth token of a server. After an add,
+gondola and letsfg must sign in again with `claude mcp login <name>` (in the
+browser). The servers that mcp-lazy wraps keep their full specs in
+`servers.local.json`, so only the stub entry is stored.

@@ -21,6 +21,12 @@ with the installed version.
 
 # REA
 
+The REA MCP server is on demand (since 2026-12-16): it is not in the config. Before the first REA
+tool call, run `mcp-lazy/bin/mcp-ondemand add rea` from the harness. In a Console chat, the chat
+then restarts at its next message and has the tools. The `rea` CLI needs no MCP server. When the
+task is done, run `mcp-lazy/bin/mcp-ondemand remove rea`. An REA update (`bin/rea-update`) puts the
+server back in the config, so run the remove after an update too.
+
 Use REA when a claim depends on a shipped binary or package, decompilation,
 passive application runtime evidence, or comparison with
 behavior not established by available source. For ordinary analysis of a

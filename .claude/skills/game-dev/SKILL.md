@@ -24,6 +24,7 @@ bash .claude/skills/game-dev/scripts/gamedev.sh stop all
 
 The two servers attach differently, and it changes the startup order:
 
+- **blender is on demand (since 2026-12-16).** It is not in the config. Run `mcp-lazy/bin/mcp-ondemand add blender` before `gamedev.sh start`. A Console chat restarts at its next message with the tools. Run `mcp-lazy/bin/mcp-ondemand remove blender` when the game work is done.
 - **blender is stdio.** Claude spawns `uvx blender-mcp` on demand, so its tools are present regardless of whether Blender was open at session start. Start Blender whenever; only the *socket* needs to be up before a tool call.
 - **godot-ai is HTTP.** Claude tries to reach `127.0.0.1:8000` once, at session start. If the editor was not already running, the server does not exist yet, the connection is dropped, and **no `mcp__godot-ai__*` tools exist for the whole session.** Starting the editor afterward does not backfill them.
 
