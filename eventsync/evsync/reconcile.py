@@ -213,6 +213,7 @@ class Run:
             ad.ledger = self.ledger
         self.cancels_left = int(cfg.get("max_cancels_per_run", 2))
         self.aborted: str | None = None
+        self.offline = False  # the abort came from a request that did not reach Luma
         self.unread: set[str] = set()  # events whose text Luma did not give in this run
         self.events: list[Event] = []
         self._new_holds: set[tuple[str, str, str]] = set()
@@ -223,7 +224,7 @@ class Run:
         try:
             self.events = self.source.future()
         except luma_mod.FeedError as e:
-            return self._abort(f"Luma could not be read, so nothing was changed: {e}")
+            return self._abort(f"Luma could not be read, so nothing was changed: {e}", offline=e.offline)
         horizon = iso_z(self.now)
         mirrored_ahead = any(link.get("state") in LIVE_STATES and rec.get("start", "") > horizon
                              for _, rec, _, link in self.ledger.links())
@@ -250,9 +251,10 @@ class Run:
         self._save()
         return self
 
-    def _abort(self, why: str) -> Run:
+    def _abort(self, why: str, *, offline: bool = False) -> Run:
         self.aborted = why
-        self._lane_failed("luma", LaneError(why), may_stop=False)
+        self.offline = offline
+        self._lane_failed("luma", LaneError(why, offline=offline), may_stop=False)
         self._save()
         return self
 

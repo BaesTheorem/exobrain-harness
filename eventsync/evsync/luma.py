@@ -40,6 +40,10 @@ LIVE, CANCELLED, MISSING, UNKNOWN = "live", "cancelled", "missing", "unknown"
 class FeedError(Exception):
     """Luma could not be read in full. Nothing downstream may run on a partial read."""
 
+    def __init__(self, message: str, *, offline: bool = False):
+        super().__init__(message)
+        self.offline = offline  # the request did not reach Luma (no network, DNS, timeout)
+
 
 def http_get(url: str, timeout: float = 30.0) -> tuple[int, bytes]:
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
@@ -49,7 +53,7 @@ def http_get(url: str, timeout: float = 30.0) -> tuple[int, bytes]:
     except urllib.error.HTTPError as e:
         return e.code, e.read()
     except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise FeedError(f"GET {url.split('?')[0]}: {e}") from e
+        raise FeedError(f"GET {url.split('?')[0]}: {e}", offline=True) from e
 
 
 class Luma:

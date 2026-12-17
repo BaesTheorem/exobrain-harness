@@ -95,6 +95,8 @@ def cmd_apply(args: argparse.Namespace) -> int:
     lines = [f"STOPPED: {run.aborted}"] if run.aborted and run.notes else run.digest()
     if args.notify and lines:
         digest.send(lines, dry_run=args.dry_notify)
+    if run.aborted and run.offline:
+        return 0  # a deferral: the next run reads Luma again
     failed = run.aborted or any(a.outcome == FAILED for a in run.actions)
     return 1 if failed else 0
 

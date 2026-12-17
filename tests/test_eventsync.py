@@ -250,6 +250,20 @@ def test_feed_error_stops_the_run_before_any_read(ledger):
     assert run.aborted and run.actions == [] and fake.lists == 0
 
 
+
+def test_luma_out_of_reach_is_a_deferral_until_the_grace_period_ends(ledger):
+    fake = Fake()
+    dns = luma.FeedError("GET https://api.luma.com/calendar/get-items: nodename nor servname", offline=True)
+    first = go(Source([], error=dns), fake, ledger)
+    assert first.aborted and first.offline and first.notes == []
+    back = go([event()], fake, ledger, now=NOW + 3600)
+    assert not any("works again" in n for n in back.notes)
+    go(Source([], error=dns), fake, ledger, now=NOW + 2 * 3600)
+    late = go(Source([], error=dns), fake, ledger, now=NOW + 15 * 3600)
+    assert any("luma: lane down for 13 h" in n for n in late.notes)
+    again = go([event()], fake, ledger, now=NOW + 16 * 3600)
+    assert any("luma: lane works again" in n for n in again.notes)
+
 def test_empty_feed_with_live_mirrors_stops_the_run(ledger):
     ev = event()
     fake = Fake()
