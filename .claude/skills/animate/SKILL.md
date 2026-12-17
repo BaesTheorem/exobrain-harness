@@ -90,7 +90,12 @@ Facts for this Mac:
 
 - **Speed on the M1 Air (0.9.2):** a 720p `std/final` clip of the quickstart camera move took 15 s
   for 8 frames (approximately 1.9 s per frame, 220 MB peak), and a 640x480 still took 12 s.
-  A new shader program adds 20 to 30 s of compile time on its first render.
+  A new shader program adds 20 to 30 s of compile time on its first render. A full showcase
+  scene is much slower: Lamplighter (`stylized/lamplighter`) took 2:46 to generate and 102 s for
+  one 960x540 `std/final` still (1 GB peak). Thus a 30 s film of that density is approximately
+  20 hours on this Mac; render showcase-class shots on a cloud GPU or keep the scene small.
+- **The showcase examples assume `std/path`.** With `--profile std/final` they render, but the
+  fog volumes do not show, so judge the look of a volume-heavy shot on a stronger machine.
 - **No `std/path` on the M1.** The M1 has no hardware ray tracing. The path-traced black-hole
   example took more than 3 minutes for one 320x180 frame. Use `std/previs` for blocking and
   `std/final` for delivery (`std/draft` is now an alias of `std/final`).
