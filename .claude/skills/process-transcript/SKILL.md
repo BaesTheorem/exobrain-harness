@@ -32,6 +32,7 @@ Also normalize variations of the same person to one canonical name for People/ n
   2. The `create_time` in the file's JSON matches (within a few minutes) the `create_time` recorded in a log entry, or the date+time encoded in a log entry's `id` (e.g., `2026-04-08_0955_...`)
   3. The `title` in the file's JSON closely matches an existing log entry's `title` field on the same date
 - If no unprocessed files, stop silently (no notification)
+- **If a read fails with `EDEADLK` ("Resource deadlock avoided")**, the file is cloud-only and the Drive mount does not download it. A Drive restart does not fix this. Read the bytes with `bin/drive-fetch "PATH" --cache`, which prints the path of a local copy after an md5 check, and parse that copy. A local `mv` for the rename still works on a cloud-only file. Do not read the file through the Drive connector: it returns markdown-escaped text.
 
 ### 2. For each unprocessed transcript, read and analyze
 
