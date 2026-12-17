@@ -16,6 +16,9 @@
 .claude/skills/synced/
 # Claude Code's skill trash (deleted-skill copies); local only
 .claude/skills/.trash/
+# vork's own authoring skill: a symlink into the installed release (~/.local/lib/vork/skills/vork),
+# so each upgrade updates it. Source-available under vork's preview license; do not commit.
+.claude/skills/vork
 .claude/plugins/
 .claude/session-memories/
 # session memories also land at repo root; keep both ignored (personal context)

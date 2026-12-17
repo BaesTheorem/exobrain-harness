@@ -1,6 +1,6 @@
 ---
 name: animate
-description: "Make hand-painted 2D animated videos and music videos in code: p5.js + p5.brush watercolour, the Clawd character rig, rendered frame by frame in headless Chrome, optionally synced to a song MIST generated. Use when Alex says 'animate', 'make an animation', 'animated video', 'music video', 'cartoon', 'make a video of Clawd', 'animate this song', 'a video like the P(doom) one', or wants a short animated clip, loop or GIF-style piece."
+description: "Make hand-painted 2D animated videos and music videos in code: p5.js + p5.brush watercolour, the Clawd character rig, rendered frame by frame in headless Chrome, optionally synced to a song MIST generated. Use when Alex says 'animate', 'make an animation', 'animated video', 'music video', 'cartoon', 'make a video of Clawd', 'animate this song', 'a video like the P(doom) one', or wants a short animated clip, loop or GIF-style piece. Also for 3D animation, a lit 3D shot or product orbit, VFX, smoke/fire/particle or rigid-body simulation, motion graphics and animated titles, and anything that names vork (the 3D/VFX renderer; this skill says when to use it and loads the vork skill)."
 metadata:
   kit: "~/Documents/claude-animation (fork of JohnHeibel/ClaudeAnimationBase, MIT; upstream remote = upstream)"
   guide: "~/Documents/claude-animation/ANIMATION_GUIDE.md (rules, workflow, full API)"
@@ -64,19 +64,42 @@ and render it through the same `render.mjs`: `node render.mjs --page=<page>.html
   turn spins the camera through the transition. Carry one heading across the whole film.
 - **Speed:** about 32 ms per 1080p frame with bloom on 2 workers, so a 4:19 video at 60 fps renders in about 9 minutes.
 
-## Lit 3D shots with real materials (vork)
+## vork: 3D, VFX, simulation and 2D motion graphics
 
-When a shot needs physically lit 3D (glTF models, area lights, shadows, depth of field, custom
-Slang shaders) and three.js looks too flat, use `vork` (`~/.local/bin/vork`, source-available,
-research preview). A scene is one JSON file. Start with `vork help`, then `vork help programs --all`
-for the shader hooks. Bundled examples are in `~/.local/lib/vork/examples/`. Copy an example
-before you run its `generate.py`, because the script writes into its own folder.
+Consider `vork` for every animation request, next to p5.brush and three.js. It is a headless GPU
+renderer (`~/.local/bin/vork`, v0.9.2 since 2026-12-17, source-available research preview, free
+for commercial work). A scene is one JSON file. Use it when a shot needs:
 
-- **Speed on the M1 Air:** a 720p `std/final` clip is approximately 1 s per frame (48 frames in
-  51 s, 366 MB peak). A new shader program adds 20 to 30 s of compile time on its first render.
+- physically lit 3D: glTF models, area lights, shadows, depth of field, custom Slang shaders;
+- simulation: rigid and soft bodies, smoke and fire, particles (`vork help sim`);
+- 2D motion graphics: titles, lower thirds, captions timed from cues, animated charts, with sound
+  (`vork help 2d`, `captions`, `sound`);
+- an element with alpha to composite over p5.brush or three.js (`.mov` output keeps alpha).
+
+Procedure:
+
+1. Load the `vork` skill. It is vork's own authoring skill, linked from the installed release
+   (`.claude/skills/vork` points into `~/.local/lib/vork/skills/vork`), so it matches the binary.
+2. Start with `vork help` and `vork help TOPIC --all`. Use `vork init`, `vork check` and
+   `vork ask` (it gives screen bounds of a node) before a full render.
+3. Examples: quickstart scenes are in `~/.local/lib/vork/examples/`. The full set (murmuration,
+   product orbits, walks, VFX, water) is the clone at `~/Documents/vork-examples`
+   (`git pull` it after an upgrade). Copy an example before you run its `generate.py`.
+
+Facts for this Mac:
+
+- **Speed on the M1 Air (0.9.2):** a 720p `std/final` clip of the quickstart camera move took 15 s
+  for 8 frames (approximately 1.9 s per frame, 220 MB peak), and a 640x480 still took 12 s.
+  A new shader program adds 20 to 30 s of compile time on its first render.
 - **No `std/path` on the M1.** The M1 has no hardware ray tracing. The path-traced black-hole
-  example took more than 7 minutes for one 480x270 frame. Use `std/draft` or `std/final`.
-- `.mov` output keeps alpha, so a vork shot can go into a p5.brush or three.js composite.
+  example took more than 3 minutes for one 320x180 frame. Use `std/previs` for blocking and
+  `std/final` for delivery (`std/draft` is now an alias of `std/final`).
+- **Scenes from 0.1.0 can fail.** `render.display` became `composition.view`, and profile
+  `"level"` became `"base"`. `vork help upgrade --all` gives each change and its rewrite.
+- **Upgrade:** download `install.sh` from the newest GitHub release (`voyager-so/vork`) and run it
+  with `VORK_NO_MODIFY_PATH=1`. Move the old `~/.local/lib/vork` aside first, because the
+  installer refuses a folder that it did not write. Read the new LICENSE: each version has its
+  own terms, and later versions can be paid.
 
 ## Silhouette films (shadow and light)
 
