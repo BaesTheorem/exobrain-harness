@@ -1563,6 +1563,14 @@
     "notes": "Allows only /tiktokstudio, /upload, login and legal paths on www.tiktok.com; everything else (and vm/vt short links) goes to Studio. Hooks pushState, replaceState and popstate because TikTok is a single-page app. Logic checked with a node simulation on 2026-12-01, not yet on the live site."
   },
   {
+    "name": "TinyTeX",
+    "command": "~/Library/TinyTeX/bin/universal-darwin/lualatex <file.tex>",
+    "repo_dir": "~/Library/TinyTeX",
+    "source": "built",
+    "added": "2026-12-17",
+    "notes": "User-level TeX Live 2026, no sudo. Not on PATH: prepend ~/Library/TinyTeX/bin/universal-darwin. Add a package with tlmgr install <name>; tlmgr search --global --file <file> finds the package of a missing .sty or font."
+  },
+  {
     "name": "tools-registry-scan.py",
     "command": "python3 tools-registry/tools-registry-scan.py",
     "repo_dir": "~/Documents/Exobrain harness",
