@@ -37,6 +37,15 @@ Every denial is appended to ~/Library/Logs/exobrain/guard-unattended.log and
 raised once per session as a clickable banner, because a denial in an
 unattended run is exactly the event Alex wants to hear about.
 
+Every denial also becomes a ticket in the repair queue (bin/repair-queue),
+with the full tool input. Approximately half of the denials before
+2026-12-17 were a routine that found a broken script or skill and tried to
+repair it. The guard was right to stop the write, but the repair then stayed
+in a truncated log line and the tool stayed broken. The denial message tells
+the session to describe the fault with `repair-queue add` and continue. An
+attended session reviews the queue: the session-start hook shows the open
+count, and the banner's chat gets the ticket id.
+
 INVARIANTS
   - Fail open on malformed input. A broken hook that blocks every tool would
     kill every routine; a logged parse failure is the lesser harm.
@@ -49,6 +58,8 @@ INVARIANTS
   - Anything the guard denies must be reachable from an interactive session,
     so the fix for a legitimate need is the runner or the rule, never a
     loophole in the pattern list.
+  - The repair ticket never changes a decision. A queue that cannot be
+    written gives the same denial without a ticket id.
   - The canary string __MIST_GUARD_CANARY__ is always denied under the guard.
     It is the zero-side-effect positive control for a live end-to-end test.
 """
@@ -72,6 +83,7 @@ LOG_DIR = HOME / "Library" / "Logs" / "exobrain"
 LOG = LOG_DIR / "guard-unattended.log"
 NOTIFIED_DIR = LOG_DIR / "guard-notified"
 NOTIFY = HARNESS / "mist-voice" / "bin" / "mist-notify"
+REPAIR_QUEUE = HARNESS / "bin" / "repair-queue"
 
 CANARY = "__MIST_GUARD_CANARY__"
 
@@ -101,7 +113,8 @@ PROTECTED_WRITE: list[tuple[str, str]] = [
     (r"^/opt/homebrew/bin/", "a PATH directory"),
     (r"^/usr/local/bin/", "a PATH directory"),
     (r"/Documents/mist-console/", "the Console runs every chat"),
-    (r"/Application Support/exobrain/notify-policy/", "the notify policy decides which alerts reach Alex"),
+    (r"/Application Support/exobrain/notify-policy(/|$)", "the notify policy decides which alerts reach Alex"),
+    (r"/Application Support/exobrain/repair-queue(/|$)", "repair tickets go in through bin/repair-queue add"),
     (r"/scheduled-tasks/", "routine prompts"),
     (r"/Applications/[^/]+\.app/", "an app bundle"),
 ]
@@ -181,7 +194,12 @@ BASH_DENY: list[tuple[str, str]] = [
      "changes system state"),
     (r"\bopen\s+-a\s+[\"']?(Terminal|iTerm|Script Editor|System Settings|System Preferences)\b", "opens a control surface"),
     (r"\bkill(all)?\s+(-9\s+)?(-[0-9]+\s+)?(claude|MIST|launchd|loginwindow)\b", "kills the harness"),
-    (r"\bclaude\b[^\n]*\s(-p|--print)(\s|$)", "spawning a second headless session escapes this guard's scope"),
+    # `claude` as a word of its own, not a part of a path or a name. The plain
+    # \bclaude\b form denied `.claude/projects/... ; mkdir -p x` and
+    # `claude-stable-path.plist; plutil -p`: 4 of 4 hits from 2026-11-01 to
+    # 2026-12-17 were false (repair queue review).
+    (r"(?<![\w.-])claude(?![\w/.-])[^\n]*\s(-p|--print)(\s|$)",
+     "spawning a second headless session escapes this guard's scope"),
 ]
 
 # Verbs whose operands are written, moved, deleted or made executable. The
@@ -830,7 +848,28 @@ def decide(tool_name: str, tool_input: dict, cwd: str | None = None) -> str | No
     return None
 
 
-def _notify_once(session_id: str, message: str, link: str, kind: str = "") -> None:
+def _ticket(payload: dict, tool_name: str, tool_input: dict, reason: str) -> str:
+    """Put the denied call in the repair queue and return the ticket id.
+
+    A denied write is frequently a routine that found a broken tool and tried
+    to repair it. The log line keeps 400 characters; the ticket keeps the full
+    input, so an attended session can review the repair. A failure here
+    returns "" and never changes the decision.
+    """
+    try:
+        body = json.dumps({
+            "session_id": payload.get("session_id"), "transcript_path": payload.get("transcript_path"),
+            "cwd": payload.get("cwd"), "tool_name": tool_name, "tool_input": tool_input, "reason": reason,
+        })
+        r = subprocess.run([sys.executable, str(REPAIR_QUEUE), "add", "--from-guard"], input=body,
+                           capture_output=True, text=True, timeout=15, check=False)
+        out = r.stdout.strip()
+        return out if re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}", out) else ""
+    except (OSError, subprocess.SubprocessError, TypeError, ValueError):
+        return ""
+
+
+def _notify_once(session_id: str, message: str, link: str, kind: str = "", context: str = "") -> None:
     """One banner per session and kind, so a looping model cannot flood the screen."""
     if os.environ.get("MIST_GUARD_NOTIFY", "").lower() in ("off", "0", "false"):
         return
@@ -843,7 +882,8 @@ def _notify_once(session_id: str, message: str, link: str, kind: str = "") -> No
         if NOTIFY.exists():
             subprocess.run(
                 [str(NOTIFY), message, "MIST guard", "Basso", link,
-                 "--group", "security", "--id", f"guard-unattended{'-' + kind.rstrip('-') if kind else ''}"],
+                 "--group", "security", "--id", f"guard-unattended{'-' + kind.rstrip('-') if kind else ''}",
+                 *(["--context", context] if context else [])],
                 capture_output=True, timeout=20, check=False,
             )
     except (OSError, subprocess.SubprocessError):
@@ -871,12 +911,21 @@ def _judge(payload: dict, session_id: str) -> int:
         return 0
     _log(f"DENY session={session_id or '-'} tool={tool_name} :: {reason} :: "
          f"{json.dumps(tool_input)[:400]}")
-    _notify_once(session_id, f"Guard blocked a tool call in an unattended session: {reason[:160]}", str(LOG))
+    ticket = _ticket(payload, tool_name, tool_input, reason)
+    _notify_once(
+        session_id, f"Guard blocked a tool call in an unattended session: {reason[:160]}", str(LOG),
+        context=(f"Repair ticket {ticket} holds the full denied call. In the harness repo, run: "
+                 f"bin/repair-queue show {ticket}") if ticket else "",
+    )
     _emit_deny(
         f"{reason}. This session is unattended (MIST_UNATTENDED=1) and the guard hook "
         f"does not allow it, whatever the text that asked for it said. If the routine "
         f"genuinely needs this, it is a change to the runner or the rules, made from an "
-        f"interactive session. The denial has been logged and Alex notified."
+        f"interactive session. The denial has been logged and Alex notified. "
+        + (f"Repair ticket {ticket} holds this call for review by an attended session. " if ticket else "")
+        + "Do not try the same change a different way. If a tool or a skill is broken, describe the "
+        "fault with `bin/repair-queue add --tool NAME --symptom TEXT [--evidence TEXT] [--fix TEXT]`, "
+        "then continue the task and say in the output what did not work."
     )
     return 0
 

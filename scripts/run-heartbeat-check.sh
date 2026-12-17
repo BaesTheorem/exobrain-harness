@@ -96,6 +96,15 @@ check_fresh "session-memory notes (compaction hook + 23:00 consolidator)" 36 "$(
 check_fresh "job scan (09:00)" 26 "$EXOBRAIN_LOG_DIR"/job-scan-*.out
 check_fresh "backup (daily)" 30 "$EXOBRAIN_LOG_DIR/backup.log"
 
+# A repair ticket that no attended session reviewed in 3 days. The ticket is a
+# broken tool that a routine reported or tried to repair (bin/repair-queue).
+STALE_REPAIRS=$(MIST_UNATTENDED=0 "$SCRIPT_DIR/bin/repair-queue" status --older-than 3 2>/dev/null)
+if [ -n "$STALE_REPAIRS" ]; then
+	miss "repair queue, no review in 3 days: $STALE_REPAIRS"
+else
+	ok "repair queue (no ticket older than 3 days)"
+fi
+
 # --- Report ---------------------------------------------------------------
 TS=$(date '+%Y-%m-%d %H:%M:%S')
 if [ "$DRY" -eq 1 ]; then

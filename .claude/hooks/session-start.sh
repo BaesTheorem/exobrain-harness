@@ -469,6 +469,18 @@ fi
 # an earlier restart while happily connected to Discord for days). Periodic jobs
 # are idle between fires with PID "-", so their real failures still surface.
 # Exit -15 is SIGTERM: someone stopped an on-demand server on purpose.
+# Repair queue. The guard hook denies a repair that an unattended routine tries
+# to make to a script or a skill, and puts the denied call in the queue. A
+# routine can also report a broken tool there. Only an attended session can
+# review and close a ticket, so this line is the hand-off.
+if [ "$MIST_UNATTENDED" != "1" ] && [ -x "$HARNESS_DIR/bin/repair-queue" ]; then
+  REPAIRS=$("$HARNESS_DIR/bin/repair-queue" status 2>/dev/null)
+  if [ -n "$REPAIRS" ]; then
+    echo "WARN: $REPAIRS -- review with bin/repair-queue list, then show ID; close each with resolve or dismiss"
+    ISSUES=$((ISSUES + 1))
+  fi
+fi
+
 ROUTINE_FAILS=$(launchctl list 2>/dev/null | awk '$3 ~ /^com\.(mist\.routine|exobrain)\./ && $3 != "com.exobrain.imessage-sync" && $1 == "-" && $2 != "-" && $2 != "0" && $2 != "-15" {print $3" (exit "$2")"}')
 if [ -n "$ROUTINE_FAILS" ]; then
   echo "WARN: scheduled routine(s) failing on last run -- investigate run-routine logs:"
