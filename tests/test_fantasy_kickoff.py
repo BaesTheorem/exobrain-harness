@@ -1257,3 +1257,16 @@ def test_the_watch_pings_once_for_a_week_and_a_kind_of_fault(monkeypatch):
     # a dry run says what it would send and keeps no state
     dry: dict = {}
     assert mod.horizon_ping(d, dry, True) is True and dry == {} and sent[-1][2] is True and len(saved) == 3
+
+
+def test_lineup_problems_zero_projection_is_a_hole():
+    """A starter with no tag whom ESPN projects at exactly 0.0 (his club
+    benched him) is a hole; None (no projection) and a played game are not.
+    Ticket 20261217-173342-d845e7: a replaced K read as "no holes"."""
+    rows = [row(1, "K", 17, 0.0, status="", opp="CLE", actual=None),
+            row(2, "QB", 0, None, status="", opp="CLE", actual=None),
+            row(3, "WR", 4, 0.0, status="", opp="CLE", actual=0.0),
+            row(4, "RB", 2, 0.0, status="Q", opp="NO", actual=None),
+            row(5, "TE", 6, 0.0, status="OUT", opp="NO", actual=None)]
+    kinds = {p["player"]: p["kind"] for p in cli.lineup_problems(rows)}
+    assert kinds == {"P1": "ZERO", "P4": "ZERO", "P5": "OUT"}

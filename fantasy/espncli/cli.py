@@ -768,10 +768,21 @@ def kickoff_or_error(api: Espn, week: int, counts: dict[int, int], team_id: int,
         return {"horizon_error": err}
 
 
+def zero_proj(r: dict) -> bool:
+    """ESPN projects exactly zero for this row (None is no projection)."""
+    return r.get("proj") is not None and float(r["proj"]) == 0.0
+
+
 def lineup_problems(rows: list[dict]) -> list[dict]:
     """Starters who will score zero unless someone acts: OUT, IR, suspended,
-    doubtful, on bye, an empty slot, or already zeroed. Used for both sides
-    of a matchup; pass the side's rows plus empty_slot_rows()."""
+    doubtful, on bye, an empty slot, or ZERO: ESPN projects exactly 0.0
+    (its desk rules him out, or his club benched him with no injury tag).
+    A projection of None is no projection, not a zero. Used for both sides
+    of a matchup; pass the side's rows plus empty_slot_rows().
+
+    Until 2026-12-17 a starter without a tag never read as a hole: week 15
+    a rival's K, replaced by his club, projected 0.0 and rival-scan said
+    "no holes" (repair ticket 20261217-173342-d845e7)."""
     out = []
     for r in rows:
         if r["slotId"] in (BENCH, IR) or r.get("actual") is not None:
@@ -783,6 +794,8 @@ def lineup_problems(rows: list[dict]) -> list[dict]:
             kind = "BYE"
         elif r["status"] in ("OUT", "IR", "SUSP", "D"):
             kind = {"D": "DOUBTFUL", "SUSP": "SUSPENDED"}.get(r["status"], r["status"])
+        elif zero_proj(r):
+            kind = "ZERO"
         if kind:
             out.append({"kind": kind, "slot": r["slot"], "player": r["name"], "proj": r["proj"],
                         "cover": r.get("wire_mean")})
@@ -1092,6 +1105,10 @@ def cmd_check(api: Espn, args: argparse.Namespace) -> None:
             kind = {"D": "DOUBTFUL", "SUSP": "SUSPENDED"}.get(st, st)
         elif st == "Q":
             kind = "QUESTIONABLE"
+        elif zero_proj(r) and r.get("actual") is None:
+            # No tag, but ESPN projects nothing (club benched him). Not in
+            # lineup-watch's DEFINITE or FIX sets: a ping in the window, no auto-swap.
+            kind = "ZERO"
         if kind and r["locked"]:
             # ESPN locks a starter at his kickoff, so an in-game injury tag has no fix.
             problems.append({"kind": kind, "slot": r["slot"], "player": r["name"],
