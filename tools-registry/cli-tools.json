@@ -993,6 +993,14 @@
     "notes": "Board list in gitignored job-search/state/lawfirm-boards.json (schema: lawfirm-boards.example.json). viRecruit staff boards sit on non-contiguous FilterREIDs; an unknown REID answers HTTP 500. UltiPro has two hosts (recruiting / recruiting2); the wrong one 404s. Seen-file state/lawfirms-seen.json; --all re-shows."
   },
   {
+    "name": "linkedin-mcp attachments",
+    "command": "MCP tools: mcp__linkedin__list_attachments / mcp__linkedin__download_attachment",
+    "repo_dir": "linkedin-mcp",
+    "source": "built",
+    "added": "2026-12-17",
+    "notes": "Loaded by bin/linkedin-mcp at server start; a chat that began earlier keeps the old tool list. Saves to ~/Downloads/LinkedIn attachments/<thread>/. debug:true on list_attachments returns card HTML for repair. Uses server internals (extractor._conversations), so check after a uv tool upgrade."
+  },
+  {
     "name": "listings.py",
     "command": "python3 job-search/listings.py tidy|restore \"<name>\"|stats",
     "repo_dir": "job-search",

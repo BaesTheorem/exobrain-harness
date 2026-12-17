@@ -21,6 +21,11 @@
 # user-agent setting because a string-only override left the client hints
 # contradicting it; this one sets both. Service workers keep the old identity.
 #
+# Third patch (2026-12-17): the server reads a conversation as text and has no
+# way to get a file a person sent. linkedin-mcp/attachments.py adds two tools,
+# list_attachments and download_attachment, which click the file card's own
+# Download button in the same signed-in page.
+#
 # Same CLI as mcp-server-linkedin; all arguments pass through.
 exec /Users/alexhedtke/.local/share/uv/tools/mcp-server-linkedin/bin/python -c '
 import sys
@@ -61,6 +66,24 @@ async def _launch_plain(self, *args, **kwargs):
         context.on("page", lambda page: asyncio.ensure_future(_plain_chrome(context, page)))
     return context
 BrowserType.launch_persistent_context = _launch_plain
+
+# Third patch (2026-12-17): add list_attachments and download_attachment to the
+# messaging tools. The code is linkedin-mcp/attachments.py in this repo. A
+# failure to load it leaves the stock tools in place.
+try:
+    sys.path.insert(0, "/Users/alexhedtke/Documents/Exobrain harness/linkedin-mcp")
+    import attachments as _attachments
+    import linkedin_mcp_server.server as _server
+    _register_messaging = _server.register_messaging_tools
+    def _register_with_attachments(mcp, **kwargs):
+        _register_messaging(mcp, **kwargs)
+        try:
+            _attachments.register_attachment_tools(mcp, tool_timeout=kwargs.get("tool_timeout", 180.0))
+        except Exception as exc:
+            print("linkedin-mcp: attachment tools not registered:", exc, file=sys.stderr)
+    _server.register_messaging_tools = _register_with_attachments
+except Exception as exc:
+    print("linkedin-mcp: attachment tools not loaded:", exc, file=sys.stderr)
 
 from linkedin_mcp_server.cli_main import main
 sys.argv[0] = "mcp-server-linkedin"
