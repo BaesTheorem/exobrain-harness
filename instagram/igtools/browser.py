@@ -13,6 +13,8 @@ INVARIANTS
   follow, or type.
 - Login/challenge redirects raise Checkpoint and start the same cooldown as
   the HTTP lane; the two transports share one budget file.
+- A redirect to the bare home page raises LoggedOut (no cooldown). Never
+  let a rejected session pass as an account with 0 posts.
 - Pauses are human-paced (seconds, randomized). No fast path.
 """
 
@@ -40,6 +42,14 @@ DEBUG_DIR = config.DATA / "debug"
 
 class Checkpoint(sess.Throttled):
     """Instagram bounced the browser to login or a challenge."""
+
+
+class LoggedOut(sess.Throttled):
+    """The cookies parse and have not expired, but Instagram no longer accepts
+    the session: a profile request lands on the bare home page (the logged-out
+    landing) with no login URL. No cooldown, because waiting does not help;
+    only fresh cookies do. Seen 2026-12-03..17: three weekly scans read 0 posts
+    as status "ok" while `ig status` said the cookies were good to 2027."""
 
 
 def _cookie_dicts(jar: config.Cookies) -> list[dict[str, Any]]:
@@ -187,6 +197,11 @@ class BrowserSession:
 
     def _check_blocked(self) -> None:
         landed = self.page.url
+        if landed.rstrip("/") == sess.BASE:
+            raise LoggedOut(
+                "instagram rejected the session (login required): the profile redirected to the home page. "
+                "Run `ig cookies --from-chrome` while Chrome is logged in."
+            )
         if any(b in landed for b in BLOCKED_URL_BITS):
             until = config.set_cooldown(sess.COOLDOWN_MINUTES, f"browser redirected to {landed}")
             raise Checkpoint(f"redirected to {landed}; cooldown until {until.isoformat()}")

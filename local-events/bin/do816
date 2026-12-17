@@ -61,10 +61,22 @@ def hydrate(flat: list[Any]) -> Any:
     return h(0)
 
 
-def fetch(url: str) -> Any:
+def fetch(url: str, hops: int = 3) -> Any:
+    """GET a __data.json URL and follow SvelteKit redirect objects.
+
+    For some dates (all of 2027, seen 2026-11) Do816 answers with
+    {"type": "redirect", "location": "/events/2027/01/14?page=2"} instead of
+    data. HTTP never redirects, so urllib does not follow it: rebuild the
+    __data.json URL from the location and fetch again.
+    """
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=25) as r:  # noqa: S310 (fixed https host)
-        return json.load(r)
+        raw = json.load(r)
+    if isinstance(raw, dict) and raw.get("type") == "redirect" and hops > 0:
+        path, _, query = str(raw["location"]).partition("?")
+        nxt = "https://do816.com" + path.rstrip("/") + "/__data.json" + (f"?{query}" if query else "")
+        return fetch(nxt, hops - 1)
+    return raw
 
 
 def find_events(node: Any, acc: list[dict[str, Any]]) -> None:
@@ -123,7 +135,7 @@ def day(d: dt.date) -> list[dict[str, Any]]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "do816").splitlines()[0])
     ap.add_argument("--start", default=dt.date.today().isoformat())
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument("--workers", type=int, default=4)
