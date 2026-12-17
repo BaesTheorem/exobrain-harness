@@ -31,3 +31,11 @@ def test_a_real_posting_is_not_a_wall_even_when_it_names_one():
 
 def test_a_short_page_without_a_wall_phrase_passes():
     assert snap.blocked("Contact Center Rep - KCMO, MO. Apply. Full Time. Onsite.") is None
+
+
+def test_field_reads_a_value_in_single_or_double_quotes():
+    fm = "url: 'https://a.example/x'\ntitle: \"Analyst\"\nnote: it's fine\nempty: ''\none: '"
+    assert snap.field(fm, "url") == "https://a.example/x"
+    assert snap.field(fm, "title") == "Analyst"
+    assert snap.field(fm, "note") == "it's fine"
+    assert snap.field(fm, "empty") == "" and snap.field(fm, "one") == "'" and snap.field(fm, "gone") == ""

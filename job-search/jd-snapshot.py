@@ -98,7 +98,14 @@ def frontmatter(txt: str) -> tuple[str, int]:
 
 def field(fm: str, key: str) -> str:
     m = re.search(r"^%s:[ \t]*(.*)$" % re.escape(key), fm, re.M)
-    return m.group(1).strip().strip('"') if m else ""
+    if not m:
+        return ""
+    v = m.group(1).strip()
+    # YAML permits the two quote styles. A single-quoted URL kept its quotes,
+    # failed the "starts with http" test, and the listing got no snapshot.
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+        v = v[1:-1]
+    return v
 
 
 def set_field(fm: str, key: str, value: str) -> str:
