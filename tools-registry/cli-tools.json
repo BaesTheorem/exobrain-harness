@@ -1566,7 +1566,7 @@
     "name": "TinyTeX",
     "command": "~/Library/TinyTeX/bin/universal-darwin/lualatex <file.tex>",
     "repo_dir": "~/Library/TinyTeX",
-    "source": "built",
+    "source": "installed",
     "added": "2026-12-17",
     "notes": "User-level TeX Live 2026, no sudo. Not on PATH: prepend ~/Library/TinyTeX/bin/universal-darwin. Add a package with tlmgr install <name>; tlmgr search --global --file <file> finds the package of a missing .sty or font."
   },
