@@ -23,15 +23,39 @@ if [ -x "$HARNESS/scripts/wait-for-network.sh" ]; then
 fi
 
 echo "[$STAMP] starting watch pass" >> "$LOG_DIR/watch.log"
-if "$HERE/bin/kcurbex" watch >> "$LOG_DIR/watch.log" 2>&1; then
+
+# Last good pass, written only on success (temp file + rename).
+LAST_OK="$LOG_DIR/last-success"
+# The board times out a few times a season and answers again by the next pass.
+# Alert only when four passes in a row (two days) have not reached it.
+STALE_SECS=$((48 * 3600))
+
+alert() {
+    "$HARNESS/mist-voice/bin/mist-notify" "$1" "KC Urbex" "Silent" "console" \
+        --context "$(tail -15 "$LOG_DIR/watch.log")" --discord 2>/dev/null || true
+}
+
+"$HERE/bin/kcurbex" watch >> "$LOG_DIR/watch.log" 2>&1
+code=$?
+case "$code" in
+0)
     echo "[$STAMP] pass complete" >> "$LOG_DIR/watch.log"
-else
-    code=$?
+    date +%s > "$LAST_OK.tmp" && mv "$LAST_OK.tmp" "$LAST_OK"
+    ;;
+75)
+    last=$(cat "$LAST_OK" 2>/dev/null || echo 0)
+    age=$(( $(date +%s) - last ))
+    echo "[$STAMP] board unreachable; deferred (last success $((age / 3600))h ago)" >> "$LOG_DIR/watch.log"
+    if [ "$age" -gt "$STALE_SECS" ]; then
+        alert "KC Urbex board unreachable for $((age / 3600))h -- watcher has no fresh data"
+    fi
+    exit 0
+    ;;
+*)
     echo "[$STAMP] pass FAILED (exit $code)" >> "$LOG_DIR/watch.log"
     # A silent failure here is the thing worth knowing about: the watcher going quiet
     # looks identical to "no new sites" from the outside.
-    "$HARNESS/mist-voice/bin/mist-notify" \
-        "KC Urbex watcher failed (exit $code) -- check ~/.claude/channels/kcurbex/watch.log" \
-        "KC Urbex" "Silent" "console" --discord 2>/dev/null || true
+    alert "KC Urbex watcher failed (exit $code) -- check ~/.claude/channels/kcurbex/watch.log"
     exit "$code"
-fi
+    ;;
+esac

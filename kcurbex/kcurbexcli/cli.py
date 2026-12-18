@@ -22,6 +22,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import requests
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from kcurbexcli import gcal, meetups as M, scan as S, sheet, vault  # noqa: E402
@@ -156,8 +158,20 @@ def cmd_sync_calendar(args) -> int:
     return 0
 
 
+# run-watch.sh reads this exit code as "the board did not answer; try next pass".
+EXIT_DEFERRED = 75  # EX_TEMPFAIL
+
+
 def cmd_watch(args) -> int:
-    """The unattended pass. Never raises into launchd; reports by notification."""
+    """The unattended pass. A board that times out or refuses the connection defers."""
+    try:
+        return _watch_pass(args)
+    except (requests.ConnectionError, requests.Timeout) as e:
+        print(f"board unreachable, deferring: {type(e).__name__}: {e}", file=sys.stderr)
+        return EXIT_DEFERRED
+
+
+def _watch_pass(args) -> int:
     s = session()
     reports, new = S.scan(s, since_days=args.days)
 
