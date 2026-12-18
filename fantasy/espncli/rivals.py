@@ -73,7 +73,7 @@ def window(events: list[dict]) -> str | None:
     return f"{day} {fmt(h0)}-{fmt(h1)} ({n} of {sum(c.values())})"
 
 
-def needs(rows: list[dict], counts: dict[int, int]) -> list[dict]:
+def needs(rows: list[dict], counts: dict[int, int], zero: bool = True) -> list[dict]:
     """Starter problems (lineup_problems) with the bench cover for each. A
     covered hole is a lineup fix; an uncovered one is a need from the wire.
     lineup_problems skips a starter whose game has started (he has an actual).
@@ -87,7 +87,7 @@ def needs(rows: list[dict], counts: dict[int, int]) -> list[dict]:
              and not r.get("locked")]
     out = []
     used: set = set()
-    for p in lineup_problems(full):
+    for p in lineup_problems(full, zero):
         sid = SLOT_BY_NAME.get(p["slot"])
         cover = next((b for b in bench if sid in (b.get("eligible") or []) and b["id"] not in used), None)
         if cover:
@@ -186,7 +186,7 @@ def build(api: Espn) -> tuple[dict[str, Any], list[dict]]:
         active = sum(1 for x in rows if x["slotId"] != IR)
         s = scan.get(tid, {})
         this_week = needs(rows, counts)
-        nxt = needs(next_rows.get(tid, []), counts)
+        nxt = needs(next_rows.get(tid, []), counts, zero=False)  # ZERO is for this week only
         board.append({
             "team_id": tid, "team": team_name(t), "abbrev": t.get("abbrev"), "mine": tid == me,
             "rank": rank[tid], "priority": t.get("waiverRank"),

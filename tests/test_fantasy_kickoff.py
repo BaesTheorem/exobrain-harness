@@ -1270,3 +1270,5 @@ def test_lineup_problems_zero_projection_is_a_hole():
             row(5, "TE", 6, 0.0, status="OUT", opp="NO", actual=None)]
     kinds = {p["player"]: p["kind"] for p in cli.lineup_problems(rows)}
     assert kinds == {"P1": "ZERO", "P4": "ZERO", "P5": "OUT"}
+    later = {p["player"]: p["kind"] for p in cli.lineup_problems(rows, zero=False)}
+    assert later == {"P5": "OUT"}

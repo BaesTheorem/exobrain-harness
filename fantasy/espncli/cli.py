@@ -444,7 +444,9 @@ def matchup_view(api: Espn, week: int, data: dict, team_id: int) -> dict | None:
             out["pending_claims"] = [r["name"] for r in claims["adds"]]
             out["win"] = win_prob(model_me, opp_rows, mults, rem, corr, rate, me_fix_rate=1.0)
         out["in_progress"] = {k: round(v, 3) for k, v in sorted(rem.items())}
-        out["opp_problems"] = lineup_problems(opp_rows)
+        # status.latestScoringPeriod is the week ESPN is on, also in a read of a later week.
+        current = (data.get("status") or {}).get("latestScoringPeriod")
+        out["opp_problems"] = lineup_problems(opp_rows, zero=not current or week <= int(current))
         mfr = 1.0 if model_me is not me_rows else None
         out["win_if_opp_fixed"] = win_prob(model_me, opp_rows, mults, rem, corr, 1.0, mfr)["p"]
         out["win_if_opp_unfixed"] = win_prob(model_me, opp_rows, mults, rem, corr, 0.0, mfr)["p"]
@@ -773,7 +775,7 @@ def zero_proj(r: dict) -> bool:
     return r.get("proj") is not None and float(r["proj"]) == 0.0
 
 
-def lineup_problems(rows: list[dict]) -> list[dict]:
+def lineup_problems(rows: list[dict], zero: bool = True) -> list[dict]:
     """Starters who will score zero unless someone acts: OUT, IR, suspended,
     doubtful, on bye, an empty slot, or ZERO: ESPN projects exactly 0.0
     (its desk rules him out, or his club benched him with no injury tag).
@@ -782,7 +784,11 @@ def lineup_problems(rows: list[dict]) -> list[dict]:
 
     Until 2026-12-17 a starter without a tag never read as a hole: week 15
     a rival's K, replaced by his club, projected 0.0 and rival-scan said
-    "no holes" (repair ticket 20261217-173342-d845e7)."""
+    "no holes" (repair ticket 20261217-173342-d845e7).
+
+    `zero=False` for a later week: ESPN's projection two weeks out can be an
+    early guess. The same evening it put Rattler at 0.0 for week 17 on a
+    Shough return that his own news called uncertain."""
     out = []
     for r in rows:
         if r["slotId"] in (BENCH, IR) or r.get("actual") is not None:
@@ -794,7 +800,7 @@ def lineup_problems(rows: list[dict]) -> list[dict]:
             kind = "BYE"
         elif r["status"] in ("OUT", "IR", "SUSP", "D"):
             kind = {"D": "DOUBTFUL", "SUSP": "SUSPENDED"}.get(r["status"], r["status"])
-        elif zero_proj(r):
+        elif zero and zero_proj(r):
             kind = "ZERO"
         if kind:
             out.append({"kind": kind, "slot": r["slot"], "player": r["name"], "proj": r["proj"],
