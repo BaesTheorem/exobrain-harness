@@ -82,10 +82,56 @@ if [ -z "$NEWEST" ]; then
   exit 1
 fi
 SRC="$VERSIONS/$NEWEST"
+RES=$(readlink -f "$SRC")
 
-# Only copy when the content actually differs. 197MB per release is cheap but
-# not free, and a no-op run must not churn the file a running CLI is mapped to.
-if [ -f "$STABLE" ] && cmp -s "$SRC" "$STABLE"; then
+# Since 2.1.349 (2026-12-16) each release is an app bundle:
+#   versions/2.1.352 -> bundles/2.1.352@<hash>/claude.app/Contents/MacOS/claude
+# The Mach-O's signature seals the bundle's Info.plist, so a bare copy of the
+# executable fails `codesign --verify` ("invalid Info.plist") and every run
+# refused it for 30 hours. Copy the whole bundle instead. A binary that runs
+# from inside a bundle also gets its TCC identity from the bundle id
+# (com.anthropic.claude-code), which already holds Full Disk Access, so the
+# stable path is a belt, and the bundle id is the braces.
+case "$RES" in
+  */*.app/Contents/MacOS/*)
+    APP="${RES%/Contents/MacOS/*}"
+    STABLE_APP="$STABLE_DIR/claude.app"
+    TARGET="$STABLE_APP/Contents/MacOS/${RES##*/}"
+    if [ -f "$TARGET" ] && cmp -s "$RES" "$TARGET" \
+       && cmp -s "$APP/Contents/Info.plist" "$STABLE_APP/Contents/Info.plist"; then
+      COPIED=no
+    else
+      if ! codesign --verify --strict --deep -R="$REQ" "$APP" 2>>"$LOG"; then
+        say "REFUSED $NEWEST bundle does not satisfy the Anthropic code requirement -- stable path left alone"
+        exit 1
+      fi
+      TMPAPP="$STABLE_DIR/.claude.app.incoming.$$"
+      rm -rf "$TMPAPP"
+      ditto "$APP" "$TMPAPP" || { say "FAIL copy of $NEWEST bundle"; rm -rf "$TMPAPP"; exit 1; }
+      if ! codesign --verify --strict --deep -R="$REQ" "$TMPAPP" 2>>"$LOG"; then
+        say "REFUSED copy of $NEWEST bundle failed verification after write"
+        rm -rf "$TMPAPP"
+        exit 1
+      fi
+      # A directory cannot be renamed over a non-empty one, so move the old
+      # bundle aside first. The gap is two renames long; running processes keep
+      # their mapped inodes.
+      OLDAPP="$STABLE_DIR/.claude.app.old.$$"
+      [ -e "$STABLE_APP" ] && mv "$STABLE_APP" "$OLDAPP"
+      mv "$TMPAPP" "$STABLE_APP"
+      rm -rf "$OLDAPP"
+      COPIED=yes
+      say "installed $NEWEST bundle at the stable path"
+    fi
+    ;;
+  *) TARGET="$STABLE" ;;
+esac
+
+# Bare-executable releases (before 2.1.349). Only copy when the content
+# actually differs, so a no-op run does not churn a file a running CLI maps.
+if [ "$TARGET" != "$STABLE" ]; then
+  :
+elif [ -f "$STABLE" ] && cmp -s "$SRC" "$STABLE"; then
   COPIED=no
 else
   if ! codesign --verify --strict -R="$REQ" "$SRC" 2>>"$LOG"; then
@@ -109,13 +155,18 @@ fi
 
 # Repoint whatever `claude` resolves to. Idempotent.
 CURRENT_TARGET=$(readlink "$LINK" 2>/dev/null || true)
-if [ "$CURRENT_TARGET" != "$STABLE" ]; then
+if [ "$CURRENT_TARGET" != "$TARGET" ]; then
   mkdir -p "$(dirname "$LINK")"
-  ln -sfn "$STABLE" "$LINK"
-  say "repointed $LINK -> $STABLE (was ${CURRENT_TARGET:-not a symlink})"
+  ln -sfn "$TARGET" "$LINK"
+  say "repointed $LINK -> $TARGET (was ${CURRENT_TARGET:-not a symlink})"
   RELINKED=yes
 else
   RELINKED=no
+fi
+
+# The bare copy is dead weight (~320MB) once `claude` runs from the bundle.
+if [ "$TARGET" != "$STABLE" ] && [ -f "$STABLE" ]; then
+  rm -f "$STABLE" && say "removed the old bare copy at $STABLE"
 fi
 
 [ "$COPIED" = no ] && [ "$RELINKED" = no ] && say "OK stable path already current ($NEWEST)"

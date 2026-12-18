@@ -71,9 +71,20 @@ fi
 # one to fall back to.
 VERSIONS_DIR="$HOME/.local/share/claude/versions"
 if [ -d "$VERSIONS_DIR" ]; then
-  ls "$VERSIONS_DIR" | sort -t. -k1,1n -k2,2n -k3,3n | sed '$d' | sed '$d' | while read -r old; do
+  ls "$VERSIONS_DIR" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1n -k2,2n -k3,3n | sed '$d' | sed '$d' | while read -r old; do
     rm -f "$VERSIONS_DIR/$old" && echo "$(ts) pruned version $old" >>"$LOG"
   done
+  # Since 2.1.349 each version entry is a symlink into bundles/<ver>@<hash>/,
+  # and removing the symlink leaves the ~320MB bundle behind. Drop every bundle
+  # that no remaining version entry points into.
+  if [ -d "$VERSIONS_DIR/bundles" ]; then
+    keep=$(for v in "$VERSIONS_DIR"/*; do [ -L "$v" ] && readlink "$v"; done | sed -n 's#^bundles/\([^/]*\)/.*#\1#p')
+    for b in "$VERSIONS_DIR"/bundles/*/; do
+      b=$(basename "$b")
+      echo "$keep" | grep -qxF "$b" && continue
+      rm -rf "$VERSIONS_DIR/bundles/$b" && echo "$(ts) pruned bundle $b" >>"$LOG"
+    done
+  fi
 fi
 
 # Re-resolve: an update that migrates install methods moves the binary out from
@@ -92,7 +103,20 @@ if [ -z "$after" ]; then
   exit 1
 fi
 
-if [ "$after" != "$before" ]; then
+newest_ver="$(basename "$(newest_versioned)" 2>/dev/null)"
+if [ -n "$newest_ver" ] && [ "$after" != "$newest_ver" ]; then
+  # `claude` runs an older release than the newest one on disk: the stable-path
+  # job is stuck. From 2026-12-16 to 2026-12-17 this branch did not exist, and
+  # the mismatch sent "updated to 2.1.348" (a downgrade) every hour.
+  # Alert once per stuck version, not once per run.
+  STUCK_STATE="$LOG_DIR/claude-cli-stuck.state"
+  echo "$(ts) FAIL claude runs $after but $newest_ver is installed -- see claude-stable-path.log" >>"$LOG"
+  if [ "$(cat "$STUCK_STATE" 2>/dev/null)" != "$newest_ver" ]; then
+    "$NOTIFY" "Claude CLI $newest_ver is installed, but claude still runs $after. The stable-path job is stuck; read claude-stable-path.log." \
+      "MIST" Basso console --discord 2>/dev/null || true
+    echo "$newest_ver" >"$STUCK_STATE.tmp" && mv "$STUCK_STATE.tmp" "$STUCK_STATE"
+  fi
+elif [ "$after" != "$before" ]; then
   echo "$(ts) UPDATED $before -> $after" >>"$LOG"
   # New models may now be discoverable. Ping Alex, clickable to the Console.
   "$NOTIFY" "Claude CLI updated to $after. Reload the Console to see any new model cards." \
