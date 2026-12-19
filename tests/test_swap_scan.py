@@ -250,3 +250,18 @@ def test_cache_weights_survive_a_certain_bye_and_a_post_season_run(tmp_path):
     assert src == "default" and w == {16: 10.7, 17: 11.7}
     assert swap_scan.PLAYOFF_UNITS == pytest.approx(sum(swap_scan.PLAYOFF_WEEK_UNITS.values())), \
         "the literal research/rule_backtests.py reads must match the split"
+
+
+def test_a_starter_is_a_drop_in_a_week_we_do_not_play():
+    # 2026-12-18: Daniels held the QB slot of the week-15 bye lineup, so the
+    # scan never offered him; three QBs, the weakest in the starting slot.
+    ros = [r("Spare QB", "QB", 0, 10.0, 150.0), r("QB A", "QB", 20, 20.0, 340.0),
+           r("QB B", "QB", 20, 18.0, 300.0), *roster()[1:]]
+    normal = swap_scan.scan(15, ros, pool(), {"QB": 4}, playoff_units=22.4, playoff_games=2)
+    assert "Spare QB" not in {s["drop"] for s in normal["swaps"]}, "a played week: starters stay off the board"
+    idle = swap_scan.scan(15, ros, pool(), {"QB": 4}, playoff_units=22.4, playoff_games=2, idle_now=True)
+    rows = {s["drop"]: s for s in idle["swaps"]}
+    assert idle["idle_now"] and "Spare QB" in rows and rows["Spare QB"]["slot"] == "QB"
+    assert "IR WR" not in rows, "IR is never a drop row"
+    assert rows["QB A"]["weeks"] == idle["horizon"], "the best-rated QB is the starter-to-be: full horizon"
+    assert rows["Spare QB"]["weeks"] < idle["horizon"], "the others are backups, priced on their starts"

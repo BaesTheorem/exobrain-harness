@@ -37,7 +37,10 @@ fifteen minutes before the reports it existed to read.)
    second QB or TE*) and takes the spare with the lowest playoff value.
    Never drop a player in the scan's playoff lineups (`roster-watch` holds
    the same guard, `playoff_starters`), and never a player who starts this
-   week. A fourth QB, or an add whose only drop is a playoff starter, goes
+   week. In a week we do not play (the week-15 bye), this week's lineup
+   scores nothing, so that second guard does not apply: a spare in this
+   week's QB slot is a permitted drop (Lawrence for Daniels, 2026-12-18,
+   which two runs held back on this guard). A fourth QB, or an add whose only drop is a playoff starter, goes
    to Alex as a banner. A backup quarterback whose starter can return
    before that week fails the role check (Tommy DeVito, 2026-12-10).
    Week 15 with the bye is a week we do not play: fill the slots by
