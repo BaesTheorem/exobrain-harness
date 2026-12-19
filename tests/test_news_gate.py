@@ -12,7 +12,10 @@ figure for the other outcome, and a figure that is not on the cited page.
 
 import ast
 import json
+import os
 import re
+import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -322,6 +325,23 @@ def test_status_states(world, tmp_path, monkeypatch):
     monkeypatch.setattr(ng, "ROUTINE_LOCK", lock)
     assert ng.status("2026-01-02")[0] == "RUNNING"
     assert ng.wait_status("2026-01-02", 0)[0] == "RUNNING"
+
+
+def test_an_old_lock_with_a_live_run_is_running(tmp_path, monkeypatch):
+    """2026-12-19: the Mac slept through the news run (07:41 to 10:51). Age alone said MISSING, so a second run could start."""
+    lock = tmp_path / "news-briefing.lock"
+    lock.mkdir()
+    monkeypatch.setattr(ng, "ROUTINE_LOCK", lock)
+    old = time.time() - 3 * 3600
+    os.utime(lock, (old, old))
+    assert ng.status("2026-01-02")[0] == "MISSING", "an old lock with no pid file is a crashed run"
+    (lock / "pid").write_text(f"{os.getpid()}\n")
+    os.utime(lock, (old, old))
+    assert ng.status("2026-01-02")[0] == "RUNNING", "a live pid is a live run at any lock age"
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    (lock / "pid").write_text(f"{dead.pid}\n")
+    assert ng.status("2026-01-02")[0] == "MISSING", "a dead pid is a crashed run, even in a new lock"
 
 
 # ---------------------------------------------------------------- the small judges

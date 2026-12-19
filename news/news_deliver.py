@@ -19,14 +19,13 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
 import news_gate as ng
-from news_paths import HARNESS, read_json, state_dir, vault, write_json
+from news_paths import HARNESS, read_json, routine_lock_alive, state_dir, vault, write_json
 
 EARLY = (9, 30)         # until this time the morning briefing gets the first chance to place the block
 GIVE_UP = (16, 0)       # the last slot of the routine is 15:10, and a run takes approximately 10 minutes
@@ -69,11 +68,7 @@ def briefing_ran(day: str) -> bool:
 
 
 def briefing_running() -> bool:
-    lock = marker_dir() / f"{BRIEFING}.lock"
-    try:
-        return lock.exists() and (time.time() - lock.stat().st_mtime) < 3600
-    except OSError:
-        return False
+    return routine_lock_alive(marker_dir() / f"{BRIEFING}.lock")
 
 
 def plain(line: str) -> str:

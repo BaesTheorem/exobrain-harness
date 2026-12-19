@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -119,3 +120,28 @@ def frame(text: str, source: str) -> str:
     except (OSError, subprocess.SubprocessError):
         pass
     return f'<<<UNTRUSTED source="{source}">>>\n{text}\n<<<END UNTRUSTED>>>\n'
+
+
+def routine_lock_alive(lock: Path, stale_sec: int = 3600) -> bool:
+    """True while a run of the routine holds `lock`, the mkdir lock of mist-console/run-routine-catchup.sh.
+
+    The lock dir holds the pid of its run. A live pid is a live run at any lock age: when the Mac sleeps, a run
+    lasts hours of wall time (07:41 to 10:51 on 2026-12-19). A dead pid is a crashed run. Lock age decides only
+    for a lock with no pid file (a lock from a runner before 2026-12-19).
+    """
+    try:
+        if not lock.exists():
+            return False
+        try:
+            pid = int((lock / "pid").read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            return (time.time() - lock.stat().st_mtime) < stale_sec
+    except OSError:
+        return False
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True

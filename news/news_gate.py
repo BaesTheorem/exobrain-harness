@@ -50,7 +50,7 @@ import news_net as net
 import news_note as nn
 import news_outlets as reg
 import news_share as ns
-from news_paths import note_path, read_json, state_dir, today, write_atomic, write_json
+from news_paths import note_path, read_json, routine_lock_alive, state_dir, today, write_atomic, write_json
 
 ROUTINE_LOCK = Path.home() / ".mist" / "routine-markers" / "news-briefing.lock"
 STALE_LOCK_SEC = 3600
@@ -1263,10 +1263,7 @@ def summary_block(day: str | None = None) -> str | None:
 
 
 def lock_alive() -> bool:
-    try:
-        return ROUTINE_LOCK.exists() and (time.time() - ROUTINE_LOCK.stat().st_mtime) < STALE_LOCK_SEC
-    except OSError:
-        return False
+    return routine_lock_alive(ROUTINE_LOCK, STALE_LOCK_SEC)
 
 
 def wait_status(day: str | None, seconds: int) -> tuple[str, str]:
