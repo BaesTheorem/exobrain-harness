@@ -144,6 +144,14 @@
     "notes": "Static file:// page of draggable javascript: bookmarklets (Wayback snapshot, Wayback Save Page Now). Add new ones to the BM object in index.html."
   },
   {
+    "name": "build_decks.py",
+    "command": "python3 build_decks.py [--player] [CODE...]",
+    "repo_dir": "~/Documents/duelbot",
+    "source": "built",
+    "added": "2026-12-19",
+    "notes": "Decklist header '# lflist: <list name>' is required; player lists also need '# title:'. Bot decks go to WindBot/Decks/AI_*.ydk, player decks to /Applications/ProjectIgnis/deck/<title>.ydk. Lines starting '# ' are comments."
+  },
+  {
     "name": "census.py",
     "command": "python3 scripts/census.py [--only SOURCE] [--json]",
     "repo_dir": "/Users/alexhedtke/Documents/guardian-angel",
