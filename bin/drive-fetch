@@ -29,6 +29,7 @@ are transcripts that get written into the vault.
   drive-fetch --id FILE_ID -o out   # skip xattr resolution
   drive-fetch PATH --info           # name/size/md5/mimeType, fetch nothing
   drive-fetch PATH --check          # is this path dataless? (exit 0 = dataless)
+  drive-fetch --id DOC_ID --export text/html -o x.html   # export a Google Doc
 
 Auth reuses the backup uploader's Drive-scope refresh token in
 `~/Exobrain backup staging/.drive-token.json` (the module-boundary rule keeps
@@ -38,8 +39,7 @@ invalidate the backup job's token; only the short-lived access token is
 rewritten, atomically, preserving every other key in the file.
 
 Exits 2 when the path has no Drive item-id xattr (not in a DriveFS mount),
-3 on an md5 or size mismatch, 4 for a Google-native doc (needs an export
-format, not a raw download).
+3 on an md5 or size mismatch, 4 for a Google-native doc without --export.
 """
 
 from __future__ import annotations
@@ -186,6 +186,13 @@ def download(file_id: str, token: str) -> bytes:
     return api_get(url, token)
 
 
+def export(file_id: str, token: str, mime: str) -> bytes:
+    """Export a Google-native doc (Docs, Sheets, Slides) to MIME."""
+    q = urllib.parse.urlencode({"mimeType": mime})
+    url = f"{API}/files/{urllib.parse.quote(file_id)}/export?{q}"
+    return api_get(url, token)
+
+
 def verify(blob: bytes, meta: dict[str, object]) -> None:
     """Fail loudly on any size or md5 disagreement with Drive's own record."""
     want_size = meta.get("size")
@@ -220,6 +227,11 @@ def main() -> int:
     )
     ap.add_argument("--info", action="store_true", help="print metadata only, fetch nothing")
     ap.add_argument(
+        "--export",
+        metavar="MIME",
+        help="export a Google-native doc to MIME (text/plain, text/html, application/pdf)",
+    )
+    ap.add_argument(
         "--check",
         action="store_true",
         help="report whether PATH is dataless; exit 0 if it is, 1 if materialized",
@@ -244,14 +256,16 @@ def main() -> int:
         return 0
 
     mime = str(meta.get("mimeType", ""))
-    if mime.startswith(NATIVE_PREFIX):
+    if mime.startswith(NATIVE_PREFIX) and args.export:
+        blob = export(file_id, token, args.export)
+    elif mime.startswith(NATIVE_PREFIX):
         sys.exit(
             f"[4] {meta.get('name')!r} is a Google-native doc ({mime}).\n"
-            "    Raw download does not apply; it needs an export format."
+            "    Raw download does not apply; pass --export MIME."
         )
-
-    blob = download(file_id, token)
-    verify(blob, meta)
+    else:
+        blob = download(file_id, token)
+        verify(blob, meta)
 
     if args.cache:
         dest = CACHE_DIR / f"{file_id}-{meta.get('name', 'file')}"

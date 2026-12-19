@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""booklet-impose: reorder a PDF into printer spreads for a saddle-stitched booklet.
+
+Input is a PDF in reading order (page 1, 2, 3...), one booklet page per PDF
+page, normally half-letter (5.5 x 8.5 in). Output puts two pages side by side
+on each landscape sheet side, in the order that makes the booklet read
+correctly after you print double-sided (flip on the short edge), stack the
+sheets, fold them in half, and staple on the fold.
+
+Blank pages are added at the end to reach a multiple of 4.
+
+  booklet-impose in.pdf out.pdf
+  booklet-impose in.pdf out.pdf --blank-before-last 1   # keep the last page as the back cover
+
+INVARIANTS
+- Each input page appears exactly once in the output.
+- The output has (padded page count / 2) sides, so (padded / 4) physical sheets.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from pypdf import PageObject, PdfReader, PdfWriter, Transformation
+
+
+def spread_order(n: int) -> list[tuple[int, int]]:
+    """Return (left, right) 0-based page indices for each sheet side, n % 4 == 0."""
+    sides: list[tuple[int, int]] = []
+    for s in range(n // 4):
+        sides.append((n - 1 - 2 * s, 2 * s))  # front of sheet s
+        sides.append((2 * s + 1, n - 2 - 2 * s))  # back of sheet s
+    return sides
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Impose a reading-order PDF as a saddle-stitch booklet.")
+    ap.add_argument("src")
+    ap.add_argument("dst")
+    ap.add_argument(
+        "--blank-before-last",
+        type=int,
+        default=0,
+        metavar="K",
+        help="put padding blanks before the last K pages (keeps a back cover last)",
+    )
+    args = ap.parse_args()
+
+    reader = PdfReader(args.src)
+    pages: list[PageObject | None] = list(reader.pages)
+    if not pages:
+        sys.exit("empty PDF")
+    w = float(pages[0].mediabox.width)  # type: ignore[union-attr]
+    h = float(pages[0].mediabox.height)  # type: ignore[union-attr]
+
+    pad = (-len(pages)) % 4
+    k = args.blank_before_last
+    insert_at = len(pages) - k if 0 < k <= len(pages) else len(pages)
+    pages[insert_at:insert_at] = [None] * pad
+    n = len(pages)
+
+    writer = PdfWriter()
+    for left, right in spread_order(n):
+        sheet = PageObject.create_blank_page(width=2 * w, height=h)
+        for idx, dx in ((left, 0.0), (right, w)):
+            pg = pages[idx]
+            if pg is not None:
+                sheet.merge_transformed_page(pg, Transformation().translate(tx=dx, ty=0))
+        writer.add_page(sheet)
+    with open(args.dst, "wb") as fh:
+        writer.write(fh)
+    print(f"{n - pad} pages + {pad} blank = {n} pages on {n // 4} sheets -> {args.dst}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
