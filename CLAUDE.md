@@ -134,7 +134,7 @@ Two things this setup can't leave to the skill alone:
 
 Before any code: give me 3 distinct visual directions for this app, each with a one-line mood, a font pairing, one accent color and one reference site that already looks like it (see below). I'll pick, then you build. Then lock the pick in a DESIGN.md in the relevant project root or memory: the font, the palette as five named tokens, spacing on an 8px scale, one border radius, and "no gradients or shadows unless listed here". Point any relevant README or project summary at that file.
 
-A mockup, when one helps, is a static HTML page rendered with `/browser-render` and embedded in the chat, so it lands in the chat's artifacts drawer.
+A mockup, when one helps, is a static HTML page rendered with `/browser-render` and embedded in the chat, so it lands in the chat's artifacts drawer. When Alex wants to edit or point at the mockup himself, put it on a Penpot board instead: the `penpot` MCP server (remote, OAuth, user scope, added 2026-12-18) draws and changes layers, components and tokens in the file he has open with **MCP → Connect**. It acts only on a connected tab, and that tab must stay awake. Penpot is the design canvas only; the shipped UI is still built from the library table below.
 
 When building a UI, look for an appropriate example from https://dribbble.com/ or https://www.awwwards.com/ and use that as reference for the brief.
 Furthermore, never build graphics or any other assets from scratch what you can find open source asset libraries for. 
