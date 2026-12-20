@@ -112,6 +112,14 @@
     "notes": "Gated: once per 20h, AC power, 1-6 AM or 20 min idle; --force skips. brew pin <name> holds a formula. Notifies (banner + Discord) only on a failed step or a major-version bump. Log: ~/Library/Logs/exobrain/auto-update.log."
   },
   {
+    "name": "auto_avsr",
+    "command": "cd ~/Documents/tools-dl/auto_avsr && .venv/bin/python -I ~/Documents/lipread/vsr_infer.py SRC.mkv T0 T1 --who man",
+    "repo_dir": "/Users/alexhedtke/Documents/tools-dl/auto_avsr",
+    "source": "vendored",
+    "added": "2026-12-19",
+    "notes": "Clone of mpc001/auto_avsr (Apache-2.0, commit 182b628) with a uv venv (torch 2.16, pytorch-lightning 2.6, mediapipe 1.5, sentencepiece, safetensors). Checkpoint in models/ came from the Hugging Face mirror nguyenvulebinh/auto_avsr_visual_trlrwlrs2lrs3vox2avsp_base (Google Drive originals are quota-blocked); keys carry a vsr. prefix that lipread/vsr_infer.py remaps. The repo has no inference CLI of its own; use lipread/vsr_infer.py."
+  },
+  {
     "name": "bg3save",
     "command": "~/Documents/bg3-tools/bin/bg3save {find --latest|inspect|party|quests|missed-content|flags} [save.lsv] --json",
     "repo_dir": "~/Documents/bg3-tools",
@@ -1009,6 +1017,14 @@
     "notes": "Loaded by bin/linkedin-mcp at server start; a chat that began earlier keeps the old tool list. Saves to ~/Downloads/LinkedIn attachments/<thread>/. debug:true on list_attachments returns card HTML for repair. Uses server internals (extractor._conversations), so check after a uv tool upgrade."
   },
   {
+    "name": "lipread",
+    "command": "cd ~/Documents/lipread && PY=~/Documents/tools-dl/auto_avsr/.venv/bin/python; $PY -I track_faces.py SRC.mkv landmarks.jsonl; $PY -I track_yunet.py SRC.mkv woman.jsonl --start 0 --end 30 --exclude-track landmarks.jsonl; $PY -I chunks.py landmarks.jsonl SRC.mkv out woman 0 30 --track woman.jsonl; $PY -I vsr_infer.py SRC.mkv 5.3 7.3 --who man --json vsr.jsonl",
+    "repo_dir": "/Users/alexhedtke/Documents/lipread",
+    "source": "built",
+    "added": "2026-12-19",
+    "notes": "Run every script with the auto_avsr venv interpreter and -I. Models live under ~/Documents/tools-dl (auto_avsr/models safetensors, mediapipe-models/face_landmarker.task, opencv-zoo-models yunet onnx). Always run the VSR on a closed-mouth control window first: scores under about -12 mean no speech read, and the words are filler. mediapipe finds profiles in 13-26% of frames, YuNet in 64-99%; neither the model nor the eye can read words off a profile. Expect 30-50% word error on 3/4-view broadcast video. README has the full method and limits."
+  },
+  {
     "name": "listings.py",
     "command": "python3 job-search/listings.py tidy|restore \"<name>\"|stats",
     "repo_dir": "job-search",
@@ -1705,6 +1721,14 @@
     "source": "built",
     "added": "2026-09-06",
     "notes": "YouTube captions as clean text via yt-dlp. Prefers human subtitles, falls back to auto-captions. The cleanup is the point: raw auto-captions carry inline karaoke tags (<00:00:01.500><c>word</c>) and a rolling 2-line window that repeats every line verbatim, so a bare yt-dlp dump is ~2x the tokens and reads like a stutter. Verified 4000 raw VTT lines -> 295 clean. Exit 2 = no captions in that language, 3 = fetch blocked. If YouTube throws a bot check, yt-dlp wants a JS runtime: brew install deno."
+  },
+  {
+    "name": "yunet-face-detector",
+    "command": "cv2.FaceDetectorYN.create(\"~/Documents/tools-dl/opencv-zoo-models/face_detection_yunet_2023mar.onnx\", \"\", (w, h), 0.25, 0.3, 500)",
+    "repo_dir": "/Users/alexhedtke/Documents/tools-dl/opencv-zoo-models",
+    "source": "installed",
+    "added": "2026-12-19",
+    "notes": "OpenCV zoo model, 232 kB ONNX. Returns boxes plus 5 landmarks (right eye, left eye, nose tip, right and left mouth corner) and a score. Set the input size to the crop size; upscale 2x for small faces. False positives on shoulders are wide boxes (w > 1.15 h); filter them."
   },
   {
     "name": "zettel_maintain.py",
