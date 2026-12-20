@@ -39,7 +39,11 @@ INVARIANTS:
 - Read first, then claim only a grant id the server offered in that read.
 - One claim per run. A failed claim is not retried in the same run.
 - No token refresh. The CLI owns the OAuth token; a 401 ends the run with
-  exit 2 and a log line, and the next run reads the refreshed token.
+  a log line, and the next run reads the refreshed token.
+- watch treats a transient fault (no network, DNS, timeout, 401, 429, 5xx) as
+  a deferral: exit 0, no state write. It exits 2 only when the last good read
+  is older than STALE_AFTER_H, so the dashboard shows a real outage and not
+  every offline hour. claim and status still exit 2 on any fault.
 - The API key is never read, set or sent. This is the plan's own allowance.
 - Each successful usage read appends one line to USAGE_LOG, and a failed
   write of that line never stops the run.
@@ -74,6 +78,7 @@ STATE = os.path.expanduser("~/.claude/channels/limit-reset/state.json")
 # rate-util.json (newest value only) does not keep. bin/traces cost gives the
 # API-equivalent USD for the same days, so the two can be compared.
 USAGE_LOG = os.path.expanduser("~/.claude/channels/limit-reset/usage.jsonl")
+STALE_AFTER_H = 24  # watch exits 2 after this long with no good read
 CLAUDE_JSON = os.path.expanduser("~/.claude.json")
 NOTIFY = os.path.expanduser("~/Documents/Exobrain harness/mist-voice/bin/mist-notify")
 USAGE_PAGE = "https://claude.ai/settings/usage"
@@ -573,11 +578,36 @@ def main(argv: list[str]) -> int:
     except AuthError as e:
         _log(f"auth: {e}")
         print(f"limit-reset: {e} (the CLI refreshes the token on its next turn)", file=sys.stderr)
-        return 2
+        return _deferred(args, e)
     except (urllib.error.URLError, TimeoutError, ValueError) as e:
         _log(f"read failed: {e}")
         print(f"limit-reset: usage read failed: {e}", file=sys.stderr)
+        return _deferred(args, e)
+
+
+def _transient(e: BaseException) -> bool:
+    """A fault that a later run clears by itself."""
+    if isinstance(e, AuthError):
+        return "HTTP 401" in str(e)
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code == 429 or e.code >= 500
+    return isinstance(e, (urllib.error.URLError, TimeoutError))
+
+
+def _deferred(args: argparse.Namespace, e: BaseException) -> int:
+    """Exit code after a fault: 0 for a transient fault in watch while the
+    last good read is recent, else 2."""
+    if args.cmd != "watch" or not _transient(e):
         return 2
+    last = _load_state().get("last_read")
+    try:
+        age_h = (dt.datetime.now() - dt.datetime.fromisoformat(last)).total_seconds() / 3600 if last else None
+    except ValueError:
+        age_h = None
+    if age_h is not None and age_h <= STALE_AFTER_H:
+        _log(f"deferred (last good read {age_h:.1f} h ago)")
+        return 0
+    return 2
 
 
 if __name__ == "__main__":

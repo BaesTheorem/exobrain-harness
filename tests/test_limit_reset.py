@@ -240,3 +240,47 @@ def test_a_usage_log_that_cannot_be_written_does_not_stop_the_read(monkeypatch, 
     monkeypatch.setattr(lr, "_request", lambda *a, **k: {"seven_day": {"utilization": 1.0}})
     assert lr.read_status()["windows"]["seven_day"]["utilization"] == 1.0
     assert "usage log write failed" in (tmp_path / "log").read_text()
+
+
+def _watch_fault(monkeypatch, tmp_path, exc, last_read_hours_ago):
+    import datetime as dt
+    monkeypatch.setattr(lr, "LOG", str(tmp_path / "log"))
+    monkeypatch.setattr(lr, "STATE", str(tmp_path / "state.json"))
+    if last_read_hours_ago is not None:
+        last = dt.datetime.now() - dt.timedelta(hours=last_read_hours_ago)
+        (tmp_path / "state.json").write_text(json.dumps({"last_read": last.isoformat(timespec="seconds")}))
+
+    def boom():
+        raise exc
+    monkeypatch.setattr(lr, "read_status", boom)
+    monkeypatch.setattr(lr, "claim_grant", lambda gid: pytest.fail("claimed after a failed read"))
+    return lr.main(["watch", "--quiet"])
+
+
+def _http(code):
+    import urllib.error
+    return urllib.error.HTTPError("u", code, "x", {}, None)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("exc", [
+    lambda: __import__("urllib.error").error.URLError("[Errno 8] nodename nor servname"),
+    lambda: TimeoutError("handshake"),
+    lambda: lr.AuthError("HTTP 401 from /api/oauth/usage"),
+    lambda: _http(429),
+    lambda: _http(503),
+])
+def test_watch_defers_a_transient_fault_while_the_last_read_is_recent(monkeypatch, tmp_path, exc):
+    assert _watch_fault(monkeypatch, tmp_path, exc(), last_read_hours_ago=2) == 0
+
+
+def test_watch_fails_when_the_last_good_read_is_stale(monkeypatch, tmp_path):
+    import urllib.error
+    assert _watch_fault(monkeypatch, tmp_path, urllib.error.URLError("dns"), last_read_hours_ago=30) == 2
+    fresh = tmp_path / "never-read"
+    fresh.mkdir()
+    assert _watch_fault(monkeypatch, fresh, urllib.error.URLError("dns"), last_read_hours_ago=None) == 2
+
+
+@pytest.mark.parametrize("exc", [lambda: lr.AuthError("HTTP 403 from /x"), lambda: _http(404), lambda: ValueError("bad json")])
+def test_watch_still_fails_on_a_fault_that_is_not_transient(monkeypatch, tmp_path, exc):
+    assert _watch_fault(monkeypatch, tmp_path, exc(), last_read_hours_ago=1) == 2
