@@ -165,7 +165,7 @@ def run_claude(m: Meeting, packet: Path, note_path: Path, timeout: int = 1800) -
         with log.open("w") as fh:
             subprocess.run(
                 ["claude", "--print", "--permission-mode", "bypassPermissions",
-                 "--model", "claude-fable-5-1", "--fallback-model", "claude-opus-5-5[1m]",
+                 "--model", "claude-fable-5-1", "--fallback-model", "claude-opus-5-6[1m]",
                  "--tools", "Read,Write,Glob,Grep,WebFetch,WebSearch",
                  "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
                  "--add-dir", str(note_path.parent.parent), "--add-dir", str(Path.home() / "Exobrain"),
