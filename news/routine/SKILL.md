@@ -1,7 +1,7 @@
 ---
 name: news-briefing
 description: Writes today's verified news briefing note before the morning briefing reads it. Runs at 7:30 AM and again at later slots while no verified note exists.
-model: claude-opus-5-5[1m]
+model: claude-opus-5-6[1m]
 postcheck: news/bin/news-gate ensure
 probe_hosts: api.anthropic.com
 ---
