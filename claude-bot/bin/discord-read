@@ -8,6 +8,11 @@ never touches the gateway connection the bot holds.
 
     discord-read channels [--guild NAME]          servers, channels, active threads
     discord-read CHANNEL [--guild NAME] [-n 50] [--hours H] [--before MSG_ID]
+    discord-read LINK [--after N] [--save-attachments DIR]
+
+LINK is a message link (discord.com/channels/G/C/M). It prints that message
+and N later messages (default 5). --save-attachments downloads the attachments
+of the linked message to DIR and prints each path.
 
 CHANNEL is a name (#general, "hangouts"), a thread name, or an id. A name that
 matches in more than one server needs --guild. Output is plain text, oldest
@@ -35,7 +40,9 @@ from pathlib import Path
 
 ENV_PATH = Path.home() / ".claude" / "channels" / "discord" / ".env"
 API = "https://discord.com/api/v10"
+UA = "DiscordBot (exobrain discord-read, 1)"
 FRAME = Path(__file__).resolve().parents[2] / "security" / "bin" / "mist-frame"
+LINK = re.compile(r"discord(?:app)?\.com/channels/(?:\d+|@me)/(\d+)/(\d+)")
 TEXT_TYPES = {0: "text", 1: "DM", 3: "group DM", 5: "news", 10: "thread", 11: "thread", 12: "private thread", 15: "forum"}
 
 
@@ -48,7 +55,7 @@ def token() -> str:
 
 def get(path: str, tok: str):
     req = urllib.request.Request(API + path, headers={
-        "Authorization": f"Bot {tok}", "User-Agent": "DiscordBot (exobrain discord-read, 1)"})
+        "Authorization": f"Bot {tok}", "User-Agent": UA})
     for attempt in range(4):
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
@@ -141,6 +148,22 @@ def read(tok: str, chan: dict, limit: int, hours: float | None, before: str | No
     return [render(m) for m in reversed(msgs)]
 
 
+def read_link(tok: str, chan_id: str, msg_id: str, after: int, save: Path | None) -> list[str]:
+    m = get(f"/channels/{chan_id}/messages/{msg_id}", tok)
+    if m is None:
+        sys.exit(f"the bot cannot read message {msg_id} (not in that server or channel; DMs: discord-cache-messages)")
+    if save:
+        save.mkdir(parents=True, exist_ok=True)
+        for i, att in enumerate(m.get("attachments", [])):
+            out = save / f"{i}_{Path(att['filename']).name}"
+            req = urllib.request.Request(att["url"], headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                out.write_bytes(r.read())
+            print(f"saved attachment: {out}")
+    later = (get(f"/channels/{chan_id}/messages?after={msg_id}&limit={min(after, 100)}", tok) or []) if after else []
+    return [render(m) + "  <- linked message"] + [render(x) for x in reversed(later)]
+
+
 def label(c: dict) -> str:
     kind = TEXT_TYPES.get(c.get("type", 0), "channel")
     where = f" in #{c['parent']}" if c.get("parent") else ""
@@ -158,8 +181,20 @@ def main() -> None:
     p.add_argument("-n", "--limit", type=int, default=50, help="max messages (default 50)")
     p.add_argument("--hours", type=float, help="only messages newer than this many hours")
     p.add_argument("--before", help="page back from this message id")
+    p.add_argument("--after", type=int, default=5, help="with a LINK: later messages to show (default 5)")
+    p.add_argument("--save-attachments", type=Path, metavar="DIR", help="with a LINK: download its attachments")
     a = p.parse_args()
     tok = token()
+
+    link = LINK.search(a.channel)
+    if link:
+        chan_id, msg_id = link.groups()
+        lines = read_link(tok, chan_id, msg_id, a.after, a.save_attachments)
+        framed = subprocess.run([str(FRAME), "--source", f"discord channel {chan_id}"],
+                                input="\n".join(lines), capture_output=True, text=True, check=True).stdout
+        print(f"channel {chan_id}: linked message and {len(lines) - 1} later message(s), oldest first")
+        print(framed)
+        return
 
     if a.channel == "channels":
         for c in sorted(catalog(tok, a.guild), key=lambda c: (c["guild"], c.get("parent") or "", c["name"])):

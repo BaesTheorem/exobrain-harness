@@ -145,3 +145,11 @@ def test_gate0_intermediary_repost_needs_the_original_listing():
     assert fg.gate0(fm + '\noriginal_listing: "https://job-boards.greenhouse.io/acme/jobs/1"') is None
     assert fg.gate0(fm + '\noriginal_unfound: "ATS X-ray on two JD phrases, Remotive, LinkedIn"') is None
     assert fg.gate0('company: "Acme"\nsource: "greenhouse"\napply_url: "https://job-boards.greenhouse.io/acme/jobs/1"') is None
+
+
+def test_field_reads_single_and_double_quoted_values():
+    fm = "location_evidence: 'remote-jd'\ncompany: \"Acme\"\nnote: 'it''s'\nplain: x"
+    assert fg.field(fm, "location_evidence") == "remote-jd"
+    assert fg.field(fm, "company") == "Acme"
+    assert fg.field(fm, "note") == "it's"
+    assert fg.field(fm, "plain") == "x"

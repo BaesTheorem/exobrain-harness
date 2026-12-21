@@ -17,12 +17,21 @@ INVARIANTS (do not break these in an edit):
   - pageHashes are only comparable within one supernotelib version; renderer
     upgrades change hashes for identical ink, so a hash mismatch alone must
     not trigger reprocessing after an upgrade.
+  - A cloud-only Drive file that DriveFS cannot download fails with errno 11
+    (EDEADLK). The parser then reads the bytes through bin/drive-fetch (Drive
+    API, md5-checked). That call is a subprocess because top-level dirs do not
+    import each other. drive-fetch output goes to stderr, never stdout.
 """
 
+import errno
 import hashlib
+import io
 import json
 import os
+import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 import supernotelib
 
@@ -36,11 +45,30 @@ def sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
+DRIVE_FETCH = Path(__file__).resolve().parent.parent / "bin" / "drive-fetch"
+
+
+def read_note_bytes(note_path: str) -> bytes:
+    """Read a .note file. If DriveFS cannot hydrate it (EDEADLK), get it from the Drive API."""
+    try:
+        return Path(note_path).read_bytes()
+    except OSError as exc:
+        if exc.errno != errno.EDEADLK:
+            raise
+    print(f"DriveFS read failed (EDEADLK); fetching {note_path} through drive-fetch", file=sys.stderr)
+    with tempfile.TemporaryDirectory() as tmp:
+        local = Path(tmp) / Path(note_path).name
+        subprocess.run(
+            [sys.executable, str(DRIVE_FETCH), note_path, "-o", str(local)],
+            check=True, timeout=300, stdout=sys.stderr,
+        )
+        return local.read_bytes()
+
+
 def extract_pages(note_path: str, output_dir: str) -> dict:
     os.makedirs(output_dir, exist_ok=True)
 
-    with open(note_path, "rb") as f:
-        notebook = supernotelib.load(f)
+    notebook = supernotelib.load(io.BytesIO(read_note_bytes(note_path)))
 
     total_pages = notebook.get_total_pages()
     converter = supernotelib.converter.ImageConverter(notebook)

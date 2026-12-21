@@ -161,7 +161,12 @@ def frontmatter(txt: str) -> tuple[str, int]:
 
 def field(fm: str, key: str) -> str:
     m = re.search(r"^%s:[ \t]*(.*)$" % key, fm, re.M)
-    return m.group(1).strip().strip('"') if m else ""
+    if not m:
+        return ""
+    v = m.group(1).strip()
+    if len(v) >= 2 and v[0] == v[-1] == "'":
+        return v[1:-1].replace("''", "'")  # YAML single-quoted scalar
+    return v.strip('"')
 
 
 def set_field(fm: str, key: str, value: str) -> str:
