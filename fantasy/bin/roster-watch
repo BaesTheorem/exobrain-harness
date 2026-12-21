@@ -14,7 +14,7 @@ widened it: "automate swaps moving forward so I don't miss them", with "an
 additional manual check via Opus 5.5 invoking the /fantasy-football skill to
 review before proceeding on any swap." So every gated swap (free agent or
 waiver claim, any position) whose drop is on our bench or IR goes to a
-headless Opus 5.5 run of the skill (`opus_review`). FILE files it through
+headless Opus 5.6 run of the skill (`opus_review`). FILE files it through
 espn-tx and the banner carries Undo. HOLD, a timeout, or an unreadable answer
 files nothing and the banner carries Do it / Skip with the review's reason.
 Since 2026-11-17 it also fills a hole in this week's lineup that the bench
@@ -25,7 +25,7 @@ Anything new is appended to
 fantasy/.cache/incidents.jsonl, announced with a clickable banner, and, when
 it needs judgment (a starter going out, an IR designation, a trade offer, a
 processed claim), handed to the fantasy-incident routine, which runs headless
-Claude on Opus 5.5 through the Console's routine runner. Silence means nothing
+Claude on Opus 5.6 through the Console's routine runner. Silence means nothing
 changed.
 
     roster-watch [--dry-run] [--no-routine]
@@ -122,7 +122,7 @@ def _claude() -> str | None:
 
 
 def opus_review(ev: dict) -> dict:
-    """Ask Opus 5.5, through the /fantasy-football skill, whether to file this swap.
+    """Ask Opus 5.6, through the /fantasy-football skill, whether to file this swap.
 
     Returns {"verdict": "FILE"|"HOLD", "reason": str}. Anything other than a
     clear FILE is a HOLD: a review that times out or answers in the wrong shape

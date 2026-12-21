@@ -108,7 +108,7 @@ says (measured 2026-10-22, weeks 1-7):
   every gated swap itself (Alex, 2026-11-01, after a rival took Ryan Flournoy
   while two banners waited): free agent or waiver claim, any position, drop on
   our bench or IR and not in a pending row, QB/TE/K/D/ST like for like. Each
-  one first goes to a headless Opus 5.5 run of this skill (`opus_review`),
+  one first goes to a headless Opus 5.6 run of this skill (`opus_review`),
   and only a FILE verdict files. A HOLD becomes a Do it / Skip banner with the
   reason, except an RB or WR swap worth less than 0.25 title points on the
   absence model (`espncli/depth.py`), which is logged with no banner. A
@@ -353,7 +353,7 @@ playbook` regenerates them; commentary goes in via `forecast note`).
 
 **The season runs on autopilot (since 2026-09-07).** Two launchd watchers
 (`lineup-watch --fix`, `roster-watch`, the latter also bannering the waiver
-and streaming gates) and the Opus 5.5 routines (`fantasy-lineup` daily, Sunday
+and streaming gates) and the Opus 5.6 routines (`fantasy-lineup` daily, Sunday
 10:40 AM and 2:35 PM after the inactives post, `fantasy-tuesday`,
 `fantasy-incident` on demand) run the playbook's in-season protocol; the prompts are in
 `fantasy/routines/` and each run invokes this skill first and writes back to
@@ -365,7 +365,7 @@ second scheduler; change the prompts or the watchers.
 `fantasy-hub` Cloudflare Worker keeps the Mac heartbeat (`bin/cloud-sync`,
 called by `lineup-watch`). When it is 35 minutes stale, the Worker runs
 `lineup-watch --fix` and `roster-watch` on GitHub Actions (private repo
-`BaesTheorem/fantasy-cloud`), and four cloud Claude routines on Opus 5.5 stand
+`BaesTheorem/fantasy-cloud`), and four cloud Claude routines on Opus 5.6 stand
 in for the Mac routines, following `fantasy/routines/CLOUD.md`. Cloud
 notifications are Discord DMs. Cloud edits to the playbook come back as
 fast-forwards when the Mac wakes; a `.cloud` copy next to the playbook means

@@ -102,7 +102,7 @@ in the SQLite `settings` table, so a restart keeps the last choice:
 Owner only (gated on Discord username, not `admin_ids`), and the prefix forms
 work in a DM too. The selectable model list is discovered from the installed
 `claude` binary (`models.py`), so a CLI update is all a new model needs. The
-default model is `claude-opus-5-5[1m]` (`DEFAULT_MODEL` in `modules/chatter.py`; override with `[chatter].model` in `config.toml`). Non-owner replies use `guest_model`, default `claude-fable-5-1`.
+default model is `claude-opus-5-6[1m]` (`DEFAULT_MODEL` in `modules/chatter.py`; override with `[chatter].model` in `config.toml`). Non-owner replies use `guest_model`, default `claude-fable-5-1`.
 
 What the CLI can do depends on who is talking. What she can say depends on
 who can read the channel. When the **owner** writes, anywhere, it runs from the

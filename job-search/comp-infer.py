@@ -65,7 +65,7 @@ TOP_N = 8          # closest postings read per employer
 MIN_SIM = 0.34     # token-overlap floor for "same job family"
 MIN_RANGES = 2     # banded matches needed before source 1 can be CONFIDENT
 SAME_TITLE = 0.9   # one match this close is enough on its own
-AGENT_MODEL = "claude-sonnet-5-5"
+AGENT_MODEL = "claude-sonnet-5-6"
 AGENT_TIMEOUT = 300
 
 LEVEL_WORDS = {"senior", "sr", "junior", "jr", "i", "ii", "iii", "iv", "1", "2", "3",

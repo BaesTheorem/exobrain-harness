@@ -36,9 +36,11 @@ The wrapper sources `scripts/env.sh` (installs node deps on first run, loads a k
 
 | Role | Model | Effort | Wall time |
 |---|---|---|---|
-| answers, slogans, drawings | `claude-opus-5-5` | `medium` (`JACKBOX_EFFORT`) | answer 2.6s, 4 slogans 3.2s, 16-stroke design 10s |
-| text votes (pairwise + ranking) | `claude-opus-5-5` | `low` | 2.6s |
+| answers, slogans, drawings | `claude-opus-5-6` | `medium` (`JACKBOX_EFFORT`) | answer 2.6s, 4 slogans 3.2s, 16-stroke design 10s |
+| text votes (pairwise + ranking) | `claude-opus-5-6` | `low` | 2.6s |
 | vision votes | `claude-sonnet-5` | `low` | unmeasured live |
+
+Opus 5.6 replaced 5.5 on 2026-12-21. Three back-to-back CLI calls each: one answer at medium 1.2-1.3s (5.5: 1.7-4.8s), one vote at low 1.2-1.4s (5.5: 1.5-3.1s). Slogans and drawings were not timed again.
 
 Haiku 4.5 through the CLI always thinks and took 5-8s per vote, so it lost to Opus at low effort on both speed and quality. Override any model with `JACKBOX_ANSWER_MODEL` / `JACKBOX_JUDGE_MODEL` / `JACKBOX_VISION_MODEL`. Drawing itself is milliseconds; the design call is the cost.
 
