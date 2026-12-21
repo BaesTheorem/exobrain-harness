@@ -486,3 +486,4 @@
 {"at": 1797809415185, "week": 15, "player_id": 4363538, "pos": "K", "class": "fresh", "p_other": null, "ours": false, "need_teams": [], "trend": -0.04, "rate": 8.35, "clears": 1798012800000, "outcome": null}
 {"at": 1797809415185, "week": 15, "player_id": 4699354, "pos": "WR", "class": "fresh", "p_other": null, "ours": false, "need_teams": [], "trend": 0.32, "rate": 8.1, "clears": 1798012800000, "outcome": null}
 {"at": 1797809415185, "week": 15, "player_id": 4723820, "pos": "WR", "class": "fresh", "p_other": null, "ours": false, "need_teams": [], "trend": -0.17, "rate": 7.94, "clears": 1798012800000, "outcome": null}
+{"at": 1797895815664, "week": 15, "player_id": -16020, "pos": "D/ST", "class": "fresh", "p_other": null, "ours": true, "need_teams": [], "trend": 0.09, "rate": 6.04, "clears": 1798012800000, "outcome": null}
