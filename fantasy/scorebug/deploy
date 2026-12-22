@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -68,7 +69,9 @@ def main() -> int:
                                                 json.dumps({"title": title}).encode())["result"]["id"]
     conf.setdefault("ingest_token", secrets.token_urlsafe(32))
     conf.setdefault("view_key", secrets.token_urlsafe(18))
-    gh = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, check=True).stdout.strip()
+    # launchd gives a job no Homebrew directory in PATH, and cloud-sync runs this from launchd.
+    gh_bin = shutil.which("gh") or "/opt/homebrew/bin/gh"
+    gh = subprocess.run([gh_bin, "auth", "token"], capture_output=True, text=True, check=True).stdout.strip()
     secret = {"INGEST_TOKEN": conf["ingest_token"], "VIEW_KEY": conf["view_key"],
               "ESPN_CREDENTIALS": (FANTASY / "espn-credentials.json").read_text(), "GH_TOKEN": gh}
     # Live Activity pushes: the team's APNs key (the same key MIST Alarms uses).
