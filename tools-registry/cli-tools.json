@@ -886,7 +886,15 @@
     "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
     "source": "built",
     "added": "2026-12-22",
-    "notes": "Sets a 100 MB quota with the CDP call Storage.overrideQuotaForOrigin, because a temporary profile ignores other limits. Fails when the content security policy refused something or the console has an error. WEB_TEST_ENGINE_DIR selects the engine build (default build-web)."
+    "notes": "53 checks in Chromium, 47 in WebKit and Firefox: the part with a storage limit needs the CDP call Storage.overrideQuotaForOrigin, which only Chromium has. WEB_TEST_BROWSER=chromium|webkit|firefox. WEB_APP_TEST_SITE=web-dist tests a built site. WEB_TEST_ENGINE_DIR selects the engine build (default build-web). Fails when the content security policy refused something, or when the console has a line that is not in its list of known browser lines. Removes its profile and the WebKit leftovers, also after a failure. Firefox needs a Playwright whose Firefox has JSPI (153 or later)."
+  },
+  {
+    "name": "hp1-web-assets",
+    "command": "python3 scripts/web-assets.py [--cache DIR]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "Needs fonttools, brotli and pillow. Downloads six sources one time into the cache folder (default: hp1-web-assets in the temporary folder of the system) and stops if a SHA-256 does not match its pin. The outputs are committed, so a build of the site needs no network. The credits are in web/fonts/CREDITS.txt and web/img/CREDITS.txt."
   },
   {
     "name": "hp1-web-audio-compare",
@@ -898,11 +906,11 @@
   },
   {
     "name": "hp1-web-build",
-    "command": "python3 scripts/web-build.py [--out DIR] [--skip-engine] [--with-test-page] [--note TEXT]",
+    "command": "python3 scripts/web-build.py [--out DIR] [--skip-engine] [--note TEXT]",
     "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
     "source": "built",
     "added": "2026-12-22",
-    "notes": "Needs the engine checkout on branch hp1-web and Homebrew Emscripten (root from em-config EMSCRIPTEN_ROOT). Builds native/SurrealEngine/build-web-release with 4 jobs. --skip-engine uses the engine files that are there. The default output web-dist/ is git-ignored. Fails without web/index.html unless --with-test-page, and needs web/site.json and three icons when a page exists. Output made with --with-test-page is for the service worker test only."
+    "notes": "Needs the engine checkout on branch hp1-web and Homebrew Emscripten (root from em-config EMSCRIPTEN_ROOT). Builds native/SurrealEngine/build-web-release with 4 jobs. --skip-engine uses the engine files that are there. The default output web-dist/ is git-ignored. Examines the manifest: relative addresses, and each icon a PNG file of the stated size. --note writes note.txt, which the service worker test uses to get a build with a different id. The summary counts the files that a visitor gets (32 on 2026-12-22)."
   },
   {
     "name": "hp1-web-input-test",
@@ -921,6 +929,14 @@
     "notes": "25 checks. macOS only (hdiutil makehybrid). It also checks an image with no Joliet names, random data, a wrong layout and a short image."
   },
   {
+    "name": "hp1-web-live-check",
+    "command": "scripts/web-live-check.py URL [ISO] [--wait SECONDS]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "Compares the host with web-dist/, so run it after scripts/web-publish.sh and before the next build. Waits to 600 s for the build id. A file that a cache gives old at its plain address is asked again with ?build=ID. 13 checks in Chromium and Firefox, 11 in WebKit. WEB_TEST_BROWSER=webkit|firefox selects the browser for the visit. WebKit runs with no profile, so its game reads the picked file and the step with no network does not run. With ISO the game runs on the live site: the page reads the image on this computer and sends it nowhere."
+  },
+  {
     "name": "hp1-web-memory-test",
     "command": "scripts/web-memory-test.py ISO [SECONDS_FOR_EACH_LEVEL] [MAP ...]",
     "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
@@ -937,12 +953,36 @@
     "notes": "Does not set SURREAL_NO_ACTIVATE, so the engine asks for the pointer as it does for a visitor. The menu places are for a 1024x768 canvas. 26 checks, and 30 with --storybook (the storybook takes approximately 140 s and has no skip key in the retail game). WEB_TEST_ENGINE_DIR selects the engine build. A browser with no window refuses a real pointer lock with WrongDocumentError."
   },
   {
+    "name": "hp1-web-page-shots",
+    "command": "scripts/web-page-shots.py [OUT_DIR] [--browser chromium|webkit|firefox]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "Needs no disc image and starts no engine. 13 states at 1280x800, 3 at 390x844, and the question dialog. Default OUT_DIR is /tmp/hp1web-page. Fails on a console error, a failed request or a refusal of the content security policy. The WebKit of Playwright adds an inline style element for a screenshot, which the policy refuses, so the script counts the refusals before each screenshot."
+  },
+  {
     "name": "hp1-web-persist-test",
     "command": "scripts/web-persist-test.py ISO [OUT_DIR]",
     "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
     "source": "built",
     "added": "2026-12-22",
-    "notes": "Passes when the save files have the same size and SHA-256 in both visits and the log of visit 2 shows the load. WEB_TEST_BROWSER=chromium|webkit|firefox selects the browser (it passed in Chromium 148, WebKit 26.4 and Firefox 162). WEB_TEST_ENGINE_DIR selects the engine build (default build-web)."
+    "notes": "Passes when the save files have the same size and SHA-256 in both visits and the log of visit 2 shows the load. WEB_TEST_BROWSER=chromium|webkit|firefox selects the browser (it passed in Chromium 148, WebKit 26.4 and Firefox 162). WEB_TEST_ENGINE_DIR selects the engine build (default build-web). Removes its profile and the WebKit leftovers, also after a failure."
+  },
+  {
+    "name": "hp1-web-port-test",
+    "command": "scripts/web-port-test.py ISO [OUT_DIR]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "26 checks in headless Chromium, with no sound. Does not set SURREAL_NO_ACTIVATE, so the engine asks for the pointer and holds the loading screen as it does for a visitor, and the saves go to the storage of the browser. WEB_TEST_ENGINE_DIR selects the engine build (default build-web)."
+  },
+  {
+    "name": "hp1-web-publish",
+    "command": "scripts/web-publish.sh SITE_DIR [--push]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "SITE_DIR is a checkout of the public site repository (the built files, README.md and .nojekyll, no source). Stops if SITE_DIR has changes that are not committed, or if its remote is the remote of the private repository. Runs scripts/web-build.py, then rsync --delete (keeps .git, README.md and .nojekyll), then one commit 'Publish build ID'. Without --push the commit stays local. Run scripts/web-live-check.py after a push."
   },
   {
     "name": "hp1-web-serve",
@@ -966,7 +1006,7 @@
     "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
     "source": "built",
     "added": "2026-12-22",
-    "notes": "Makes its four builds with scripts/web-build.py --skip-engine --with-test-page --note. 22 checks. It runs the game, so it uses the GPU."
+    "notes": "Makes its four builds with scripts/web-build.py --skip-engine --note. 27 checks in Chromium and Firefox, 26 in WebKit. WEB_TEST_BROWSER=chromium|webkit|firefox. WebKit runs with no profile, because the WebKit of Playwright 1.60 keeps no cache entry for a profile on the disk. Its offline mode stops every load, so for WebKit the test server ends its connections with no answer. It runs the game, so it uses the GPU."
   },
   {
     "name": "hp1-web-test",
