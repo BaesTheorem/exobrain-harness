@@ -1827,6 +1827,14 @@
     "notes": "Gate any launchd job that hits the network. Jobs that fire on wake before DNS is up fail with ENOTFOUND without it."
   },
   {
+    "name": "WeLib resolver",
+    "command": "chrome://extensions > Load unpacked > ~/Documents/welib-resolver/extension",
+    "repo_dir": "/Users/alexhedtke/Documents/welib-resolver",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "Private repo BaesTheorem/welib-resolver. npm test = offline; python3 test/live_check.py = headless Chromium on the live sites. After an edit, press reload on chrome://extensions."
+  },
+  {
     "name": "work-orders",
     "command": "open https://becomingstronger.github.io/work-orders/ ; worker/bin/deploy ; worker/bin/drive-auth url|code ; python3 worker/tests/smoke.py",
     "repo_dir": "~/Documents/work-orders",
