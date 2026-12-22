@@ -809,6 +809,14 @@
     "notes": "Reads the engine's 'dumpactors CLASS' log lines; run the level first with --exec-at=T:dumpactors baseChar at some level times. --moving keeps rows with non-zero acceleration. Prefix match is case-insensitive."
   },
   {
+    "name": "hp1-audio-law-check",
+    "command": "scripts/audio-law-check/run.sh",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "Needs brew openal-soft. Limits: gain difference 0.002, pitch difference 0.0005 (measured 0.00009 and 0.000015 with OpenAL Soft 1.25.2). Makes no sound: the loopback device renders to memory."
+  },
+  {
     "name": "hp1-camera-log",
     "command": "python3 scripts/camera-log.py RUN_LOG [--close 100]",
     "repo_dir": "/Users/alexhedtke/Documents/hp1-sorcerers-stone-macos",
@@ -871,6 +879,94 @@
     "source": "built",
     "added": "2026-10-15",
     "notes": "Palette (P8) textures only. A texture that does not decode that way is skipped with a message on stderr. Needs Pillow (the system python3 has it). It imports upkg from its own folder, so do not run it with python3 -I. Repeated export names get _2, _3 in --out."
+  },
+  {
+    "name": "hp1-web-app-test",
+    "command": "scripts/web-app-test.py ISO [OUT_DIR]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "Sets a 100 MB quota with the CDP call Storage.overrideQuotaForOrigin, because a temporary profile ignores other limits. Fails when the content security policy refused something or the console has an error. WEB_TEST_ENGINE_DIR selects the engine build (default build-web)."
+  },
+  {
+    "name": "hp1-web-audio-compare",
+    "command": "python3 scripts/web-audio-compare.py BROWSER.wav NATIVE.wav [--window 0.1] [--all]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "Needs numpy. Both runs need the same Channels and SoundVolume settings, the same window size, a fixed step and --no-music. --trace-sound on both runs confirms that they play the same sounds."
+  },
+  {
+    "name": "hp1-web-build",
+    "command": "python3 scripts/web-build.py [--out DIR] [--skip-engine] [--with-test-page] [--note TEXT]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "Needs the engine checkout on branch hp1-web and Homebrew Emscripten (root from em-config EMSCRIPTEN_ROOT). Builds native/SurrealEngine/build-web-release with 4 jobs. --skip-engine uses the engine files that are there. The default output web-dist/ is git-ignored. Fails without web/index.html unless --with-test-page, and needs web/site.json and three icons when a page exists. Output made with --with-test-page is for the service worker test only."
+  },
+  {
+    "name": "hp1-web-input-test",
+    "command": "scripts/web-input-test.py ISO [OUT_DIR]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "Does not cover mouse look (a browser with no window gives no pointer lock) or a gamepad."
+  },
+  {
+    "name": "hp1-web-iso-test",
+    "command": "node scripts/web-iso-test.mjs",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "25 checks. macOS only (hdiutil makehybrid). It also checks an image with no Joliet names, random data, a wrong layout and a short image."
+  },
+  {
+    "name": "hp1-web-memory-test",
+    "command": "scripts/web-memory-test.py ISO [SECONDS_FOR_EACH_LEVEL] [MAP ...]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "15 levels take approximately 4 minutes. The RSS numbers of the browser processes are noisy. WEB_TEST_ENGINE_DIR selects the engine build (default build-web-release)."
+  },
+  {
+    "name": "hp1-web-persist-test",
+    "command": "scripts/web-persist-test.py ISO [OUT_DIR]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "Passes when the save files have the same size and SHA-256 in both visits and the log of visit 2 shows the load."
+  },
+  {
+    "name": "hp1-web-serve",
+    "command": "scripts/web-serve.py [--port 8642] [--engine-dir DIR] [--test-ini FILE] [--site DIR]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "Sends Cache-Control: no-store and the application/wasm type. Holds no game data: the disc image comes from the file picker of the browser. --test-ini is for tests only."
+  },
+  {
+    "name": "hp1-web-smoke-maps",
+    "command": "python3 scripts/web-smoke-maps.py ISO [--secs 20] [--shots 10,19] [--out DIR] [--jobs 2] [--native] [MAP ...]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "39 maps at 20 s with --native and --jobs 2 take approximately 11 minutes on the M1 Air. The native build (default build2) must know --fixed-step, which the hp1-web branch has. WEB_TEST_ENGINE_DIR selects the browser engine build. The summary is OUT/summary.md. Run no other GPU test at the same time."
+  },
+  {
+    "name": "hp1-web-sw-test",
+    "command": "scripts/web-sw-test.py ISO [OUT_DIR]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "Makes its four builds with scripts/web-build.py --skip-engine --with-test-page --note. 22 checks. It runs the game, so it uses the GPU."
+  },
+  {
+    "name": "hp1-web-test",
+    "command": "scripts/web-test.py ISO MAP SECONDS [SHOT_TIMES] [OUT_DIR] [engine args...]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "Sound is muted in each browser: an init script puts a zero gain before each AudioDestinationNode. WEB_TEST_BROWSER=chromium|webkit|firefox. WEB_TEST_GPU=headless uses the Mac GPU with no window (the default is software WebGL). Also WEB_TEST_SIZE, WEB_TEST_SCALE, WEB_TEST_AA, WEB_TEST_INI=disc, WEB_TEST_AUDIO=1, WEB_TEST_PACING=raf, WEB_TEST_ENGINE_DIR. It starts scripts/web-serve.py itself. Level times start again in each level."
   },
   {
     "name": "imessage-reader.py",
