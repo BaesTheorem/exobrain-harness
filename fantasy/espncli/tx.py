@@ -540,7 +540,9 @@ class EspnWriter:
         body = self._base(row["type"])
         body["executionType"] = "CANCEL"
         body["relatedTransactionId"] = full_id
-        body["scoringPeriodId"] = row.get("scoringPeriodId", body["scoringPeriodId"])
+        # The current period from _base, never the row's: a claim filed before the
+        # Tuesday rollover keeps last week's period, and ESPN then answers 409
+        # TRAN_INVALID_SCORINGPERIOD_NOT_CURRENT (2026-12-22).
         body["items"] = [{k: i[k] for k in ("playerId", "type", "fromTeamId", "toTeamId",
                                             "fromLineupSlotId", "toLineupSlotId") if k in i}
                          for i in row.get("items", [])]

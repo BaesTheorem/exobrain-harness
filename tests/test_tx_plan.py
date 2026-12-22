@@ -61,3 +61,15 @@ def test_this_week_or_earlier_is_refused(week):
 def test_the_incoming_player_must_be_on_the_bench():
     with pytest.raises(EspnError, match="must be on the bench"):
         writer().plan_swap(9, VELE, WATSON, dry_run=True)
+
+
+def test_cancel_sends_the_current_week_not_the_claims_week(monkeypatch):
+    # A claim filed on Monday keeps week 15; ESPN refuses that period after the
+    # Tuesday rollover (409, 2026-12-22).
+    w = writer(week=16)
+    row = {"id": "abc-1", "type": "WAIVER", "scoringPeriodId": 15,
+           "items": [{"playerId": VELE, "type": "DROP"}]}
+    monkeypatch.setattr(w, "pending", lambda: [row])
+    body = w.cancel("abc", dry_run=True)["body"]
+    assert body["scoringPeriodId"] == 16
+    assert (body["executionType"], body["relatedTransactionId"]) == ("CANCEL", "abc-1")
