@@ -12,7 +12,10 @@ defense's own quality adding nothing once the line is known, and the gap
 rule fires about 9 times a season for +4.1 a move (+37) against 3.8 times
 for +5.2 (+20). The kicker analogue: **a free-agent kicker whose own
 offense is implied >= 6 points above ours, in a dome or fair weather**
-(was 4; swaps at a 4-6 gap were worth +0.08, 95% CI -0.58 to +0.80). Both
+(was 4; swaps at a 4-6 gap were worth +0.08, 95% CI -0.58 to +0.80).
+**The kicker gate also needs the projection** (Alex, 2026-12-22): the free
+agent must out-project ours, because the backtest never saw a projection and
+the playbook lets the projection gap decide. D/ST stays on the line alone. Both
 come from `espn stream`, which prices the slate off the spread and total.
 
 A hit is a candidate for the Tuesday routine or a roster-watch banner, never
@@ -148,8 +151,9 @@ def scan(ours: dict, slate: list[dict], dst_pool: list[dict], k_pool: list[dict]
         k = max(effective_k, key=k_implied)
         drop = min(rostered_k, key=k_implied) if rostered_k else None
         own, opp, weather = implied_for(k["team"], slate)
-        cands = [r for r in k_pool if r.get("implied_own") is not None and own is not None
-                 and r["implied_own"] - own >= K_GAP_MIN and fair(r.get("weather") or "")]
+        on_line = [r for r in k_pool if r.get("implied_own") is not None and own is not None
+                   and r["implied_own"] - own >= K_GAP_MIN and fair(r.get("weather") or "")]
+        cands = [r for r in on_line if (r.get("proj") or 0) > (k.get("proj") or 0)]
         cands.sort(key=lambda r: -(r.get("implied_own") or 0))
         fire = bool(cands)
         label = f"{k['name']} (pending)" if k.get("pending") else k["name"]
@@ -160,7 +164,9 @@ def scan(ours: dict, slate: list[dict], dst_pool: list[dict], k_pool: list[dict]
                                  "proj": round(r.get("proj") or 0, 1), "avail": r["avail"], "weather": r.get("weather")} for r in cands[:3]],
                     "stream": (fire or k["opp"] == "BYE") and drop is not None,
                     "why": ("bye week: a second K is needed" if k["opp"] == "BYE" else
-                            f"a free-agent offense is implied >= {K_GAP_MIN:g} above our best K, {label} ({own}), in fair weather" if fire else
+                            f"a free-agent offense is implied >= {K_GAP_MIN:g} above our best K, {label} ({own}), in fair weather, and the projection agrees" if fire else
+                            f"a free-agent offense is implied >= {K_GAP_MIN:g} above our best K, {label} ({own}), "
+                            f"but no such kicker out-projects him ({k.get('proj') or 0:.1f})" if on_line else
                             f"our best K, {label}, is implied {own}; no free-agent offense is >= {K_GAP_MIN:g} higher in fair weather")}
     return out
 
@@ -261,7 +267,7 @@ def main() -> int:
             cover = f"  covered by {', '.join(b['covered_by'])}" if b.get("covered_by") else "  NOT covered"
             print(f"    week {b['week']}  {b['slot']:<5} {b['player']}{cover}")
     print(f"\n  D/ST rule: our opponent implied >= {DST_GAP_MIN:g} points above a free agent's opponent. "
-          f"K rule: a free agent's offense >= {K_GAP_MIN:g} above ours, fair weather. Both from the playbook; a STREAM is a candidate, the drop is Alex's.")
+          f"K rule: a free agent's offense >= {K_GAP_MIN:g} above ours, fair weather, and a higher projection. Both from the playbook; a STREAM is a candidate, the drop is Alex's.")
     return 0
 
 

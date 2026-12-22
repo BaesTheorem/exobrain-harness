@@ -75,14 +75,15 @@ GRUPE = {"id": 3, "name": "Blake Grupe", "team": "LAR", "opp": "ARI", "proj": 9.
 
 
 def test_pending_k_becomes_the_bar_and_is_never_offered():
-    v = stream_scan.scan({"K": LITTLE}, K_SLATE, [], [SHRADER, GRUPE], adds={2})["k"]
+    grupe = {**GRUPE, "proj": 12.0}           # above Shrader's 11.0, so only the bar is under test
+    v = stream_scan.scan({"K": LITTLE}, K_SLATE, [], [SHRADER, grupe], adds={2})["k"]
     assert v["ours"] == "Spencer Shrader" and v["pending"] and v["own_implied"] == 25.8
     assert [c["name"] for c in v["best_fa"]] == ["Blake Grupe"]
     assert v["drop"] == "Cam Little"          # the claim cannot drop a player who has not landed
 
 
 def test_pending_k_inside_the_gap_holds():
-    close = {**GRUPE, "implied_own": 28.0}
+    close = {**GRUPE, "implied_own": 28.0, "proj": 12.0}
     v = stream_scan.scan({"K": LITTLE}, K_SLATE, [], [SHRADER, close], adds={2})["k"]
     assert not v["stream"]
 
@@ -124,3 +125,20 @@ def test_k_gap_is_six():
 
 
 LITTLE_IMPLIED = 22.8   # JAX at home in K_SLATE
+
+
+# 2026-12-22: Matt Gay (10.8) over Jason Sanders (12.7) fired on the line alone.
+def test_k_line_gap_needs_a_higher_projection():
+    for proj in (LITTLE["proj"] - 1.9, LITTLE["proj"], None):
+        v = stream_scan.scan({"K": LITTLE}, K_SLATE, [], [{**GRUPE, "proj": proj}])["k"]
+        assert not v["stream"] and v["best_fa"] == []
+        assert "out-projects" in v["why"]
+    assert stream_scan.scan({"K": LITTLE}, K_SLATE, [], [{**GRUPE, "proj": LITTLE["proj"] + 0.1}])["k"]["stream"]
+
+
+def test_k_projection_check_skips_to_the_next_candidate():
+    """The best line with a low projection must not hide a second kicker who clears both."""
+    low = {**GRUPE, "proj": 5.0}
+    good = {**GRUPE, "id": 4, "name": "Good Kicker", "implied_own": LITTLE_IMPLIED + 6.0, "proj": 10.0}
+    v = stream_scan.scan({"K": LITTLE}, K_SLATE, [], [low, good])["k"]
+    assert v["stream"] and [c["name"] for c in v["best_fa"]] == ["Good Kicker"]
