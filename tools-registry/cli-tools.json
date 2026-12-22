@@ -926,7 +926,15 @@
     "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
     "source": "built",
     "added": "2026-12-22",
-    "notes": "15 levels take approximately 4 minutes. The RSS numbers of the browser processes are noisy. WEB_TEST_ENGINE_DIR selects the engine build (default build-web-release)."
+    "notes": "15 levels take approximately 2 minutes. The RSS numbers of the browser processes are noisy. WEB_TEST_ENGINE_DIR selects the engine build (default build-web-release)."
+  },
+  {
+    "name": "hp1-web-mouse-test",
+    "command": "scripts/web-mouse-test.py ISO [OUT_DIR] [--storybook]",
+    "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
+    "source": "built",
+    "added": "2026-12-22",
+    "notes": "Does not set SURREAL_NO_ACTIVATE, so the engine asks for the pointer as it does for a visitor. The menu places are for a 1024x768 canvas. 26 checks, and 30 with --storybook (the storybook takes approximately 140 s and has no skip key in the retail game). WEB_TEST_ENGINE_DIR selects the engine build. A browser with no window refuses a real pointer lock with WrongDocumentError."
   },
   {
     "name": "hp1-web-persist-test",
@@ -934,7 +942,7 @@
     "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
     "source": "built",
     "added": "2026-12-22",
-    "notes": "Passes when the save files have the same size and SHA-256 in both visits and the log of visit 2 shows the load."
+    "notes": "Passes when the save files have the same size and SHA-256 in both visits and the log of visit 2 shows the load. WEB_TEST_BROWSER=chromium|webkit|firefox selects the browser (it passed in Chromium 148, WebKit 26.4 and Firefox 162). WEB_TEST_ENGINE_DIR selects the engine build (default build-web)."
   },
   {
     "name": "hp1-web-serve",
@@ -950,7 +958,7 @@
     "repo_dir": "~/Documents/hp1-sorcerers-stone-macos",
     "source": "built",
     "added": "2026-12-22",
-    "notes": "39 maps at 20 s with --native and --jobs 2 take approximately 11 minutes on the M1 Air. The native build (default build2) must know --fixed-step, which the hp1-web branch has. WEB_TEST_ENGINE_DIR selects the browser engine build. The summary is OUT/summary.md. Run no other GPU test at the same time."
+    "notes": "39 maps at 20 s with --native and --jobs 2 take approximately 11 minutes on the M1 Air. The native build (default build2) must know --fixed-step, which the hp1-web branch has. WEB_TEST_ENGINE_DIR selects the browser engine build. The summary is OUT/summary.md. Run no other GPU test at the same time. Run it while the Mac is in use: behind the screen saver or the lock screen the native build draws slowly, the watchdog stops some native runs (exit code 142), and the script counts each of them as a failure."
   },
   {
     "name": "hp1-web-sw-test",
