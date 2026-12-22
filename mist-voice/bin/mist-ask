@@ -19,6 +19,8 @@
 # Limitation: a single quote in the reply text breaks the embedded cmd; keep
 # replies to plain words.
 # MIST_ASK_DRYRUN=1 prints the mist-notify argv instead of posting.
+# MIST_ASK_SOUND=none sends the banner with no sound, for a surface where Alex
+# asked for no sound that he did not request (the Console chat). Default: Purr.
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MSG="${1:?usage: mist-ask \"question\" \"Label=reply text\" [\"Label=reply text\" ...] [mist-notify flags]}"
@@ -34,7 +36,7 @@ btn() {  # "Label=reply text" -> a mist-notify --action value that answers back
     "$label" "$MIST_CONSOLE_URL" "$payload"
 }
 
-ARGS=("$MSG" "MIST needs a decision" Purr "console:$MIST_CONSOLE_SESSION" --urgency timeSensitive)
+ARGS=("$MSG" "MIST needs a decision" "${MIST_ASK_SOUND:-Purr}" "console:$MIST_CONSOLE_SESSION" --urgency timeSensitive)
 while [ $# -gt 0 ] && [[ "$1" == *=* && "$1" != --* ]]; do
   ARGS+=(--action "$(btn "$1")")
   shift
