@@ -618,6 +618,69 @@ def trade_outcome(api, tid: str) -> str:
     return out
 
 
+def add_claim_results(api, events: list[dict], team_id: int) -> None:
+    """Put each processed claim's result on its waiver_result event: ESPN's
+    status, the add and the drop. ESPN writes the result on a separate PROCESS
+    row whose relatedTransactionId is the claim, and the claim's own row stays
+    PENDING. On any fault the events stay as they were and the banner says that
+    the result is unknown."""
+    evs = {ev["id"]: ev for ev in events if ev["kind"] == "waiver_result"}
+    if not evs:
+        return
+    try:
+        cur = api.current_week(api.league("mStatus"))
+        rows = {}
+        for w in range(max(1, cur - 1), cur + 1):
+            for t in api.league("mTransactions2", period=w).get("transactions", []) or []:
+                if t.get("relatedTransactionId") in evs and t.get("executionType") in ("PROCESS", "CANCEL"):
+                    rows[t["relatedTransactionId"]] = t
+        ids = {tid: {i.get("type"): i.get("playerId") for i in t.get("items") or []
+                     if team_id in (i.get("toTeamId"), i.get("fromTeamId"))} for tid, t in rows.items()}
+        names = api.names_for([p for d in ids.values() for p in d.values()]) if ids else {}
+    except Exception as e:  # noqa: BLE001 - a missing result must not stop the alert
+        print(f"claim results unreadable: {e}", file=sys.stderr)
+        return
+    for tid, t in rows.items():
+        evs[tid].update({"outcome": t.get("status"), "add": names.get(ids[tid].get("ADD")),
+                         "drop": names.get(ids[tid].get("DROP"))})
+
+
+def claim_heads(events: list[dict]) -> list[str]:
+    """One phrase per result for the processed claims. A claim whose drop went
+    to a claim of ours that landed was a fallback, so it was not needed."""
+    evs = [ev for ev in events if ev["kind"] == "waiver_result"]
+    won = [ev for ev in evs if ev.get("outcome") == "EXECUTED" and ev.get("add")]
+    used = {ev["drop"] for ev in won if ev.get("drop")}
+    out = {"Won": [f"{ev['add']} (dropped {ev['drop']})" if ev.get("drop") else ev["add"] for ev in won]}
+    unknown = 0
+    for ev in evs:
+        if ev in won:
+            continue
+        st, add = ev.get("outcome"), ev.get("add")
+        if not st or not add:
+            unknown += 1
+        elif st == "FAILED_PLAYERALREADYDROPPED" and ev.get("drop") in used:
+            out.setdefault("Not needed", []).append(add)
+        elif st == "FAILED_INVALIDPLAYERSOURCE":
+            out.setdefault("Lost to another team", []).append(add)
+        elif st == "CANCELED":
+            out.setdefault("Canceled", []).append(add)
+        else:
+            why = {"FAILED_PLAYERALREADYDROPPED": "the drop was already gone",
+                   "FAILED_ROSTERLIMIT": "roster limit"}.get(st, st.replace("FAILED_", "").lower())
+            out.setdefault("Failed", []).append(f"{add} ({why})")
+    heads = [f"{k}: {', '.join(v)}" for k, v in out.items() if v]
+    if unknown:
+        heads.append(f"{unknown} waiver claim{'s' if unknown > 1 else ''} processed, result unknown")
+    return heads
+
+
+def told_by_claims(events: list[dict]) -> set[tuple[str, str]]:
+    """The roster moves that a won claim already names in the banner."""
+    won = [ev for ev in events if ev["kind"] == "waiver_result" and ev.get("outcome") == "EXECUTED" and ev.get("add")]
+    return {("joined_roster", ev["add"]) for ev in won} | {("left_roster", ev["drop"]) for ev in won if ev.get("drop")}
+
+
 def watched_trade_events(pend: list, teams: list, watch: dict, state: dict, me: int) -> list[dict]:
     """Pings for trades between other teams that involve a team on the watch
     list's `trade_teams` (Alex, 2026-11-06, after Njigba Please! cast the first
@@ -815,6 +878,7 @@ def main() -> int:
                            "from": "PENDING", "to": (outcome or "resolved (see roster)") if trade else "processed (see roster)",
                            "judgment": True})
             seen.pop(tid)
+    add_claim_results(api, events, team_id)
 
     # 3. The watch list: players we are tracking anywhere in the league, and teams
     #    whose roster moves matter (an absent manager showing up).
@@ -965,14 +1029,15 @@ def main() -> int:
     events = [ev for ev in events if not ev.get("quiet")]
     if not events:
         return 0
-    heads = []
+    heads = claim_heads(events)
+    told = told_by_claims(events)
     for ev in events:
+        if ev["kind"] == "waiver_result" or (ev["kind"], ev.get("player")) in told:
+            continue   # claim_heads says it
         if ev["kind"] == "status":
             heads.append(status_head(ev))
         elif ev["kind"] == "trade_offer":
             heads.append("trade offer received")
-        elif ev["kind"] == "waiver_result":
-            heads.append("waiver claim processed")
         elif ev["kind"] == "watch_status":
             heads.append(f"watch: {ev['player']} {ev['from']} -> {ev['to']}")
         elif ev["kind"] == "watch_owner":
