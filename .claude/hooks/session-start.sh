@@ -677,6 +677,24 @@ elif [ -d "$GPS_DIR" ]; then
   fi
 fi
 
+# Skyfix grid log -- a Cloudflare Worker reads the last-minute plot of the US
+# grid frequency; a minute it misses cannot be read later. Silent when offline.
+SKYFIX_ENV="$HOME/Documents/skyfix/.env"
+if [ "$CHECK_CLAUDE_HOME" = 1 ] && grep -q '^GRID_URL=' "$SKYFIX_ENV" 2>/dev/null; then
+  GRID_LAST=$(printf 'header = "Authorization: Bearer %s"\n' "$(sed -n 's/^GRID_TOKEN=//p' "$SKYFIX_ENV")" \
+    | curl -fsS -m 4 -K - "$(sed -n 's/^GRID_URL=//p' "$SKYFIX_ENV")/status" 2>/dev/null \
+    | sed -nE 's/.*"last_second":"([0-9]+)".*/\1/p')
+  if [ -n "$GRID_LAST" ]; then
+    GRID_AGE_M=$(( ($(date +%s) - GRID_LAST) / 60 ))
+    if [ "$GRID_AGE_M" -gt 30 ]; then
+      echo "WARN: skyfix grid log stale (${GRID_AGE_M}m) -- see last_error in ~/Documents/skyfix/bin/skyfix gauge status"
+      ISSUES=$((ISSUES + 1))
+    else
+      echo "OK: skyfix grid log (${GRID_AGE_M}m ago)"
+    fi
+  fi
+fi
+
 # Energy data freshness. The Energy Log note's mtime proves nothing: the HVAC
 # block is rewritten every few minutes even while the Evergy half is dead (it
 # failed for 18 days behind exit 0 in 2026-09 and nothing here noticed). Read the
