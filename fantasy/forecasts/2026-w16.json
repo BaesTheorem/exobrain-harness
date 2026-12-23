@@ -1,0 +1,815 @@
+{
+ "season": 2026,
+ "week": 16,
+ "issued": "2026-12-22T18:05-06:00",
+ "team_id": 12,
+ "team": "Chaos Legion",
+ "opponent": "End-Zone Dancers",
+ "opponent_id": 5,
+ "forecast": {
+  "week": 16,
+  "author": "MIST",
+  "method": "Each median is the unit-normalized consensus times the tier median, with the 50 and 90 widths from the tier quantiles. Questionable players are mixtures at the measured chance to play. The one hand move is Lawrence at 0.60 to play. Season coverage 0.47 and 0.92 on 179 lines with no alarm, so no width change.",
+  "players": [
+   {
+    "name": "Spencer Rattler",
+    "median": 16.0,
+    "p50": [
+     11.0,
+     21.5
+    ],
+    "p90": [
+     4.5,
+     29.5
+    ],
+    "why": "QB, starts as set. New Orleans -6.5 vs Arizona in the dome, implied 25.5. No prop line yet. He gives way to Lawrence if Lawrence clears the protocol. Consensus 18.2 (espn 17.5, sleeper 17.8, cbs 19.3).",
+    "id": 4426339,
+    "pos": "QB",
+    "slot": "QB",
+    "consensus": 18.2,
+    "espn": 17.5,
+    "sources": {
+     "espn": 17.5,
+     "sleeper": 17.8,
+     "cbs": 19.3
+    }
+   },
+   {
+    "name": "Kenneth Walker III",
+    "median": 17.5,
+    "p50": [
+     12.0,
+     24.0
+    ],
+    "p90": [
+     6.5,
+     37.0
+    ],
+    "why": "RB, starts. 25 carries and two touchdowns on Monday night. Kansas City +3 vs San Francisco, implied 21.8. Consensus 18.4 (espn 19.5, sleeper 18.9, cbs 17.9, market 17.3).",
+    "id": 4567048,
+    "pos": "RB",
+    "slot": "RB",
+    "consensus": 18.4,
+    "espn": 19.5,
+    "sources": {
+     "espn": 19.5,
+     "sleeper": 18.9,
+     "cbs": 17.9,
+     "market": 17.3
+    }
+   },
+   {
+    "name": "Rhamondre Stevenson",
+    "median": 15.0,
+    "p50": [
+     10.5,
+     20.5
+    ],
+    "p90": [
+     5.0,
+     30.5
+    ],
+    "why": "RB, starts. 23 carries and 7 targets on Monday night with Henderson out (illness, on injured reserve; Vrabel would not commit to week 16). New England implied 19.5. Consensus 15.6 (espn 15.8, sleeper 15.2, cbs 15.7).",
+    "id": 4569173,
+    "pos": "RB",
+    "slot": "RB",
+    "consensus": 15.6,
+    "espn": 15.8,
+    "sources": {
+     "espn": 15.8,
+     "sleeper": 15.2,
+     "cbs": 15.7
+    }
+   },
+   {
+    "name": "Christian Watson",
+    "median": 11.0,
+    "p50": [
+     1.0,
+     19.0
+    ],
+    "p90": [
+     0.0,
+     33.0
+    ],
+    "why": "WR, starts, QUESTIONABLE (quadriceps, limited in the Tuesday walkthrough). Priced as a mixture at the measured 0.76 to play. Green Bay implied 22.5 at Chicago, Friday noon. Consensus 16.1 (espn 16.3, sleeper 16.5, cbs 16.6, market 15.0).",
+    "id": 4248528,
+    "pos": "WR",
+    "slot": "WR",
+    "consensus": 16.1,
+    "espn": 16.3,
+    "sources": {
+     "espn": 16.3,
+     "sleeper": 16.5,
+     "cbs": 16.6,
+     "market": 15.0
+    }
+   },
+   {
+    "name": "Pat Bryant",
+    "median": 10.5,
+    "p50": [
+     5.5,
+     18.5
+    ],
+    "p90": [
+     0.0,
+     29.5
+    ],
+    "why": "WR, starts. 17.9 and 21.4 in the last two weeks; the consensus already moved, so no blend of his own ratio. Denver implied 24.8 vs Buffalo. Consensus 12.8 (espn 12.7, sleeper 14.2, cbs 10.7, market 13.4).",
+    "id": 4600981,
+    "pos": "WR",
+    "slot": "WR",
+    "consensus": 12.8,
+    "espn": 12.7,
+    "sources": {
+     "espn": 12.7,
+     "sleeper": 14.2,
+     "cbs": 10.7,
+     "market": 13.4
+    }
+   },
+   {
+    "name": "Trey McBride",
+    "median": 14.5,
+    "p50": [
+     10.0,
+     21.5
+    ],
+    "p90": [
+     4.5,
+     30.0
+    ],
+    "why": "TE, starts. 11 targets in week 15. Arizona implied 19.0 at New Orleans, with Beck at quarterback. Consensus 16.1 (espn 14.7, sleeper 16.4, cbs 17.2).",
+    "id": 4361307,
+    "pos": "TE",
+    "slot": "TE",
+    "consensus": 16.1,
+    "espn": 14.7,
+    "sources": {
+     "espn": 14.7,
+     "sleeper": 16.4,
+     "cbs": 17.2
+    }
+   },
+   {
+    "name": "Ja'Marr Chase",
+    "median": 18.0,
+    "p50": [
+     11.0,
+     26.0
+    ],
+    "p90": [
+     3.5,
+     41.5
+    ],
+    "why": "WR, starts at FLEX. Cincinnati implied 30.2 at Indianapolis in the dome; the market has him at 21.2. Consensus 20.1 (espn 20.2, sleeper 19.2, cbs 19.8, market 21.2).",
+    "id": 4362628,
+    "pos": "WR",
+    "slot": "FLEX",
+    "consensus": 20.1,
+    "espn": 20.2,
+    "sources": {
+     "espn": 20.2,
+     "sleeper": 19.2,
+     "cbs": 19.8,
+     "market": 21.2
+    }
+   },
+   {
+    "name": "Rams D/ST",
+    "median": 5.5,
+    "p50": [
+     2.0,
+     9.5
+    ],
+    "p90": [
+     -2.0,
+     17.5
+    ],
+    "why": "D/ST, starts as set. Seattle implied 22.0. The Saints D/ST replaces it if the claim lands. Consensus 6.6 (espn 6.9, sleeper 6.0, cbs 7.0).",
+    "id": -16014,
+    "pos": "D/ST",
+    "slot": "D/ST",
+    "consensus": 6.6,
+    "espn": 6.9,
+    "sources": {
+     "espn": 6.9,
+     "sleeper": 6.0,
+     "cbs": 7.0
+    }
+   },
+   {
+    "name": "Jason Sanders",
+    "median": 9.0,
+    "p50": [
+     5.5,
+     13.0
+    ],
+    "p90": [
+     1.0,
+     19.5
+    ],
+    "why": "K, starts. ESPN 12.7 against Sleeper 7.2 and CBS 8.7, so the anchor is the consensus. Jets implied 21.0. Consensus 9.5 (espn 12.7, sleeper 7.2, cbs 8.7).",
+    "id": 3124679,
+    "pos": "K",
+    "slot": "K",
+    "consensus": 9.5,
+    "espn": 12.7,
+    "sources": {
+     "espn": 12.7,
+     "sleeper": 7.2,
+     "cbs": 8.7
+    }
+   },
+   {
+    "name": "Ollie Gordon II",
+    "median": 4.0,
+    "p50": [
+     0.0,
+     10.5
+    ],
+    "p90": [
+     0.0,
+     22.5
+    ],
+    "why": "RB, bench, QUESTIONABLE (ankle, out for two games). Priced as a mixture at the measured 0.63 to play. Miami implied 18.5. Consensus 10.1 (espn 13.3, sleeper 8.8, cbs 8.3).",
+    "id": 4711533,
+    "pos": "RB",
+    "slot": "BE",
+    "consensus": 10.1,
+    "espn": 13.3,
+    "sources": {
+     "espn": 13.3,
+     "sleeper": 8.8,
+     "cbs": 8.3
+    }
+   },
+   {
+    "name": "Bo Nix",
+    "median": 14.5,
+    "p50": [
+     10.0,
+     19.5
+    ],
+    "p90": [
+     4.0,
+     26.5
+    ],
+    "why": "QB, bench. Denver implied 24.8 vs Buffalo; locks Friday, before the other two quarterbacks. Consensus 16.3 (espn 17.1, sleeper 16.1, cbs 15.4, market 16.6).",
+    "id": 4426338,
+    "pos": "QB",
+    "slot": "BE",
+    "consensus": 16.3,
+    "espn": 17.1,
+    "sources": {
+     "espn": 17.1,
+     "sleeper": 16.1,
+     "cbs": 15.4,
+     "market": 16.6
+    }
+   },
+   {
+    "name": "Samaje Perine",
+    "median": 8.0,
+    "p50": [
+     3.0,
+     14.5
+    ],
+    "p90": [
+     0.0,
+     25.0
+    ],
+    "why": "RB, bench, QUESTIONABLE (hip) at 0.85 to play. ESPN prices Chase Brown (ankle) out at 15.1; the other sources do not, and Taylor said on Tuesday that Brown has a shot. No role move without an injury report. Consensus 11.4 (espn 15.1, sleeper 10.6, cbs 8.4).",
+    "id": 3116389,
+    "pos": "RB",
+    "slot": "BE",
+    "consensus": 11.4,
+    "espn": 15.1,
+    "sources": {
+     "espn": 15.1,
+     "sleeper": 10.6,
+     "cbs": 8.4
+    }
+   },
+   {
+    "name": "Malachi Fields",
+    "median": 6.5,
+    "p50": [
+     3.5,
+     11.0
+    ],
+    "p90": [
+     0.0,
+     18.0
+    ],
+    "why": "WR, bench, 1.5 and 0.0 in the last two weeks. He is the drop in the pending receiver claims. Consensus 8.0 (espn 7.6, sleeper 8.3, cbs 7.5, market 8.4).",
+    "id": 4682648,
+    "pos": "WR",
+    "slot": "BE",
+    "consensus": 8.0,
+    "espn": 7.6,
+    "sources": {
+     "espn": 7.6,
+     "sleeper": 8.3,
+     "cbs": 7.5,
+     "market": 8.4
+    }
+   },
+   {
+    "name": "Colby Parkinson",
+    "median": 4.5,
+    "p50": [
+     1.5,
+     10.5
+    ],
+    "p90": [
+     0.0,
+     20.5
+    ],
+    "why": "TE, bench. The drop in the pending D/ST claims. Rams implied 18.5 at Seattle. Consensus 6.5 (espn 8.0, sleeper 6.1, cbs 5.5).",
+    "id": 4242557,
+    "pos": "TE",
+    "slot": "BE",
+    "consensus": 6.5,
+    "espn": 8.0,
+    "sources": {
+     "espn": 8.0,
+     "sleeper": 6.1,
+     "cbs": 5.5
+    }
+   },
+   {
+    "name": "Sean Tucker",
+    "median": 10.0,
+    "p50": [
+     5.5,
+     16.0
+    ],
+    "p90": [
+     1.5,
+     27.0
+    ],
+    "why": "RB, bench. 21 carries on 59% of snaps in week 15. ESPN 17.9 against Sleeper 7.8 and CBS 10.0, the widest split on the roster; Irving is still away and has no game status, so the anchor is the consensus. Consensus 11.9 (espn 17.9, sleeper 7.8, cbs 10.0).",
+    "id": 4430871,
+    "pos": "RB",
+    "slot": "BE",
+    "consensus": 11.9,
+    "espn": 17.9,
+    "sources": {
+     "espn": 17.9,
+     "sleeper": 7.8,
+     "cbs": 10.0
+    }
+   },
+   {
+    "name": "Trevor Lawrence",
+    "median": 9.5,
+    "p50": [
+     0.0,
+     20.5
+    ],
+    "p90": [
+     0.0,
+     32.0
+    ],
+    "why": "QB, bench, QUESTIONABLE (concussion). Hand move: 0.60 to play against 0.32 in the table, because the books posted his props (19.3) and Rapoport reports on 12-22 that the Jaguars are optimistic. Jacksonville implied 29.0 at Dallas. Consensus 20.9 (espn 19.4, sleeper 20.9, cbs 23.9, market 19.3).",
+    "id": 4360310,
+    "pos": "QB",
+    "slot": "BE",
+    "consensus": 20.9,
+    "espn": 19.4,
+    "sources": {
+     "espn": 19.4,
+     "sleeper": 20.9,
+     "cbs": 23.9,
+     "market": 19.3
+    }
+   }
+  ],
+  "team_total": {
+   "median": 132,
+   "p50": [
+    115.5,
+    148.5
+   ],
+   "p90": [
+    92,
+    172
+   ],
+   "why": "The model total is 133.7 with sd 24.3; medians sit a little under means because the player lines are skewed."
+  },
+  "opp_total": {
+   "median": 115.5,
+   "p50": [
+    99,
+    132
+   ],
+   "p90": [
+    75.5,
+    155.5
+   ],
+   "why": "The model total is 112.1 with Burrow at 0.48 to play. Taylor describes a week of limited practice for general soreness and the books posted his props at 21.3, so MIST expects him to play and sits about 3 points higher."
+  },
+  "standing": {
+   "median": 1,
+   "p50": [
+    1,
+    1
+   ],
+   "p90": [
+    1,
+    2
+   ],
+   "p_first": 0.99,
+   "p_top2": 0.99,
+   "why": "The regular season is over at 9-4 and playoff games do not change the ESPN standings (week 15 left every record as it was)."
+  },
+  "win_prob": 0.738
+ },
+ "win_prob_source": "model",
+ "model": {
+  "win_prob": 0.738,
+  "view": "kickoff",
+  "our_total": 133.7,
+  "our_sd": 24.3,
+  "opp_total": 112.1,
+  "opp_sd": 24.3,
+  "margin_sd": 33.7,
+  "as_set": 0.806,
+  "horizon": {
+   "hour": 18.0,
+   "k_hole": 0.93,
+   "k_up": 0.712,
+   "team_weeks": 154
+  },
+  "if_opp_unfixed": 0.837,
+  "if_opp_fixed": 0.732,
+  "pending_claims": [
+   "Harrison Wallace III",
+   "Saints D/ST",
+   "Jets D/ST"
+  ],
+  "error": null,
+  "built": "2026-12-22T18:03-06:00"
+ },
+ "baseline": {
+  "players": {
+   "Spencer Rattler": {
+    "q05": 4.43,
+    "q25": 11.24,
+    "q50": 16.18,
+    "q75": 21.6,
+    "q95": 29.55
+   },
+   "Kenneth Walker III": {
+    "q05": 6.33,
+    "q25": 11.9,
+    "q50": 17.51,
+    "q75": 24.1,
+    "q95": 36.82
+   },
+   "Rhamondre Stevenson": {
+    "q05": 4.87,
+    "q25": 10.54,
+    "q50": 15.01,
+    "q75": 20.64,
+    "q95": 30.55
+   },
+   "Christian Watson": {
+    "q05": 3.13,
+    "q25": 9.14,
+    "q50": 14.72,
+    "q75": 20.8,
+    "q95": 33.89
+   },
+   "Pat Bryant": {
+    "q05": 0.0,
+    "q25": 5.69,
+    "q50": 10.62,
+    "q75": 18.45,
+    "q95": 29.56
+   },
+   "Trey McBride": {
+    "q05": 4.47,
+    "q25": 10.07,
+    "q50": 14.29,
+    "q75": 21.71,
+    "q95": 30.2
+   },
+   "Ja'Marr Chase": {
+    "q05": 3.53,
+    "q25": 11.25,
+    "q50": 17.98,
+    "q75": 26.03,
+    "q95": 41.62
+   },
+   "Rams D/ST": {
+    "q05": -2.25,
+    "q25": 2.08,
+    "q50": 5.3,
+    "q75": 9.34,
+    "q95": 17.34
+   },
+   "Jason Sanders": {
+    "q05": 1.19,
+    "q25": 5.64,
+    "q50": 9.13,
+    "q75": 13.0,
+    "q95": 19.57
+   },
+   "Ollie Gordon II": {
+    "q05": 1.33,
+    "q25": 4.66,
+    "q50": 8.15,
+    "q75": 13.89,
+    "q95": 23.83
+   },
+   "Bo Nix": {
+    "q05": 3.97,
+    "q25": 9.98,
+    "q50": 14.53,
+    "q75": 19.27,
+    "q95": 26.47
+   },
+   "Samaje Perine": {
+    "q05": 1.39,
+    "q25": 5.51,
+    "q50": 9.43,
+    "q75": 15.45,
+    "q95": 25.19
+   },
+   "Malachi Fields": {
+    "q05": 0.0,
+    "q25": 3.44,
+    "q50": 6.56,
+    "q75": 10.8,
+    "q95": 18.03
+   },
+   "Colby Parkinson": {
+    "q05": 0.0,
+    "q25": 1.6,
+    "q50": 4.47,
+    "q75": 10.37,
+    "q95": 20.42
+   },
+   "Sean Tucker": {
+    "q05": 1.54,
+    "q25": 5.43,
+    "q50": 9.75,
+    "q75": 16.08,
+    "q95": 27.08
+   },
+   "Trevor Lawrence": {
+    "q05": 4.8,
+    "q25": 13.01,
+    "q50": 18.58,
+    "q75": 24.48,
+    "q95": 33.6
+   }
+  },
+  "team_total": {
+   "q05": 91.14,
+   "q25": 112.44,
+   "q50": 129.21,
+   "q75": 147.36,
+   "q95": 174.81
+  },
+  "opp_total": {
+   "q05": 80.53,
+   "q25": 101.84,
+   "q50": 118.35,
+   "q75": 135.87,
+   "q95": 163.31
+  },
+  "win_prob": 0.621,
+  "rank": {
+   "q05": 1,
+   "q25": 1,
+   "q50": 1,
+   "q75": 1,
+   "q95": 2
+  },
+  "p_first": 0.754,
+  "p_top2": 0.99,
+  "p_top6": 1.0,
+  "rank_dist": {
+   "1": 0.754,
+   "2": 0.235,
+   "3": 0.01
+  },
+  "sims": 5000,
+  "residual_n": {
+   "QB": 1477,
+   "RB": 2968,
+   "WR": 4722,
+   "TE": 2037,
+   "K": 1454,
+   "D/ST": 1470
+  }
+ },
+ "sources": {
+  "ok": [
+   "cbs",
+   "fantasypros",
+   "fftoday",
+   "market",
+   "sleeper"
+  ],
+  "failed": []
+ },
+ "market_at_forecast": {
+  "4567048": {
+   "name": "Kenneth Walker III",
+   "pos": "RB",
+   "team": "KC",
+   "market": 17.26,
+   "lines": {
+    "carries": 19.5,
+    "rush_yds": 82.5,
+    "rec_yds": 16.5,
+    "receptions": 2.5,
+    "rush_rec_yds": 103.5
+   },
+   "implied": 21.8,
+   "game": "401873153"
+  },
+  "4248528": {
+   "name": "Christian Watson",
+   "pos": "WR",
+   "team": "GB",
+   "market": 14.99,
+   "lines": {
+    "rec_yds": 75.5,
+    "receptions": 4.5
+   },
+   "implied": 22.5,
+   "game": "401873141"
+  },
+  "4600981": {
+   "name": "Pat Bryant",
+   "pos": "WR",
+   "team": "DEN",
+   "market": 13.42,
+   "lines": {
+    "rec_yds": 59.5,
+    "receptions": 4.5
+   },
+   "implied": 24.8,
+   "game": "401873142"
+  },
+  "4362628": {
+   "name": "Ja'Marr Chase",
+   "pos": "WR",
+   "team": "CIN",
+   "market": 21.24,
+   "lines": {
+    "rec_yds": 94.5,
+    "receptions": 7.5
+   },
+   "implied": 30.2,
+   "game": "401873145"
+  },
+  "4426338": {
+   "name": "Bo Nix",
+   "pos": "QB",
+   "team": "DEN",
+   "market": 16.58,
+   "lines": {
+    "pass_yds": 230.5,
+    "completions": 22.5,
+    "pass_td": 1.5,
+    "rush_yds": 9.5,
+    "ints": 0.5,
+    "pass_att": 33.5,
+    "pass_rush_yds": 243.5
+   },
+   "implied": 24.8,
+   "game": "401873142"
+  },
+  "4682648": {
+   "name": "Malachi Fields",
+   "pos": "WR",
+   "team": "NYG",
+   "market": 8.43,
+   "lines": {
+    "rec_yds": 37.5,
+    "receptions": 2.5
+   },
+   "implied": 22.5,
+   "game": "401873155"
+  },
+  "4360310": {
+   "name": "Trevor Lawrence",
+   "pos": "QB",
+   "team": "JAX",
+   "market": 19.27,
+   "lines": {
+    "pass_yds": 254.5,
+    "completions": 20.5,
+    "pass_td": 1.5,
+    "rush_yds": 10.5,
+    "ints": 0.5,
+    "pass_att": 29.5,
+    "pass_rush_yds": 268.5
+   },
+   "implied": 29.0,
+   "game": "401873154"
+  }
+ },
+ "standings_before": [
+  {
+   "team_id": 12,
+   "team": "Chaos Legion",
+   "w": 9,
+   "l": 4,
+   "pf": 1558.8
+  },
+  {
+   "team_id": 9,
+   "team": "Waiting for Gordon",
+   "w": 9,
+   "l": 4,
+   "pf": 1446.8
+  },
+  {
+   "team_id": 1,
+   "team": "The Oprah Winfreys",
+   "w": 8,
+   "l": 5,
+   "pf": 1528.9
+  },
+  {
+   "team_id": 5,
+   "team": "End-Zone Dancers",
+   "w": 8,
+   "l": 5,
+   "pf": 1489.8
+  },
+  {
+   "team_id": 11,
+   "team": "The Mighty Marmots",
+   "w": 8,
+   "l": 5,
+   "pf": 1351.9
+  },
+  {
+   "team_id": 7,
+   "team": "Namaslay",
+   "w": 6,
+   "l": 6,
+   "pf": 1442.1
+  },
+  {
+   "team_id": 10,
+   "team": "Cutie Mark Crusaders",
+   "w": 6,
+   "l": 7,
+   "pf": 1525.9
+  },
+  {
+   "team_id": 14,
+   "team": "Ayahuasca Rodgers",
+   "w": 6,
+   "l": 7,
+   "pf": 1456.9
+  },
+  {
+   "team_id": 13,
+   "team": "Goedel, Escher, Butkus",
+   "w": 6,
+   "l": 7,
+   "pf": 1448.0
+  },
+  {
+   "team_id": 4,
+   "team": "Njigba Please!",
+   "w": 5,
+   "l": 8,
+   "pf": 1531.9
+  },
+  {
+   "team_id": 3,
+   "team": "The Chefs",
+   "w": 5,
+   "l": 8,
+   "pf": 1355.4
+  },
+  {
+   "team_id": 6,
+   "team": "KC Breathmints",
+   "w": 5,
+   "l": 8,
+   "pf": 1299.6
+  },
+  {
+   "team_id": 2,
+   "team": "The Winners",
+   "w": 3,
+   "l": 10,
+   "pf": 1413.0
+  }
+ ],
+ "settled": null,
+ "forecast_note": "Four claims are pending (Wed 2:00 AM) and are not on the roster, so they have no player line: Saints D/ST then Jets D/ST for Colby Parkinson, Harrison Wallace III then Ted Hurst III for Malachi Fields. The filed win probability is the model's kickoff view (no fault in the last 7 days; kickoff_clock.py --week 16 priced 120 matchups with 0 errors). MIST's opponent total (115.5) is above the model's (112.1): the model has Joe Burrow at 0.48 to play, and Zac Taylor describes a week of limited practice for general soreness with props posted at 21.3. If Burrow plays, expect the number to move down a little; the filed number does not move. Lawrence at 0.60 to play is the one hand move (the table says 0.32)."
+}
