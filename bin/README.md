@@ -4,6 +4,7 @@ Loose command-line tools that belong to no single module. Each line below comes 
 
 | Tool | What it does |
 |------|--------------|
+| `amc` | Prints showtimes and ticket links for the Kansas City area AMC theaters, read from amctheatres.com in headless Chrome because AMC blocks curl. Filters by theater, date and movie. |
 | `avatar-fit` | Sizes an image so nothing clips in a circular avatar cropper (ESPN Fantasy, most social platforms), which pad-to-square alone does not guarantee. |
 | `deezer-dl` | Downloads a track from Deezer given a Deezer or Spotify link, for when Spotify's free tier cannot download. |
 | `drive-evict` | Drops the local bytes of Google Drive (or any File Provider) files, leaving cloud-only placeholders; same as Finder's "Remove Download". |

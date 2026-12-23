@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Showtimes and ticket links read from amctheatres.com itself.
+
+AMC answers curl with a Cloudflare block page (HTTP 403). Headless Chrome with
+a normal user agent gets the real page, and no window opens. The script solves
+no challenge: if AMC blocks the browser too, it reports that and exits 1.
+
+    amc                               all local theaters, today
+    amc --date 2026-12-24 studio-28   one theater (any part of its name)
+    amc --movie wildwood --links      one movie, with AMC ticket links
+    amc --json
+"""
+import argparse
+import asyncio
+import datetime
+import json
+import os
+import re
+import shutil
+import sys
+
+THEATERS = {
+    "amc-ward-parkway-14": "AMC Ward Parkway 14",
+    "amc-town-center-20": "AMC Town Center 20",
+    "amc-prairiefire-17": "AMC Prairiefire 17",
+    "amc-independence-commons-20": "AMC Independence Commons 20",
+    "amc-barrywoods-24": "AMC BarryWoods 24",
+    "amc-legends-14": "AMC Legends 14",
+    "amc-studio-28": "AMC Studio 28",
+}
+BASE = "https://www.amctheatres.com"
+TABS = 3
+UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/{}.0.0.0 Safari/537.36")
+EXTRACT = r"""() => {
+  const root = document.querySelector('#showtime-results');
+  const strip = (e, a, b) => (e?.getAttribute('aria-label') || '').replace(a, '').replace(b, '');
+  const rows = [...(root?.querySelectorAll('a[href^="/showtimes/"]') || [])].map(a => ({
+    movie: strip(a.closest('section'), /^Showtimes for /, ''),
+    theater: strip(a.closest('[aria-label^="Showtimes at "]'), /^Showtimes at /, ''),
+    format: strip(a.closest('li[aria-label]'), '', / Showtimes$/),
+    time: (a.innerText.match(/\d{1,2}:\d{2}\s*[ap]m/i) || [''])[0],
+    link: a.href }));
+  return { rows, stated: +(document.body.innerText.match(/(\d+) movies? showing/) || [])[1] || null };
+}"""
+
+
+def page_url(slug, date):
+    return f"{BASE}/movie-theatres/kansas-city/{slug}/showtimes?date={date}"
+
+
+async def fetch(ctx, gate, slug, date):
+    async with gate:
+        page = await ctx.new_page()
+        try:
+            r = await page.goto(page_url(slug, date), wait_until="domcontentloaded", timeout=30000)
+            if r is None or r.status != 200:
+                return slug, [], f"HTTP {r.status if r else 'none'}"
+            try:
+                await page.wait_for_selector('#showtime-results a[href^="/showtimes/"]', timeout=15000)
+            except Exception:
+                return slug, [], "no showtimes on the page"
+            d = await page.evaluate(EXTRACT)
+            movies = len({x["movie"] for x in d["rows"]})
+            bad = [x for x in d["rows"] if not (x["movie"] and x["time"])]
+            note = ""
+            if bad:
+                note = f"{len(bad)} showings did not parse"
+            elif d["stated"] and d["stated"] != movies:
+                note = f"page states {d['stated']} movies, parsed {movies}"
+            # Guard against a redirect to a different theater.
+            if any(x["theater"].lower() != THEATERS[slug].lower() for x in d["rows"]):
+                note = "page shows a different theater: " + d["rows"][0]["theater"]
+            return slug, d["rows"], note
+        except Exception as e:
+            return slug, [], str(e).splitlines()[0]
+        finally:
+            await page.close()
+
+
+async def run(slugs, date):
+    from patchright.async_api import async_playwright  # pyright: ignore[reportMissingImports]
+
+    async with async_playwright() as p:
+        b = await p.chromium.launch(channel="chrome", headless=True)
+        ctx = await b.new_context(user_agent=UA.format(b.version.split(".")[0]), locale="en-US")
+        gate = asyncio.Semaphore(TABS)
+        out = await asyncio.gather(*(fetch(ctx, gate, s, date) for s in slugs))
+        await b.close()
+        return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("theater", nargs="*", help="part of a theater name (default: all)")
+    ap.add_argument("--date", default=datetime.date.today().isoformat(), help="YYYY-MM-DD")
+    ap.add_argument("--movie", default="", help="part of a movie title")
+    ap.add_argument("--links", action="store_true", help="print the AMC ticket link of each showing")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+    datetime.date.fromisoformat(a.date)
+    want = [re.sub(r"\W+", "-", t.lower()) for t in a.theater]
+    slugs = [s for s in THEATERS if not want or any(w in s for w in want)]
+    if not slugs:
+        ap.error("no theater matches; known: " + ", ".join(THEATERS))
+
+    try:
+        import patchright  # noqa: F401  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        uv = shutil.which("uv") or os.path.expanduser("~/.local/bin/uv")
+        if os.environ.get("AMC_UV"):
+            sys.exit("patchright is not available under uv")
+        os.environ["AMC_UV"] = "1"
+        os.execv(uv, [uv, "run", "--no-project", "--with", "patchright", "python", *sys.argv])
+
+    results = asyncio.run(run(slugs, a.date))
+    failed = False
+    data = []
+    for slug, rows, note in results:
+        failed |= bool(note)
+        keep = [x for x in rows if a.movie.lower() in x["movie"].lower()]
+        data.append({"theater": THEATERS[slug], "url": page_url(slug, a.date), "problem": note, "showings": keep})
+        if a.json:
+            continue
+        print(f"\n{THEATERS[slug]}  {a.date}  ({len(keep)} showings)  {page_url(slug, a.date)}")
+        if note:
+            print(f"  PROBLEM: {note}")
+        groups = {}
+        for x in keep:
+            groups.setdefault((x["movie"], x["format"]), []).append(x)
+        for (movie, fmt), xs in groups.items():
+            print(f"  {movie} [{fmt}]: " + ", ".join(x["time"] for x in xs))
+            if a.links:
+                for x in xs:
+                    print(f"    {x['time']}  {x['link']}")
+    if a.json:
+        print(json.dumps(data, indent=1))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
