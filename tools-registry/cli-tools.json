@@ -1667,6 +1667,14 @@
     "notes": "No browser: reads the HTML and up to 8 linked stylesheets, so JS-rendered sites (Framer, some Webflow) show few or no fonts. Font names are the first family in each font-family rule; CSS variables appear as var(--x)."
   },
   {
+    "name": "snpen",
+    "command": "~/Documents/supernote-pen/bin/snpen status|wireless|tablet|stream|grab|record|replay|check|mapcheck|selftest",
+    "repo_dir": "~/Documents/supernote-pen",
+    "source": "built",
+    "added": "2026-12-23",
+    "notes": "Read-only probe: snpen status --json --no-arm --no-scan. The Wi-Fi link is adb on TCP 5555 with NO authentication (ro.adb.secure=0): opt-in with 'snpen wireless on', closed by 'snpen wireless off' or a restart of the device; after a restart the USB cable arms it again. Tablet mode needs the Accessibility permission and moves the real pointer, so do not start it unasked. selftest and mapcheck write hover-only records (no ink on the page). The config with the serial and the address is ~/.config/supernote-pen/config.json and stays out of every repo. Env: SNPEN_ADB, SNPEN_CONFIG_DIR; the Console finds the engine through MIST_SNPEN_DIR. python3 -m snpen works without uv."
+  },
+  {
     "name": "stalled-repos",
     "command": "stalled-repos/bin/stalled-repos harvest|enrich --shard i --shards 4|rank",
     "repo_dir": "/Users/alexhedtke/Documents/Exobrain harness/stalled-repos",
