@@ -12,16 +12,15 @@ classic.json. search() now exits loudly when ssrHits is absent, so the next
 route change shows up as an error, not as an empty day.
 
 BUILD_ID rotates on every deploy, so it is scraped from the homepage each run
-rather than pinned. No Playwright, no auth. (An earlier attempt used
+rather than pinned. No auth. (An earlier attempt used
 hiring.cafe/api/search-jobs, which 401s on GET and 405s on POST because that
 host is not the app.)
 
-TLS fingerprinting (2026-09-28): a plain urllib request with a browser UA now
-403s on the homepage itself, and a one-shot curl_cffi impersonation 403s on
-_next/data. What works is a curl_cffi Session impersonating Chrome, so the
-homepage cookies carry into the data call, plus a hiringcafe.com Referer.
-curl_cffi lives in the harness .venv (requirements.txt); when the interpreter
-running this script lacks it, the script re-execs itself under that venv.
+Transport (2026-12-24): the home page still answers a curl_cffi session, but
+since 2026-11-21 the search route answers HTTP 403 to it. Headless Chrome
+(patchright, a normal UA, no visible window, same as indeed.py) gets the home
+page, and a fetch() from inside that page gets the search JSON. The script
+re-execs itself under uv with patchright.
 
 Each hit carries structured fields that map onto the four hard gates, so the
 filtering here is exact rather than inferred from prose.
@@ -35,73 +34,118 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.parse
+from datetime import datetime, timezone
 from pathlib import Path
-
 
 from comp_floors import comp_floor
 
 COMP_FLOOR = comp_floor()  # standard-lane floor, from the harness .env
+UV = os.environ.get("UV", str(Path.home() / ".local/bin/uv"))
+HOME = "https://hiringcafe.com/"
+UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36")
+ATS_URL = {
+    "ashby": "https://jobs.ashbyhq.com/%s/%s",
+    "grnhse": "https://job-boards.greenhouse.io/%s/jobs/%s",
+    "lever": "https://jobs.lever.co/%s/%s",
+}
+FETCH_JS = """async path => {
+  const r = await fetch(path, {headers: {'x-nextjs-data': '1'},
+                               signal: AbortSignal.timeout(45000)});
+  return [r.status, await r.text()];
+}"""
 
 
-def _ensure_curl_cffi():
-    """Re-exec under the harness .venv when this interpreter lacks curl_cffi.
+def _ensure_patchright():
+    """Re-exec under uv with patchright when this interpreter lacks it.
 
     Only called from main(): doing this at import time replaced the pytest
     process that imports this module for the gate tests (2026-09-28).
     """
     try:
-        import curl_cffi  # noqa: F401
+        import patchright  # noqa: F401  (import probe only)
     except ImportError:
-        venv = Path(__file__).resolve().parent.parent / ".venv" / "bin" / "python"
-        if venv.exists() and Path(sys.executable).resolve() != venv.resolve():
-            os.execv(str(venv), [str(venv), __file__, *sys.argv[1:]])
-        sys.exit("curl_cffi missing: uv pip install --python .venv/bin/python curl_cffi")
+        if os.environ.get("HIRINGCAFE_REEXEC"):
+            sys.exit("== hiring.cafe NOT RUN: patchright is not available under uv")
+        os.environ["HIRINGCAFE_REEXEC"] = "1"
+        os.execv(UV, [UV, "run", "--no-project", "--quiet", "--python", "3.12",
+                      "--with", "patchright", "python", __file__, *sys.argv[1:]])
 
 
-_SESSION = None
+class LaneError(Exception):
+    """The site gave no usable data: a failed run, never a dry one."""
 
 
-def _session():
-    global _SESSION
-    if _SESSION is None:
-        from curl_cffi import requests as cffi_requests
-        _SESSION = cffi_requests.Session(impersonate="chrome")
-    return _SESSION
+def open_home(pg):
+    """Load the home page and return its build ID, with time for a challenge."""
+    r = pg.goto(HOME, wait_until="domcontentloaded", timeout=45000)
+    for _ in range(10):
+        m = re.search(r'"buildId":"([^"]+)"', pg.content())
+        if m:
+            return m.group(1)
+        pg.wait_for_timeout(2000)
+    raise LaneError("no buildId on the home page (HTTP %s, title %r)"
+                    % (r.status if r else None, pg.title()[:40]))
 
 
-def _get(url):
-    r = _session().get(url, headers={"Referer": "https://hiringcafe.com/"}, timeout=45)
-    if r.status_code in (403, 429, 503):
-        # Since 2026-11-21 the search routes answer a Cloudflare challenge to
-        # curl_cffi (the home page still loads). A traceback hid that for 20
-        # daily runs. Say it in the lane's own words and exit non-zero, so the
-        # run record counts a failed run, not a dry one.
-        why = "Cloudflare challenge" if r.headers.get("cf-mitigated") or "Just a moment" in r.text[:400] else "refused"
-        sys.exit("== hiring.cafe NOT RUN: HTTP %d (%s) on %s -- the lane needs a browser data path"
-                 % (r.status_code, why, url.split("?")[0][:80]))
-    r.raise_for_status()
-    return r.text
-
-
-def build_id():
-    m = re.search(r'"buildId":"([^"]+)"', _get("https://hiringcafe.com/"))
-    if not m:
-        sys.exit("could not scrape buildId -- site markup changed, re-probe with Playwright")
-    return m.group(1)
-
-
-def search(bid, query, page=0):
-    state = {"searchQuery": query, "defaultToUserLocation": False}
-    if page:
-        state["page"] = page
-    url = ("https://hiringcafe.com/_next/data/%s/classic.json?searchState=%s"
-           % (bid, urllib.parse.quote(json.dumps(state))))
-    props = json.loads(_get(url)).get("pageProps", {})
+def parse_hits(status, body):
+    """Return the hits in one search response, or raise LaneError."""
+    if status != 200:
+        why = "Cloudflare challenge" if "Just a moment" in body[:400] else "refused"
+        raise LaneError("HTTP %d (%s) on the search route" % (status, why))
+    try:
+        props = json.loads(body).get("pageProps", {})
+    except json.JSONDecodeError:
+        raise LaneError("the search route did not return JSON") from None
     if "ssrHits" not in props:
-        sys.exit("hiring.cafe page data has no ssrHits (keys: %s) -- route moved, re-probe"
-                 % sorted(props)[:8])
+        raise LaneError("page data has no ssrHits (keys: %s), route moved, re-probe"
+                        % sorted(props)[:8])
     return props["ssrHits"]
+
+
+def search(pg, bid, query):
+    state = {"searchQuery": query, "defaultToUserLocation": False}
+    path = ("/_next/data/%s/classic.json?searchState=%s"
+            % (bid, urllib.parse.quote(json.dumps(state))))
+    status, body = pg.evaluate(FETCH_JS, path)
+    return parse_hits(status, body)
+
+
+def posting_age(v):
+    """Return the age in days, or None when the record has no usable date.
+
+    The site dropped estimated_publish_date_millis (seen 2026-12-24) and kept
+    the ISO string. The gate read only the millis field, so every stale posting
+    passed in silence. Both are read here, and main() marks an unknown date.
+    """
+    ms = v.get("estimated_publish_date_millis")
+    if not ms:
+        try:
+            when = datetime.fromisoformat(v.get("estimated_publish_date") or "")
+        except ValueError:
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        ms = when.timestamp() * 1000
+    return (time.time() * 1000 - ms) / 86_400_000
+
+
+def posting_link(hit):
+    """Return the employer's own posting when the ATS URL has a fixed form.
+
+    The site's apply_url is now a relative click-tracking redirect. The cluster
+    ID holds "<ats>___<board>___<job id>", which is enough for three ATSs. For
+    the others, print the parts so that the reader can find the posting.
+    """
+    parts = (hit.get("strict_dedup_cluster_id") or "").split("___")
+    if len(parts) == 3 and all(parts):
+        if parts[0] in ATS_URL:
+            return ATS_URL[parts[0]] % (parts[1], parts[2])
+        return "ATS %s | board %s | job %s" % tuple(parts)
+    return "ATS %s | %s" % (hit.get("source") or "unknown",
+                            urllib.parse.urljoin(HOME, hit.get("apply_url") or ""))
 
 
 def gate(hit, max_age_days):
@@ -132,12 +176,9 @@ def gate(hit, max_age_days):
     if v.get("security_clearance") not in (None, "None"):
         return False, "gate4 clearance: %s" % v.get("security_clearance")
 
-    ms = v.get("estimated_publish_date_millis")
-    if ms and max_age_days:
-        import time
-        age = (time.time() * 1000 - ms) / 86_400_000
-        if age > max_age_days:
-            return False, "stale (%d days old)" % age
+    age = posting_age(v)
+    if max_age_days and age is not None and age > max_age_days:
+        return False, "stale (%d days old)" % age
 
     # Band rule (Alex 2026-08-10): a range containing the floor passes; a bottom
     # under the floor is a pass-with-flag so the offer risk is visible downstream.
@@ -147,20 +188,49 @@ def gate(hit, max_age_days):
     return True, "PASS"
 
 
+def fetch_all(queries):
+    """Run every query in one browser session.
+
+    Returns ([(query, hits)], [(query, reason)]), so one refused query does not
+    discard the results of the queries before it.
+    """
+    from patchright.sync_api import Error as BrowserError
+    from patchright.sync_api import sync_playwright
+
+    results, failed = [], []
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="chrome", headless=True)
+        try:
+            pg = b.new_context(user_agent=UA, viewport={"width": 1400, "height": 900}).new_page()
+            try:
+                bid = open_home(pg)
+            except (LaneError, BrowserError) as e:
+                return [], [(q, str(e).splitlines()[0]) for q in queries]
+            for i, q in enumerate(queries):
+                if i:
+                    pg.wait_for_timeout(3000)
+                try:
+                    results.append((q, search(pg, bid, q)))
+                except (LaneError, BrowserError) as e:
+                    failed.append((q, str(e).splitlines()[0]))
+        finally:
+            b.close()
+    return results, failed
+
+
 def main():
-    _ensure_curl_cffi()
+    _ensure_patchright()
     ap = argparse.ArgumentParser()
     ap.add_argument("queries", nargs="+")
     ap.add_argument("--days", type=int, default=14, help="max posting age")
     ap.add_argument("--show-declines", action="store_true")
     args = ap.parse_args()
 
-    bid = build_id()
-    print("buildId %s | floor $%s | max age %sd\n" % (bid, f"{COMP_FLOOR:,}", args.days))
+    results, failed = fetch_all(args.queries)
+    print("floor $%s | max age %sd\n" % (f"{COMP_FLOOR:,}", args.days))
 
     seen, survivors = set(), []
-    for q in args.queries:
-        hits = search(bid, q)
+    for q, hits in results:
         print("== %-38s %d hits" % (q, len(hits)))
         for h in hits:
             key = h.get("id")
@@ -173,9 +243,14 @@ def main():
                                  h.get("job_information", {}).get("title"),
                                  v.get("company_name"))
             if ok:
-                survivors.append((label, v, h.get("apply_url"), why))
+                survivors.append((label, v, posting_link(h), why))
             elif args.show_declines:
                 print("   x %-62s %s" % (label[:62], why))
+
+    for q, why in failed:
+        print("== %-38s FAILED: %s" % (q, why))
+    if not results:
+        sys.exit("== hiring.cafe NOT RUN: %s" % failed[0][1])
 
     print("\n%d survivor(s) of %d unique postings" % (len(survivors), len(seen)))
     for label, v, url, why in survivors:
@@ -186,8 +261,11 @@ def main():
                  f"{int(v.get('yearly_max_compensation') or 0):,}",
                  v.get("seniority_level"),
                  v.get("min_industry_and_role_yoe"),
-                 (v.get("estimated_publish_date") or "")[:10]))
+                 (v.get("estimated_publish_date") or "")[:10] or "DATE UNKNOWN, check it"))
         print("  %s" % url)
+    if failed:
+        sys.exit("== hiring.cafe PARTIAL: %d of %d queries failed"
+                 % (len(failed), len(args.queries)))
 
 
 if __name__ == "__main__":

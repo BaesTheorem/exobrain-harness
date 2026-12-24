@@ -4,7 +4,7 @@
 Dice's search page is server-rendered: each result is a `data-testid="job-card"`
 block carrying the title, company, location + age, employment-type tags and a
 salary label, so no API key and no browser are needed. What it does need is a
-Chrome TLS fingerprint (curl_cffi), same as hiringcafe.py; the script re-execs
+Chrome TLS fingerprint (curl_cffi); the script re-execs
 under the harness .venv when the running interpreter lacks curl_cffi.
 
 Gates applied mechanically: remote (card location), full-time and NOT contract

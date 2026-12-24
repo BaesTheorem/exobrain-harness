@@ -9,5 +9,5 @@ numpy
 # Pomodoro desktop app (pomodoro/main.py + create_icon.py)
 pywebview
 pillow
-# Hiring.cafe TLS fingerprint workaround (job-search/hiringcafe.py)
+# Chrome TLS fingerprint for the Dice and moreboards lanes (job-search/)
 curl_cffi
