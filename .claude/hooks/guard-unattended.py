@@ -149,6 +149,13 @@ PROTECTED_READ: list[tuple[str, str]] = [
 CMD_START = (r"(?:^|[;&(`\n]|(?<!\\)\||\$\(|\b(?:xargs|env|exec|command|nohup|time|eval|then|do|else|script)\s+[\"']?)"
              r"\s*(?:\S*/)?")
 
+# A Python script file named as the program: `curl x | python3 -I /tmp/t.py arg`
+# gives the download to a program that is already on disk, as data. Only flags
+# that leave stdin alone: `-i` runs stdin after the script, so case matters.
+PY_SCRIPT_FILE = (r"(?:\s+-(?-i:[BEIOPSsu])+)*\s+"
+                  r"(?:\"[^\"`(\n]+\.py\"|'[^'\n]+\.py'|[^\s\"'`|;&<>()-][^\s\"'`|;&<>()]*\.py)(?=[\s;&|)]|$)")
+NET_TO_SCRIPT_FILE = re.compile(r"\b(?:curl|wget)\b[^|\n]{0,200}\|\s*python3?" + PY_SCRIPT_FILE, re.IGNORECASE)
+
 # Shell commands with a persistence, escalation or exfiltration shape.
 BASH_DENY: list[tuple[str, str]] = [
     (re.escape(CANARY), "guard canary"),
@@ -158,7 +165,9 @@ BASH_DENY: list[tuple[str, str]] = [
     # A quoted heredoc (`python3 <<'EOF'`) replaces stdin with literal text, so
     # the interpreter never sees the download (denied 2026-09-29). An unquoted
     # heredoc stays denied: `$(cat)` inside it expands against the pipe.
-    (r"\b(curl|wget)\b[^|\n]{0,200}\|\s*(sudo\s+)?(sh|bash|zsh|python3?|perl|ruby|node)\b(?!(?:\s+-[A-Za-z]+)*?\s+-[cme]\b)"
+    # A script file as the program reads the download as data (denied
+    # 2026-12-24); check_bash looks for a script that executes it.
+    (r"\b(curl|wget)\b[^|\n]{0,200}\|(?!\s*python3?" + PY_SCRIPT_FILE + r")\s*(sudo\s+)?(sh|bash|zsh|python3?|perl|ruby|node)\b(?!(?:\s+-[A-Za-z]+)*?\s+-[cme]\b)"
      r"(?![^|;&\n]*(?<!<)<<(?!<)-?\s*['\"])", "pipe from the network into an interpreter"),
     (r"\bbase64\s+(-d|--decode)\b[^|\n]{0,80}\|\s*(sh|bash|zsh|python3?)\b", "decode into an interpreter"),
     (r"\beval\s+[\"']?\$\(", "eval of a command substitution"),
@@ -800,6 +809,8 @@ def check_bash(command: str, cwd: str | None = None) -> str | None:
     why = _deny_pattern(_strip_safe_kickstarts(text))
     if why:
         return why
+    if NET_TO_SCRIPT_FILE.search(text) and EXEC_ANY.search(command):
+        return "network output piped into a script file, in a command that carries code to execute it"
     if GIT_PUSH.search(text) and not _is_harness_commit(command, cwd):
         return "git push from an unattended session (bin/harness-commit is the sanctioned path)"
     # Reading a secret by name is not allowed either, whatever the verb.
