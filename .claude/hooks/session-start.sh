@@ -362,7 +362,14 @@ done
 # from CLAUDE_BIN above: this session may have started before the last upgrade,
 # so the running binary and the one on PATH legitimately differ, and comparing
 # the report against the running binary would call it stale forever.
+# Since 2.1.349 the stable copy is an app bundle (claude-stable-path.sh), and
+# System Settings takes the .app, not the executable inside it.
 CLAUDE_STABLE="$HOME/.local/share/claude/stable/claude"
+CLAUDE_GRANT="$CLAUDE_STABLE"
+if [ -d "$CLAUDE_STABLE.app" ]; then
+  CLAUDE_GRANT="$CLAUDE_STABLE.app"
+  CLAUDE_STABLE="$CLAUDE_GRANT/Contents/MacOS/claude"
+fi
 CLAUDE_LINKED=$(command -v claude 2>/dev/null)
 [ -n "$CLAUDE_LINKED" ] && CLAUDE_LINKED=$(python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$CLAUDE_LINKED" 2>/dev/null)
 
@@ -398,7 +405,7 @@ else
   else
     TCC_FDA=$(tcc_field claude_fda)
     TCC_SUBJECT="the claude CLI"
-    TCC_FIX="System Settings -> Privacy & Security -> Full Disk Access -> + -> Cmd-Shift-G -> $CLAUDE_STABLE -> toggle ON. Granted once, it holds across every release, so delete the leftover version-numbered rows while you are there."
+    TCC_FIX="System Settings -> Privacy & Security -> Full Disk Access -> + -> Cmd-Shift-G -> $CLAUDE_GRANT -> toggle ON. Granted once, it holds across every release, so delete the leftover version-numbered rows while you are there."
   fi
 
   # Is the stable pin actually in effect? Full Disk Access is granted to
@@ -446,7 +453,7 @@ else
   CLI_FDA=$(tcc_field claude_fda)
   if [ -n "$MIST_CONSOLE_SESSION" ] && { [ "$CLI_FDA" = "denied" ] || [ "$CLI_FDA" = "unset" ]; }; then
     echo "WARN: Full Disk Access is $(if [ "$CLI_FDA" = denied ]; then echo DENIED; else echo UNGRANTED; fi) for the claude CLI -- scheduled routines will keep raising \"access data from other apps\" popups"
-    echo "  Fix: System Settings -> Privacy & Security -> Full Disk Access -> + -> Cmd-Shift-G -> $CLAUDE_STABLE -> toggle ON (survives every release; delete the leftover version-numbered rows)"
+    echo "  Fix: System Settings -> Privacy & Security -> Full Disk Access -> + -> Cmd-Shift-G -> $CLAUDE_GRANT -> toggle ON (survives every release; delete the leftover version-numbered rows)"
     ISSUES=$((ISSUES + 1))
   fi
 

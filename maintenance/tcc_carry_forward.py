@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import plistlib
 import re
 import shutil
 import sqlite3
@@ -277,6 +278,20 @@ def prune_dead(conn: sqlite3.Connection, live: Path) -> list[str]:
     return dead
 
 
+def tcc_client(live: Path) -> str:
+    """The name TCC files the CLI's grants under: the bundle id for a binary
+    inside an app bundle (every release since 2.1.349), else the resolved path.
+    A lookup by path read `unset` at each session start from 2026-12-17 to 12-23.
+    """
+    if live.parent.name == "MacOS" and live.parent.parent.name == "Contents":
+        try:
+            with (live.parent.parent / "Info.plist").open("rb") as fh:
+                return str(plistlib.load(fh)["CFBundleIdentifier"])
+        except (OSError, KeyError, plistlib.InvalidFileException):
+            pass
+    return str(live)
+
+
 def read_fda(client: str) -> str:
     """Full Disk Access verdict for `client`, read from the SYSTEM database.
 
@@ -324,7 +339,8 @@ def write_report(live: Path, held: int, pending: int) -> None:
     fields = {
         "generated_at": str(int(time.time())),
         "claude_path": str(live),
-        "claude_fda": read_fda(str(live)),
+        "claude_client": tcc_client(live),
+        "claude_fda": read_fda(tcc_client(live)),
         "console_fda": read_fda(CONSOLE_CLIENT),
         "user_grants_held": str(held),
         "user_grants_pending": str(pending),
@@ -376,7 +392,7 @@ def main() -> int:
         write_report(live, len(held), len(pending))
 
         if args.check:
-            fda = read_fda(str(live))
+            fda = read_fda(tcc_client(live))
             if fda == "denied":
                 print(f"WARN: Full Disk Access is DENIED for claude {live.name}")
                 print("  Every FDA-protected read under this CLI raises an "

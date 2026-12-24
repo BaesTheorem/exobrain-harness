@@ -337,6 +337,11 @@ version-independent. It refuses any binary that fails `codesign --verify
 --strict` against Anthropic's requirement, and replaces by rename so running
 processes keep their inode. Afterwards it runs `tcc_carry_forward.py --prune`.
 
+Since 2.1.349 a release is an app bundle, so the stable copy is
+`~/.local/share/claude/stable/claude.app` and TCC files its grants under the
+bundle id `com.anthropic.claude-code`. The report that the session-start hook
+reads looks up that id.
+
 ### Run by
 
 `com.exobrain.claude-stable-path` (WatchPaths on the versions dir and
