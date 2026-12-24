@@ -337,3 +337,36 @@ def test_describe_flags_names_the_signature_file_and_count(sm):
                              "/v/Claude/Zettel/c.md:1: secrecy: x"])
     assert two.startswith("permission_escalation in Zettel/a b.md:12")
     assert two.endswith("(+1 more in injection-scan.log)")
+
+
+def test_two_writers_in_one_minute_get_different_ids(sm):
+    """2026-12-21 23:03: two sessions loaded the store, waited for the model and
+    both took 202612212303. The HP1 session then resolved the xv note by id."""
+    when = datetime(2026, 12, 21, 23, 3).astimezone()
+    first, second = sm.Store(), sm.Store()          # both loaded before either writes
+    a = first.create({"title": "HP1 port", "body": "x"}, when, "[[s1]]")
+    b = second.create({"title": "xv overhaul", "body": "y"}, when, "[[s2]]")
+    assert [a.name[:13], b.name[:13]] == ["202612212303 ", "202612212303a"]
+    assert first.create({"title": "Third", "body": "z"}, when, "[[s1]]").name.startswith("202612212303b ")
+    sm.Store().update({"id": "202612212303", "append": "done", "status": "resolved"}, when, "[[s1]]")
+    assert "done" in a.read_text() and "done" not in b.read_text()
+
+
+def test_id_choice_waits_for_the_lock(sm):
+    import threading
+    when = datetime(2026, 12, 21, 23, 3).astimezone()
+    store, done = sm.Store(), threading.Event()
+    t = threading.Thread(target=lambda: (store.create({"title": "T", "body": "x"}, when, "[[s]]"), done.set()))
+    with sm.id_lock():
+        t.start()
+        assert not done.wait(0.3), "a second writer must not pick an id while the lock is held"
+    t.join(5)
+    assert done.is_set()
+
+
+def test_lint_reports_two_files_with_one_id(sm, capsys):
+    when = datetime(2026, 12, 21, 23, 3).astimezone()
+    p = sm.Store().create({"title": "A", "body": "x"}, when, "[[s]]")
+    assert "same id" not in (sm.cmd_lint(None), capsys.readouterr().out)[1]
+    (p.parent / "202612212303 B.md").write_text(p.read_text().replace('"A"', '"B"'))
+    assert sm.cmd_lint(None) == 1 and "202612212303 B.md: same id as 202612212303 A.md" in capsys.readouterr().out

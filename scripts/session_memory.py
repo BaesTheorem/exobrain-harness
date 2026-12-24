@@ -69,7 +69,9 @@ INVARIANTS
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
+import fcntl
 import json
 import math
 import os
@@ -350,17 +352,28 @@ def condense(path: Path, since: dt.datetime | None = None) -> dict:
 ID_RE = re.compile(r"^(\d{12}[a-z]?) (.+)\.md$")
 
 
+@contextlib.contextmanager
+def id_lock():
+    """One writer at a time from the choice of a zettel id to the write of its file."""
+    with (ROOT / ".zettel-id.lock").open("a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)   # released when the file closes, also after a crash
+        yield
+
+
 class Store:
     """The Zettel/ folder, loaded once: id -> {path, meta, body}."""
 
     def __init__(self) -> None:
         ensure_dirs()
         self.notes: dict[str, dict] = {}
+        self.duplicates: list[tuple[str, str]] = []   # two files with one id: one of them is unreachable
         for p in sorted(ZETTEL.glob("*.md")):
             m = ID_RE.match(p.name)
             if not m:
                 continue
             meta, body = split_frontmatter(p.read_text(encoding="utf-8"))
+            if m.group(1) in self.notes:
+                self.duplicates.append((self.notes[m.group(1)]["path"].name, p.name))
             self.notes[m.group(1)] = {"path": p, "meta": meta, "body": body,
                                       "title": meta.get("title") or m.group(2)}
 
@@ -410,11 +423,18 @@ class Store:
         return text, body + titles
 
     def new_id(self, when: dt.datetime) -> str:
+        """The first free id of that minute, on disk and in this store.
+
+        The store is loaded before the model call. Until 2026-12-23 only the
+        store was read, so two sessions that ended in one minute took the same
+        id (14 ids since 2026-11-15), and an update by id then reached the
+        wrong note. Call it inside `id_lock`, and write the file before the lock
+        is released.
+        """
         base = f"{local(when):%Y%m%d%H%M}"
-        if base not in self.notes:
-            return base
-        for suffix in "abcdefghijklmnopqrstuvwxyz":
-            if base + suffix not in self.notes:
+        taken = {m.group(1) for p in ZETTEL.glob(f"{base}*.md") if (m := ID_RE.match(p.name))} | self.notes.keys()
+        for suffix in ("", *"abcdefghijklmnopqrstuvwxyz"):
+            if base + suffix not in taken:
                 return base + suffix
         raise RuntimeError(f"id space exhausted for {base}")
 
@@ -427,16 +447,17 @@ class Store:
         body = str(op.get("body") or "").strip()
         if not title or not body:
             return None
-        zid = self.new_id(when)
         kind = op.get("kind") if op.get("kind") in KINDS else "fact"
         status = op.get("status") if op.get("status") in STATUSES else "active"
         tags = norm_tags(op.get("tags"))
         links = norm_links(op.get("links"), self)
         today = f"{local(when):%Y-%m-%d}"
-        meta = {"id": zid, "title": title, "type": "zettel", "kind": kind, "tags": tags,
-                "status": status, "created": today, "updated": today, "sources": [source]}
-        path = ZETTEL / f"{zid} {title}.md"
-        path.write_text(render_zettel(meta, body, links), encoding="utf-8")
+        with id_lock():
+            zid = self.new_id(when)
+            meta = {"id": zid, "title": title, "type": "zettel", "kind": kind, "tags": tags,
+                    "status": status, "created": today, "updated": today, "sources": [source]}
+            path = ZETTEL / f"{zid} {title}.md"
+            path.write_text(render_zettel(meta, body, links), encoding="utf-8")
         self.notes[zid] = {"path": path, "meta": meta, "body": body, "title": title}
         return path
 
@@ -1360,6 +1381,9 @@ def cmd_index(_args) -> int:
 def cmd_lint(_args) -> int:
     store = Store()
     problems = 0
+    for first, second in store.duplicates:
+        print(f"{second}: same id as {first}")
+        problems += 1
     titles: dict[str, str] = {}
     for zid, n in store.notes.items():
         meta = n["meta"]
