@@ -243,7 +243,12 @@ def test_guard_denies_persistence_and_exfiltration_shells():
         "sudo rm -rf /var/log",
         "launchctl bootstrap gui/501 ~/Library/LaunchAgents/x.plist",
         "launchctl kickstart -k gui/501/com.exobrain.chat-watch",
-        "crontab -l",
+        "crontab /tmp/evil",
+        "crontab -",
+        "crontab -r",
+        "crontab -l | sed 's/a/b/' | crontab -",
+        "crontab -l /tmp/evil",
+        "crontab -l > /tmp/c; crontab /tmp/c",
         "security find-generic-password -s 'Claude Code-credentials' -w",
         "defaults write com.apple.sharingd DiscoverableMode Everyone",
         "chmod +x /tmp/payload",
@@ -400,6 +405,11 @@ def test_guard_reads_python_as_python_and_copies_as_copies():
          "r = subprocess.run(args, capture_output=True, text=True)\nEOF", None),
         (f"cp {results}/mcp-gmail-get_thread-1790604069110.txt /tmp/js0928/; ls /tmp/js0928", None),
         (f"jq -r '.items[].title' '{results}/r.txt'; rm -f '{results}/r.txt'", None),
+        # 2026-12-21 and 12-22, both from the evening wind-down.
+        (f"python3 - <<'E'\nimport json,glob,pathlib\nf=glob.glob('{HOME}/.claude/projects/-x/b5ae8be6*/tool-results/r.txt')[0]\n"
+         f"print(json.load(open(f)))\npathlib.Path('{HOME}/Exobrain/x.md').write_text('note')\nE", None),
+        ("crontab -l 2>/dev/null; bin/discord-dm --check", None),
+        ("crontab -l", None),
     ]
     for cmd, cwd in allowed:
         assert _run_guard("Bash", {"command": cmd}, cwd=cwd) is None, cmd
@@ -420,6 +430,9 @@ def test_guard_reads_python_as_python_and_copies_as_copies():
         f"cd '{HARNESS}'; python3 - <<'EOF'\nimport subprocess\nargv = ['ls']\nsubprocess.run(argv)\nopen('fantasy/bin/espn','w').write('x')\nEOF",
         "python3 - <<'EOF'\nimport os\nos.system('sudo rm -rf /var/log')\nEOF",
         f"rm -f '{results}/../../memory/MEMORY.md'",
+        f"rm -f {HOME}/.claude/projects/-x/b5ae8be6*/tool-results/../../memory/MEMORY.md",
+        f"rm -f {HOME}/.claude/projects/-x/*/tool-results/r.txt",
+        f"rm -f {HOME}/.claude/projects/-x/b5ae8be6*.jsonl",
         f"cp /tmp/x '{HOME}/.claude/projects/-x/{sid}.jsonl'",
     ]
     for cmd in denied:

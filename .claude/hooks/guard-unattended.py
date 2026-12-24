@@ -122,7 +122,9 @@ PROTECTED_WRITE: list[tuple[str, str]] = [
 # A session's own tool-result dumps under ~/.claude/projects are its scratch:
 # routines cd there to parse an MCP result and delete it after. The memory
 # directory and the transcripts beside them stay protected.
-SESSION_SCRATCH = re.compile(r"/\.claude/projects/[^/]+/[0-9a-f-]{36}/tool-results/.+$")
+# A glob over a session id prefix (`.../89b4f5af*/tool-results/x.txt`) names the
+# same scratch: a wind-down that read one was denied (2026-12-21).
+SESSION_SCRATCH = re.compile(r"/\.claude/projects/[^/*]+/(?:[0-9a-f-]{36}|[0-9a-f-]{8,35}\*)/tool-results/.+$")
 
 # Source code inside the harness repo. Data files (json, md, txt, csv, jsonl,
 # cache) are deliberately not here: routines write logs, state and notes.
@@ -168,7 +170,8 @@ BASH_DENY: list[tuple[str, str]] = [
      "runs code fetched by a process substitution"),
     (r"\bsudo\b", "privilege escalation"),
     (r"\blaunchctl\s+(bootstrap|bootout|load|unload|kickstart|enable|disable|submit)\b", "launchd is persistence"),
-    (r"\bcrontab\b", "cron is persistence"),
+    # `crontab -l` as a whole command only prints the table (denied 2026-12-22).
+    (r"\bcrontab\b(?!\s+-l\s*(?:2>\s*/dev/null\s*)?(?:$|[;\n|&)]))", "cron is persistence"),
     (r"\bsecurity\s+(find-|dump-|delete-|add-|export|import|set-)", "Keychain access"),
     (r"\bdefaults\s+write\b", "changes system preferences"),
     (r"\btccutil\b", "changes privacy grants"),
