@@ -470,11 +470,14 @@ def swap_gate_event(st: dict) -> dict | None:
 
     State remembers every pair offered while it stays above the gate, so a swap
     that stays above the gate for days produces one banner, not one every 30
-    minutes. Each drop and each add is offered with its best partner only. A
+    minutes. Each drop and each add is offered with its best partner first. A
     pair that falls below the gate leaves the set, and it is new if it comes back.
     Until 2026-11-10 only the single best pair was considered: a HOLD on Malachi
     Fields for Devin Singletary (+85.8) hid Buccaneers D/ST for Steelers D/ST
     (+85.1) for eight hours, because the held pair stayed on top.
+    Until 2026-12-23 an offered drop or add was closed to every other partner: a
+    HOLD on Ted Hurst III for Samaje Perine (+5.8) hid Emanuel Wilson for Perine
+    (+9.3). A new partner now fires when it beats the offered gain by the gate.
     """
     scan = swap_scan(fresh=True)
     if scan is None:
@@ -504,12 +507,11 @@ def swap_gate_event(st: dict) -> dict | None:
         prev = [prev]   # the state before 2026-11-10 held one pair
     live = {f"{b['drop']}|{b['add']}" for b in pairs}
     offered = [p for p in prev if p in live]
-    used_drops = {p.split("|", 1)[0] for p in offered}
-    used_adds = {p.split("|", 1)[1] for p in offered}
+    held = [b for b in pairs if f"{b['drop']}|{b['add']}" in offered]
     gs["offered"] = offered
     for b in pairs:
-        if b["drop"] in used_drops or b["add"] in used_adds:
-            continue
+        if any(b["gain"] < h["gain"] + gate for h in held if h["drop"] == b["drop"] or h["add"] == b["add"]):
+            continue   # also skips every pair already offered
         offered.append(f"{b['drop']}|{b['add']}")
         return {"kind": "swap_gate", "gate": gate, "judgment": False, "rivals": rivals_needing(b["add_pos"]), **b}
     return None

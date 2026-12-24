@@ -201,6 +201,40 @@ def test_held_swap_does_not_hide_the_next_pair(monkeypatch):
     assert mod.swap_gate_event(st)["add"] == "Buccaneers D/ST"
 
 
+def test_held_pair_yields_to_a_clearly_better_add_for_the_same_drop(rw, monkeypatch):
+    """2026-12-23: a HOLD on Hurst for Perine (+5.78) hid Wilson for Perine (+9.27)
+    all day, because an offered drop was closed to every other add."""
+    def cand(add, gain):
+        return {"add": add, "pos": "RB", "avail": "FA", "gain": gain, "owned": 5.0, "trend": 0.0}
+    cands = [cand("Emanuel Wilson", 7.0), cand("Ted Hurst III", 5.78)]
+    scan = {"gate": 2.0, "swaps": [{"drop": "Samaje Perine", "pos": "RB", "candidates": cands}]}
+    monkeypatch.setattr(rw.mod, "swap_scan", lambda fresh=False: scan)
+    monkeypatch.setattr(rw.mod, "rivals_needing", lambda pos: [])
+    st = {"swap_gate": {"offered": ["Samaje Perine|Ted Hurst III"]}}
+    assert rw.mod.swap_gate_event(st) is None             # +1.22 over the held pair: noise, no banner
+    cands[0]["gain"] = 9.27
+    ev = rw.mod.swap_gate_event(st)
+    assert ev and ev["add"] == "Emanuel Wilson"
+    assert rw.mod.swap_gate_event(st) is None             # each pair once
+
+
+def test_held_add_yields_to_a_clearly_better_drop(rw, monkeypatch):
+    """The other side of the same rule: a HOLD because the drop is too valuable
+    must not hide the same add with a cheaper drop."""
+    def row(drop, gain):
+        return {"drop": drop, "pos": "WR", "candidates": [
+            {"add": "Ted Hurst III", "pos": "WR", "avail": "FA", "gain": gain, "owned": 5.0, "trend": 0.0}]}
+    scan = {"gate": 2.0, "swaps": [row("Samaje Perine", 5.78), row("Spare WR", 7.0)]}
+    monkeypatch.setattr(rw.mod, "swap_scan", lambda fresh=False: scan)
+    monkeypatch.setattr(rw.mod, "rivals_needing", lambda pos: [])
+    st = {"swap_gate": {"offered": ["Samaje Perine|Ted Hurst III"]}}
+    assert rw.mod.swap_gate_event(st) is None
+    scan["swaps"][1] = row("Spare WR", 8.5)
+    ev = rw.mod.swap_gate_event(st)
+    assert ev and ev["drop"] == "Spare WR"
+    assert rw.mod.swap_gate_event(st) is None
+
+
 def test_only_a_held_swap_of_low_value_is_quiet(rw):
     """2026-11-11: a held Montgomery for Vele swap bannered twice in two days;
     on the absence model it is worth 0.16 title points. A banner still goes out
