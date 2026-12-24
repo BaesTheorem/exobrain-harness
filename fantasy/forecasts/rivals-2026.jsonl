@@ -493,3 +493,4 @@
 {"at": 1798068614149, "week": 16, "player_id": 4682648, "pos": "WR", "class": "recycled", "p_other": 0.004, "ours": false, "need_teams": [], "trend": -2.12, "rate": 7.61, "clears": 1798099200000, "outcome": null}
 {"at": 1798068614149, "week": 16, "player_id": 4912274, "pos": "RB", "class": "recycled", "p_other": 0.068, "ours": false, "need_teams": [6], "trend": -2.88, "rate": 2.71, "clears": 1798099200000, "outcome": null}
 {"at": 1798068614149, "week": 16, "player_id": 4572680, "pos": "TE", "class": "recycled", "p_other": 0.066, "ours": false, "need_teams": [], "trend": -1.87, "rate": 1.56, "clears": 1798099200000, "outcome": null}
+{"at": 1798155018770, "week": 16, "player_id": 3116389, "pos": "RB", "class": "recycled", "p_other": 0.067, "ours": false, "need_teams": [6], "trend": -1.56, "rate": 6.79, "clears": 1798185600000, "outcome": null}
