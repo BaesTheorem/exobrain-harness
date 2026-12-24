@@ -168,6 +168,8 @@ BASH_DENY: list[tuple[str, str]] = [
     # A script file as the program reads the download as data (denied
     # 2026-12-24); check_bash looks for a script that executes it.
     (r"\b(curl|wget)\b[^|\n]{0,200}\|(?!\s*python3?" + PY_SCRIPT_FILE + r")\s*(sudo\s+)?(sh|bash|zsh|python3?|perl|ruby|node)\b(?!(?:\s+-[A-Za-z]+)*?\s+-[cme]\b)"
+     # perl joins its flags: `perl -0pe 's/\s+/ /g'` is a filter (denied 2026-12-24).
+     r"(?!(?<=perl)(?:\s+-[A-Za-z0-7]+)*?\s+-(?-i:[0-7alnpw]*e)\b)"
      r"(?![^|;&\n]*(?<!<)<<(?!<)-?\s*['\"])", "pipe from the network into an interpreter"),
     (r"\bbase64\s+(-d|--decode)\b[^|\n]{0,80}\|\s*(sh|bash|zsh|python3?)\b", "decode into an interpreter"),
     (r"\beval\s+[\"']?\$\(", "eval of a command substitution"),
@@ -246,6 +248,8 @@ EXEC_ANY = re.compile(
     # perl and ruby: `eval $x`, `system "..."`, `exec(...)`.
     + r"|(?<![\w.$'\"])(?:eval|system|exec)\s*[(\"'$`{]"
 )
+# `s/(.*)/$1/ee` evaluates the replaced text as perl code.
+PERL_EE = re.compile(r"[/}|#!,)][a-z]*e[a-z]*e[a-z]*\s*(?:;|$|\})")
 # A script that fetches over the network by itself. A URL literal alone is
 # data, not a fetch: jobs-scan scripts exec a local helper and carry a listing
 # URL as a string (denied as a false positive 10/29, 11/12, 11/21), so only a
@@ -681,6 +685,16 @@ def _line_reason(line: str, cwd: str) -> tuple[str | None, str]:
     return None, cwd
 
 
+def _inline_script(name: str, toks: list[str], i: int) -> str | None:
+    """The code after `-c` or `-e`, with flags before it or (perl) joined to it."""
+    flag = re.compile(r"-[0-7alnpw]*e" if name == "perl" else r"-[ce]")
+    while i + 1 < len(toks) and re.fullmatch(r"-[A-Za-z0-7]+", toks[i]):
+        if flag.fullmatch(toks[i]):
+            return toks[i + 1]
+        i += 1
+    return None
+
+
 def _pipe_reason(line: str) -> str | None:
     """Network output that ends up executed, judged per pipeline.
 
@@ -719,9 +733,9 @@ def _pipe_reason(line: str) -> str | None:
         if at_cmd and name in INTERPRETERS:
             if net_pipe and name in SHELLS:
                 return "network output piped into a shell"
-            if i + 2 < len(toks) and toks[i + 1] in ("-c", "-e"):
-                script = toks[i + 2]
-                if net_pipe and EXEC_ANY.search(script):
+            script = _inline_script(name, toks, i + 1)
+            if script is not None:
+                if net_pipe and (EXEC_ANY.search(script) or (name == "perl" and PERL_EE.search(script))):
                     return "network output piped into an inline script that executes it"
                 if EXEC_CODE.search(script) and NET_IN_SCRIPT.search(script):
                     return "inline script that fetches code over the network and executes it"
