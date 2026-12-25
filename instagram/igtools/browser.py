@@ -270,3 +270,17 @@ class BrowserSession:
         for p in kept:
             p.pop("taken_at_ts", None)
         return summary, kept
+
+    def post_item(self, code: str) -> dict:
+        """The raw media item for one post page, carousel children included."""
+        self._captured.clear()
+        self._statuses.clear()
+        self.page.goto(f"{sess.BASE}/p/{code}/", wait_until="domcontentloaded", timeout=60_000)
+        for _ in range(6):
+            time.sleep(random.uniform(2.0, 3.0))
+            self._check_blocked()
+            self._harvest_embedded()
+            item = fetch.find_item(self._captured, code)
+            if item:
+                return item
+        raise sess.NotFound(code)

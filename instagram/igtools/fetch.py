@@ -226,3 +226,33 @@ def extract_profile(payloads: list, username: str) -> dict:
                     "external_url": d.get("external_url"),
                 }
     return {}
+
+
+def find_item(payloads: list, code: str) -> dict | None:
+    """The media item whose shortcode is `code`, from any captured JSON.
+    A carousel item wins over a bare one: previews omit the children."""
+    best: dict | None = None
+    stack: list = list(payloads)
+    while stack:
+        obj = stack.pop()
+        if isinstance(obj, dict):
+            if obj.get("code") == code and (obj.get("carousel_media") or obj.get("image_versions2")):
+                if obj.get("carousel_media"):
+                    return obj
+                best = best or obj
+            stack.extend(obj.values())
+        elif isinstance(obj, list):
+            stack.extend(obj)
+    return best
+
+
+def media_urls(item: dict) -> list[tuple[str, str]]:
+    """(extension, url) for each slide, in order, at the largest size offered."""
+    out = []
+    for child in item.get("carousel_media") or [item]:
+        videos = child.get("video_versions") or []
+        cands = videos or (child.get("image_versions2") or {}).get("candidates") or []
+        if cands:
+            top = max(cands, key=lambda c: (c.get("width") or 0) * (c.get("height") or 0))
+            out.append(("mp4" if videos else "jpg", top["url"]))
+    return out

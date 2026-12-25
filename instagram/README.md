@@ -30,6 +30,7 @@ See `secrets/README.md` for the manual cookie route and what lives in `secrets/`
 ```sh
 ig accounts                          # the handles a scan will read
 ig posts recordbar --days 14         # one account, human-readable (--json for records)
+ig media <post url> [--out DIR]      # every image/video of one post, full size (default ~/Downloads/<owner>-<code>/)
 ig scan --days 14 [--media]          # all accounts -> data/kc-events-scan.json
 ig scan --only recordbar do816       # a subset, merged into the existing snapshot
 ig cooldown [--clear]                # throttle state
