@@ -56,16 +56,37 @@ def render(html: Path, png: Path) -> None:
 
     with sync_playwright() as p:
         b = p.chromium.launch()
-        pg = b.new_page(viewport={"width": 1040, "height": 900}, device_scale_factor=2, color_scheme="light")
+        pg = b.new_page(viewport={"width": 1160, "height": 900}, device_scale_factor=2, color_scheme="light")
         pg.goto(html.as_uri(), wait_until="load")
         pg.add_style_tag(content="details{display:none}")  # the table view is for the page, not the image
         pg.locator(".viz-root").screenshot(path=str(png))
         b.close()
 
 
+def playoff_caption(hist: dict) -> str:
+    now, po = hist["weeks"][-1], hist["playoffs"]
+    place = [r["team"] for r in now["table"]]
+    left = po["last_week"] - now["week"]
+    if left == 0:
+        return (f"(ˆωˆ) The season is final. Champion: {place[0]}. Runner-up: {place[1]}.\n"
+                f"Consolation ladder winner: {place[po['teams']]}.")
+    alive = place[:2 ** left]
+    pairs = ", ".join(f"{alive[i]} vs {alive[-1 - i]}" for i in range(len(alive) // 2))
+    lines = [f"(ˆωˆ) Playoffs after week {now['week']}.",
+             {1: "Final: ", 2: "Semifinals: "}.get(left, "Next round: ") + pairs + "."]
+    out = [r["team"] for r in now["table"]
+           if r["status"] == "out" and r["game"] and r["game"]["result"] == "L" and r["rank"] <= 2 ** (left + 1)]
+    if out:
+        lines.append("Out of the title race this week: " + ", ".join(out) + ".")
+    lines.append(f"Top of the consolation ladder: {place[po['teams']]}.")
+    return "\n".join(lines)
+
+
 def caption(hist: dict) -> str:
     weeks = hist["weeks"]
     now = weeks[-1]
+    if now["playoff"]:
+        return playoff_caption(hist)
     lines = [f"(ˆωˆ) Standings after week {now['week']}."]
     top = now["table"][:2]
     lines.append("Bye seats: " + ", ".join(f"{r['team']} ({r['record']})" for r in top) + ".")

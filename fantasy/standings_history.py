@@ -6,15 +6,22 @@ ranks the table the way ESPN does: win percentage, then points for. A team on
 its idle week keeps its record and its points (the idle week's score never
 counts). `--html PATH` also writes an interactive bump chart.
 
+Playoff weeks do not change the standings. Seeds come from the last regular
+week, and each playoff week then moves teams inside their own bracket (see
+`play_round`). The chart draws the two brackets as separate panels.
+
 INVARIANTS
 - Read-only: it only calls `ff raw`.
-- The last week's order must match `ff standings`; `--check` exits 1 if not.
+- The last regular week's order must match `ff standings`; `--check` exits 1 if not.
+- A playoff game never changes a record or points for, and no team crosses
+  between the championship bracket and the consolation ladder.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -31,10 +38,43 @@ def load_league() -> dict:
     return json.loads(out)
 
 
+def play_round(slots: list[int], games: list[tuple[int, int]], n_title: int, final: bool) -> list[int]:
+    """Team ids by place after one playoff week. `games` holds (winner, loser).
+
+    The winner takes the better place of the pair, which keeps the finalists in
+    places 1 and 2. ESPN's consolation ladder then moves each winner up a rung
+    past the loser of the game above, so rungs 1-2, 3-4, 5-6 meet next week;
+    after the last week there is no next pairing, so that step does not apply.
+    """
+    slots = list(slots)
+    for won, lost in games:
+        i, j = slots.index(won), slots.index(lost)
+        if i > j:
+            slots[i], slots[j] = lost, won
+    if not final:
+        for k in range(n_title + 1, len(slots) - 1, 2):
+            slots[k], slots[k + 1] = slots[k + 1], slots[k]
+    return slots
+
+
+def title_status(place: int, n_title: int, rounds_left: int) -> str:
+    if place > n_title:
+        return ""
+    if rounds_left == 0:
+        return {1: "champion", 2: "runner-up"}.get(place, "")
+    if place > 2 ** rounds_left:
+        return "out"
+    return {1: "in the final", 2: "in the semifinals"}.get(rounds_left, "alive")
+
+
 def history(league: dict) -> dict:
     teams = {t["id"]: t["name"].strip() for t in league["teams"]}
     rec = {tid: {"w": 0, "l": 0, "t": 0, "pf": 0.0} for tid in teams}
+    sched = league["settings"]["scheduleSettings"]
+    reg_weeks, n_title = sched["matchupPeriodCount"], sched["playoffTeamCount"]
+    last_week = reg_weeks + math.ceil(math.log2(n_title))
     weeks = []
+    order: list[int] = []
     by_week: dict[int, list] = {}
     for g in league["schedule"]:
         by_week.setdefault(g["matchupPeriodId"], []).append(g)
@@ -43,14 +83,16 @@ def history(league: dict) -> dict:
         if not games or any(g["winner"] == "UNDECIDED" for g in games):
             break
         idle = [g["home"]["teamId"] for g in by_week[wk] if "away" not in g]
+        playoff = wk > reg_weeks
         results = {}
         for g in games:
             h, a = g["home"], g["away"]
             for side, other, won in ((h, a, "HOME"), (a, h, "AWAY")):
-                r = rec[side["teamId"]]
-                r["pf"] += side["totalPoints"]
                 res = "T" if g["winner"] == "TIE" else ("W" if g["winner"] == won else "L")
-                r[{"W": "w", "L": "l", "T": "t"}[res]] += 1
+                if not playoff:
+                    r = rec[side["teamId"]]
+                    r["pf"] += side["totalPoints"]
+                    r[{"W": "w", "L": "l", "T": "t"}[res]] += 1
                 results[side["teamId"]] = {
                     "result": res, "pts": side["totalPoints"],
                     "opp": teams[other["teamId"]], "opp_pts": other["totalPoints"],
@@ -60,18 +102,26 @@ def history(league: dict) -> dict:
             n = r["w"] + r["l"] + r["t"]
             return (r["w"] + 0.5 * r["t"]) / n if n else 0.5
 
-        order = sorted(teams, key=lambda t: (-pct(rec[t]), -rec[t]["pf"]))
+        if playoff:
+            sides = [(g["home"]["teamId"], g["away"]["teamId"], g["winner"]) for g in games]
+            order = play_round(order, [(h, a) if w == "HOME" else (a, h) for h, a, w in sides if w != "TIE"],
+                               n_title, final=wk >= last_week)
+        else:
+            order = sorted(teams, key=lambda t: (-pct(rec[t]), -rec[t]["pf"]))
         weeks.append({
             "week": wk,
+            "playoff": playoff,
             "idle": [teams[t] for t in idle],
             "table": [
                 {"rank": i + 1, "team": teams[t], "id": t,
                  "record": f'{rec[t]["w"]}-{rec[t]["l"]}' + (f'-{rec[t]["t"]}' if rec[t]["t"] else ""),
-                 "pf": round(rec[t]["pf"], 1), "idle": t in idle, "game": results.get(t)}
+                 "pf": round(rec[t]["pf"], 1), "idle": t in idle, "game": results.get(t),
+                 "status": title_status(i + 1, n_title, last_week - wk) if playoff else ""}
                 for i, t in enumerate(order)
             ],
         })
-    return {"league": league.get("settings", {}).get("name", ""), "me": teams[MY_TEAM_ID], "weeks": weeks}
+    return {"league": league.get("settings", {}).get("name", ""), "me": teams[MY_TEAM_ID],
+            "playoffs": {"teams": n_title, "reg_weeks": reg_weeks, "last_week": last_week}, "weeks": weeks}
 
 
 HTML = r"""<!doctype html>
@@ -100,6 +150,10 @@ svg text{font-family:inherit}
 .lbl{font-size:12.5px;fill:var(--text-secondary)}
 .lbl.hi{fill:var(--text-primary);font-weight:600}
 .axis{font-size:12px;fill:var(--text-muted)}
+.panel{fill:var(--text-primary);fill-opacity:.045;stroke:var(--text-muted);stroke-width:1}
+.panel.title{fill-opacity:.075;stroke:var(--text-primary);stroke-width:1.5}
+.head{font-size:13px;font-weight:600;fill:var(--text-primary)}
+.head.minor{fill:var(--text-secondary)}
 .tip{position:fixed;pointer-events:none;background:var(--surface-1);color:var(--text-primary);border:1px solid var(--grid);
  border-radius:8px;padding:8px 10px;font-size:12.5px;box-shadow:0 4px 14px rgba(0,0,0,.12);display:none;white-space:nowrap}
 .tip b{font-weight:600}.tip .m{color:var(--text-secondary)}
@@ -109,7 +163,7 @@ table{border-collapse:collapse;margin-top:8px}td,th{padding:2px 10px;text-align:
 </style></head>
 <body><div class="viz-root">
 <h1>__TITLE__</h1>
-<p class="sub">Standings position after each week. Order is win percentage, then points for, the same as ESPN. Open circles mark a team's idle week.</p>
+<p class="sub">__SUB__</p>
 <div class="legend">__LEGEND__</div>
 <svg id="c" width="976" height="536" role="img" aria-label="Bump chart of league standings by week"></svg>
 <div class="tip" id="tip"></div>
@@ -118,27 +172,43 @@ table{border-collapse:collapse;margin-top:8px}td,th{padding:2px 10px;text-align:
 <script>
 const D = __DATA__;
 const HI = __HI__;
-const W=976,H=536,T=26,B=50,GAP=14;
+// Playoff mode (PO) adds the two bracket panels, and a gap between the last title place and the ladder.
+const NT=D.playoffs.teams, RW=D.playoffs.reg_weeks, PO=D.weeks.some(w=>w.playoff);
+const W=PO?1096:976,H=PO?620:536,T=PO?52:26,B=PO?78:50,EX=PO?34:0,GAP=14;
+if(PO){document.getElementById('c').setAttribute('width',W);document.getElementById('c').setAttribute('height',H);
+ document.querySelector('.viz-root').style.width=(W+64)+'px'}
 const weeks=D.weeks.map(w=>w.week), n=D.weeks[0].table.length;
 const CUTS=[[2.5,'Bye line (top 2)'],[6.5,'Playoff line (top 6)']];
 // Margins fit the longest label on each side, so the plot takes every pixel the labels do not need.
 const textW=(s,cls)=>{const t=document.createElementNS('http://www.w3.org/2000/svg','text');t.setAttribute('class',cls);
  t.textContent=s;document.getElementById('c').appendChild(t);const w=t.getComputedTextLength();t.remove();return w};
 const first=D.weeks[0].table, last=D.weeks[D.weeks.length-1].table;
+const endLbl=r=>`${r.rank}  ${r.team}  ${r.record}`+(r.status?`, ${r.status}`:'');
 const L=Math.ceil(Math.max(...first.map(r=>textW(`${r.rank}  ${r.team}`,'lbl hi'))))+GAP+4;
-const R=Math.ceil(Math.max(...last.map(r=>textW(`${r.rank}  ${r.team}  ${r.record}`,'lbl hi')),
- ...CUTS.map(([,t])=>textW(t,'axis'))))+GAP+4;
+const R=Math.ceil(Math.max(...last.map(r=>textW(endLbl(r),'lbl hi')),
+ ...CUTS.map(([,t])=>textW(t,'axis'))))+GAP+(PO?14:4);
 const x=i=>L+(weeks.length===1?0:i*(W-L-R)/(weeks.length-1));
-const y=r=>T+(r-1)*(H-T-B)/(n-1);
+const y=r=>T+(r-1)*(H-T-B-EX)/(n-1)+(r>NT+.5?EX:r>NT?EX/2:0);
 const svg=document.getElementById('c'), NS='http://www.w3.org/2000/svg';
 const el=(t,a,p=svg)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e};
+// bracket panels: from between the last regular week and the first playoff week to the right edge
+const px=PO?(x(RW-1)+x(RW))/2:W-R+8;
+if(PO){
+ const panel=(a,b,cls,head,hc)=>{el('rect',{x:px,y:y(a)-38,width:W-px-1,height:y(b)-y(a)+56,rx:6,class:'panel '+cls});
+  el('text',{x:W-14,y:y(a)-19,'text-anchor':'end',class:'head '+hc}).textContent=head};
+ panel(1,NT,'title','Championship bracket','');
+ panel(NT+1,n,'','Consolation ladder','minor');
+ el('text',{x:L-8,y:y(1)-19,class:'head minor'}).textContent='Regular season';
+}
 // grid + cutlines
-weeks.forEach((w,i)=>{el('line',{x1:x(i),x2:x(i),y1:T-10,y2:H-B+8,stroke:'var(--grid)'});
- el('text',{x:x(i),y:H-B+24,'text-anchor':'middle',class:'axis'}).textContent=w});
+weeks.forEach((w,i)=>{el('line',{x1:x(i),x2:x(i),y1:T-10,y2:w>RW?y(NT)+14:H-B+8,stroke:'var(--grid)'});
+ if(w>RW)el('line',{x1:x(i),x2:x(i),y1:y(NT+1)-10,y2:H-B+8,stroke:'var(--grid)'});
+ el('text',{x:x(i),y:H-B+(PO?35:24),'text-anchor':'middle',class:'axis'}).textContent=w;
+ if(w>RW)el('text',{x:x(i),y:H-B+50,'text-anchor':'middle',class:'axis'}).textContent=['Final','SF','QF'][D.playoffs.last_week-w]||''});
 el('text',{x:(L+W-R)/2,y:H-4,'text-anchor':'middle',class:'axis'}).textContent='Week';
 CUTS.forEach(([r,t])=>{
- el('line',{x1:L-8,x2:W-R+8,y1:y(r),y2:y(r),stroke:'var(--cut)','stroke-dasharray':'3 4','stroke-width':1,opacity:.55});
- el('text',{x:W-R+GAP,y:y(r)+4,class:'axis'}).textContent=t});
+ el('line',{x1:L-8,x2:PO?px-6:px,y1:y(r),y2:y(r),stroke:'var(--cut)','stroke-dasharray':'3 4','stroke-width':1,opacity:.55});
+ el('text',PO?{x:L-GAP,y:y(r)+4,'text-anchor':'end',class:'axis'}:{x:W-R+GAP,y:y(r)+4,class:'axis'}).textContent=t});
 // series
 const teams=D.weeks[0].table.map(r=>r.team);
 const pos={};D.weeks.forEach((w,i)=>w.table.forEach(r=>{(pos[r.team]??=[])[i]=r}));
@@ -155,7 +225,7 @@ order.forEach(t=>{
    fill:r.idle?'var(--surface-1)':color(t),stroke:r.idle?color(t):'var(--surface-1)','stroke-width':2},g));
  const f=pos[t][0], z=pos[t][pos[t].length-1];
  el('text',{x:L-GAP,y:y(f.rank)+4,'text-anchor':'end',class:'lbl'+(me(t)?' hi':'')},g).textContent=`${f.rank}  ${t}`;
- el('text',{x:x(weeks.length-1)+GAP,y:y(z.rank)+4,class:'lbl'+(me(t)?' hi':'')},g).textContent=`${z.rank}  ${t}  ${z.record}`;
+ el('text',{x:x(weeks.length-1)+GAP,y:y(z.rank)+4,class:'lbl'+(me(t)?' hi':'')},g).textContent=endLbl(z);
  // fat hit target
  el('path',{d,fill:'none',stroke:'transparent','stroke-width':16,style:'cursor:pointer'},g);
 });
@@ -166,7 +236,7 @@ svg.addEventListener('mousemove',ev=>{
  const b=svg.getBoundingClientRect(); let i=Math.round((ev.clientX-b.left-L)/((W-L-R)/(weeks.length-1)));
  i=Math.max(0,Math.min(weeks.length-1,i)); const r=pos[t][i], gm=r.game;
  tip.innerHTML=`<b>${t}</b> <span class="m">after week ${weeks[i]}</span><br>#${r.rank} &middot; ${r.record} &middot; ${r.pf} PF<br>`+
-  (gm?`<span class="m">${gm.result} ${gm.pts.toFixed(1)} to ${gm.opp_pts.toFixed(1)} vs ${gm.opp}</span>`:'<span class="m">Idle week</span>');
+  (gm?`<span class="m">${gm.result} ${gm.pts.toFixed(1)} to ${gm.opp_pts.toFixed(1)} vs ${gm.opp}</span>`:`<span class="m">${weeks[i]>RW&&r.rank<=NT?'Bye':'Idle week'}</span>`);
  tip.style.display='block';tip.style.left=(ev.clientX+14)+'px';tip.style.top=(ev.clientY+14)+'px';
 });
 svg.addEventListener('mouseleave',()=>{tip.style.display='none';Object.values(groups).forEach(e=>e.classList.remove('dim'))});
@@ -199,8 +269,14 @@ def write_html(hist: dict, path: Path, highlight: list[str]) -> None:
     if highlight:
         legend += '<span><i style="background:var(--other)"></i>Other teams (hover to trace)</span>'
     title = f'{hist["league"]}: standings by week' if hist["league"] else "Standings by week"
+    sub = ("Standings position after each week. Order is win percentage, then points for, the same as ESPN. "
+           "Open circles mark a team's idle week.")
+    if hist["weeks"][-1]["playoff"]:
+        reg = hist["playoffs"]["reg_weeks"]
+        sub = (f"Weeks 1 to {reg}: win percentage, then points for. From week {reg + 1}, teams move only inside their bracket. "
+               "Records are regular season. Open circles: idle or bye.")
     html = (HTML.replace("__DATA__", json.dumps(hist)).replace("__HI__", json.dumps(hi))
-            .replace("__LEGEND__", legend).replace("__TITLE__", title))
+            .replace("__LEGEND__", legend).replace("__TITLE__", title).replace("__SUB__", sub))
     path.write_text(html)
 
 
@@ -209,14 +285,14 @@ def main() -> int:
     ap.add_argument("--json", action="store_true", help="print the full history as JSON")
     ap.add_argument("--html", type=Path, help="write an interactive bump chart here")
     ap.add_argument("--highlight", default="", help="comma-separated teams to color, the rest gray; default: every team")
-    ap.add_argument("--check", action="store_true", help="exit 1 if the last week's order disagrees with ff standings")
+    ap.add_argument("--check", action="store_true", help="exit 1 if the last regular week's order disagrees with ff standings")
     args = ap.parse_args()
 
     hist = history(load_league())
     if not hist["weeks"]:
         print("no decided weeks yet", file=sys.stderr)
         return 1
-    last = hist["weeks"][-1]["table"]
+    last = [w for w in hist["weeks"] if not w["playoff"]][-1]["table"]
     if args.json:
         print(json.dumps(hist, indent=2))
     else:
