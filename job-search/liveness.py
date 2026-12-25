@@ -41,6 +41,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from http.client import HTTPException
 from pathlib import Path
 
 import jobprofile as P
@@ -134,8 +135,11 @@ def check(url: str) -> tuple[str, str]:
         if len(re.sub(r"\s+", "", visible)) < 2000:
             return "unknown", "page: little server-rendered text (JS app, try jd-snapshot.py)"
         return "open", "page: 200, no closed banner"
-    except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as e:
-        return "unknown", f"error: {str(e)[:80]}"
+    except (OSError, HTTPException, ValueError) as e:
+        # OSError covers URLError, timeouts and resets. HTTPException covers a
+        # server that closes early (IncompleteRead), which urllib does not wrap
+        # and which once stopped a whole sweep (2026-12-25).
+        return "unknown", f"error: {type(e).__name__}: {str(e)[:80]}"
 
 
 def fm_field(txt: str, key: str) -> str:
