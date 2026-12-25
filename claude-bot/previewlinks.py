@@ -95,6 +95,55 @@ YTDLP_KINDS = frozenset(
     {"facebook", "bilibili", "vk", "okru", "rutube", "newgrounds", "loom", "snapchat"}
 )
 
+# Hosts where yt-dlp must send its own User-Agent. Facebook gives a browser
+# User-Agent a page layout that the extractor cannot parse ("Cannot parse
+# data", measured 2026-12-25 with a Safari 17.4 string on yt-dlp 2026.08.19
+# and 2026.12.12); the same reel parses with the yt-dlp default.
+YTDLP_OWN_UA_KINDS = frozenset({"facebook"})
+
+# Downloads tried for one link before the bot stops (each can cost up to the
+# upload limit in bytes before the size is known).
+YTDLP_MAX_ATTEMPTS = 3
+
+
+def ytdlp_candidates(info: dict, limit: int, max_attempts: int = YTDLP_MAX_ATTEMPTS) -> list[dict]:
+    """The formats to try to download, best first, for a yt-dlp info dict.
+
+    yt-dlp's own pick comes first. When the host does not report sizes
+    (Facebook), that pick can be larger than the upload limit, so the other
+    single-file formats follow, best first. Formats with a known size above
+    `limit`, video-only or audio-only streams (codec "none"; None means
+    unknown and is kept), and segmented protocols are left out.
+    """
+    out: list[dict] = []
+    seen: set[str] = set()
+
+    def consider(fmt: object) -> None:
+        if not isinstance(fmt, dict):
+            return
+        url = fmt.get("url")
+        if not url or url in seen:
+            return
+        if fmt.get("vcodec") == "none" or fmt.get("acodec") == "none":
+            return
+        if not str(fmt.get("protocol") or "https").startswith("http"):
+            return
+        if fmt.get("ext") not in (None, "mp4", "webm", "mov", "m4v"):
+            return
+        size = fmt.get("filesize") or fmt.get("filesize_approx")
+        if isinstance(size, (int, float)) and size > limit:
+            return
+        seen.add(url)
+        out.append(fmt)
+
+    consider(info)
+    for fmt in info.get("requested_downloads") or []:
+        consider(fmt)
+    # yt-dlp sorts formats worst to best.
+    for fmt in reversed(info.get("formats") or []):
+        consider(fmt)
+    return out[:max_attempts]
+
 _ANY = re.compile("|".join(p.pattern for p in PATTERNS.values()), re.IGNORECASE)
 
 # A post is previewed for at most this many links however high the config

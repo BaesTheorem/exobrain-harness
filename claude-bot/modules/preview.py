@@ -357,6 +357,8 @@ class Previewer:
             ) as resp:
                 if resp.status != 200:
                     return None
+                if (resp.content_length or 0) > limit:
+                    return None  # too big: do not download it to find that out
                 blob = io.BytesIO()
                 async for chunk in resp.content.iter_chunked(64 * 1024):
                     blob.write(chunk)
@@ -385,8 +387,9 @@ class Previewer:
         opts: dict[str, Any] = {
             "socket_timeout": 5, "quiet": True, "no_warnings": True,
             "format": f"best[ext=mp4][filesize<{limit}]/best[ext=mp4]/best[ext=webm]/best",
-            "http_headers": {"User-Agent": BROWSER_UA},
         }
+        if pl.kind_of(url) not in pl.YTDLP_OWN_UA_KINDS:
+            opts["http_headers"] = {"User-Agent": BROWSER_UA}
 
         def _extract():
             # yt-dlp types params as a TypedDict it never fully declares.
@@ -398,27 +401,20 @@ class Previewer:
             try:
                 info = await asyncio.wait_for(loop.run_in_executor(None, _extract), YTDLP_TIMEOUT_SEC)
             except (asyncio.TimeoutError, Exception) as e:  # noqa: BLE001 -- yt-dlp raises its own zoo
-                log.debug("yt-dlp extract failed for %s: %s", url, e)
+                log.warning("yt-dlp extract failed for %s: %s", url, e)
                 return None
             if not isinstance(info, dict):
                 return None
-            info = dict(info)
-            # extract_info collapses the chosen format onto the top dict for a
-            # single video; fall back to requested_downloads / the last format.
-            fmt: dict[str, Any] = info
-            if not fmt.get("url"):
-                requested = cast(list[dict[str, Any]], info.get("requested_downloads") or [])
-                formats = cast(list[dict[str, Any]], info.get("formats") or [])
-                if requested:
-                    fmt = requested[0]
-                elif formats:
-                    fmt = formats[-1]
-            media_url = fmt.get("url")
-            if not media_url:
-                return None
-            headers = fmt.get("http_headers") or {"User-Agent": BROWSER_UA}
-            name = f"{info.get('id', 'video')}.{fmt.get('ext', 'mp4')}"
-            return await self.fetch_file(media_url, name, limit, headers)
+            # The host's first pick can be larger than the upload limit when
+            # it reports no sizes, so try the smaller single-file formats too.
+            for fmt in pl.ytdlp_candidates(dict(info), limit):
+                headers = fmt.get("http_headers") or {"User-Agent": BROWSER_UA}
+                name = f"{info.get('id', 'video')}.{fmt.get('ext') or 'mp4'}"
+                video = await self.fetch_file(fmt["url"], name, limit, headers)
+                if video is not None:
+                    return video
+            log.info("yt-dlp: no format of %s fits %d bytes", url, limit)
+            return None
 
     # --- per-host branches -------------------------------------------------------
     async def _tweet(self, message, url, spoilered, forced):

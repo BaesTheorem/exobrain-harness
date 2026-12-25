@@ -213,3 +213,34 @@ def test_dedup_windows():
     assert not d.tweet_duplicate(1, "9", now=0.0)
     assert d.tweet_duplicate(1, "9", now=200.0)
     assert not d.tweet_duplicate(1, "9", now=600.0)
+
+
+def test_ytdlp_candidates_fall_back_to_a_format_under_the_limit():
+    # Facebook reports no sizes: yt-dlp picks "hd", which can be over the
+    # limit, so "sd" must follow it. DASH streams (codec "none") never qualify.
+    pl = _pl()
+    info = {
+        "id": "1", "url": "https://v/hd", "ext": "mp4", "format_id": "hd",
+        "formats": [
+            {"format_id": "a", "url": "https://v/a", "ext": "m4a", "vcodec": "none", "acodec": "mp4a"},
+            {"format_id": "sd", "url": "https://v/sd", "ext": "mp4", "vcodec": None, "acodec": None},
+            {"format_id": "hd", "url": "https://v/hd", "ext": "mp4", "vcodec": None, "acodec": None},
+            {"format_id": "v", "url": "https://v/v", "ext": "mp4", "vcodec": "av01", "acodec": "none"},
+            {"format_id": "hls", "url": "https://v/m3u8", "ext": "mp4", "protocol": "m3u8_native"},
+        ],
+    }
+    assert [f["url"] for f in pl.ytdlp_candidates(info, 10_000_000)] == ["https://v/hd", "https://v/sd"]
+
+
+def test_ytdlp_candidates_skip_known_oversize_and_cap_attempts():
+    pl = _pl()
+    formats = [{"url": f"https://v/{n}", "ext": "mp4", "filesize": n} for n in (100, 200, 300, 400, 5000)]
+    info = {"formats": formats, "requested_downloads": [formats[-1]]}
+    assert [f["filesize"] for f in pl.ytdlp_candidates(info, 1000)] == [400, 300, 200]
+    assert pl.ytdlp_candidates({"formats": []}, 1000) == []
+
+
+def test_facebook_uses_the_ytdlp_user_agent():
+    pl = _pl()
+    assert "facebook" in pl.YTDLP_OWN_UA_KINDS
+    assert pl.YTDLP_OWN_UA_KINDS <= pl.YTDLP_KINDS
