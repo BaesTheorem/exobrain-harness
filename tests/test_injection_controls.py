@@ -360,6 +360,24 @@ def test_guard_denies_persistence_and_exfiltration_shells():
         assert _run_guard("Bash", {"command": cmd}) is None, cmd
 
 
+def test_guard_allows_scripts_directly_in_harness_tmp_only():
+    # The morning briefing's own write step, denied 2026-12-25.
+    body = "open('/tmp/x.md','w').write('x')"
+    assert _run_guard("Bash", {"command": f"cd '{HARNESS}'; mkdir -p tmp\ncat > tmp/b_write.py <<'E'\n{body}\nE\npython3 tmp/b_write.py"}) is None
+    assert _run_guard("Write", {"file_path": f"{HARNESS}/tmp/b_write.py", "content": "x"}) is None
+    for p in ("tmp/xwatch/watch.py", "tmp/../weather/get-weather.py", "tmp/bin/x", "tmp/.env", "tmpx/a.py", "weather/tmp/a.py"):
+        assert _run_guard("Write", {"file_path": f"{HARNESS}/{p}", "content": "x"}) == "deny", p
+
+
+def test_guard_denies_harness_tmp_link_that_leads_to_source(tmp_path, monkeypatch):
+    (tmp_path / "tmp").mkdir()
+    (tmp_path / "tool.py").write_text("x")
+    (tmp_path / "tmp" / "link.py").symlink_to(tmp_path / "tool.py")
+    monkeypatch.setattr(guard, "HARNESS", tmp_path)
+    assert guard.check_write_path(str(tmp_path / "tmp" / "link.py")) == "source code in the harness"
+    assert guard.check_write_path(str(tmp_path / "tmp" / "new.py")) is None
+
+
 def test_guard_redirect_takes_one_word_and_quoted_heredoc_is_not_the_download():
     # Both denied 2026-09-29 in the morning briefing. `> file 2>&1` was read as
     # a second write to `./2`, denied under a ~/.claude cwd; `curl | python3

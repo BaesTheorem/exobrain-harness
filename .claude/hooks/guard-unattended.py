@@ -353,6 +353,18 @@ def _matches(path: str, rules: list[tuple[str, str]]) -> str | None:
     return None
 
 
+def _is_harness_scratch(path: str) -> bool:
+    """A file directly in the harness's gitignored tmp/, same standing as /tmp.
+
+    The morning briefing was denied its own tmp/b_write.py (2026-12-25).
+    Subdirectories stay protected: they hold scripts that attended sessions
+    wrote and may run again. A link that leads out of tmp/ is not scratch.
+    """
+    scratch = HARNESS / "tmp"
+    return os.path.dirname(path) == str(scratch) and (
+        os.path.realpath(path) == os.path.join(os.path.realpath(scratch), os.path.basename(path)))
+
+
 def check_write_path(raw: str, cwd: str | None = None) -> str | None:
     """Reason this path may not be written unattended, or None.
 
@@ -367,6 +379,8 @@ def check_write_path(raw: str, cwd: str | None = None) -> str | None:
     why = _matches(path, PROTECTED_WRITE)
     if why:
         return why
+    if _is_harness_scratch(path):
+        return None
     if path.startswith(str(HARNESS) + "/") and CODE_EXT.search(path):
         return "source code in the harness"
     if path.startswith(str(HARNESS) + "/") and "/bin/" in path:
