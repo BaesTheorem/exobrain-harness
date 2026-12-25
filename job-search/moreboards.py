@@ -20,6 +20,9 @@ a single function plus an entry in SOURCES.
   remoteok         remoteok.com/api, one JSON array of recent jobs.
   jibe-<employer>  KC employers on the Jibe careers platform (/api/jobs):
                    Garmin (Olathe), H&R Block (KC MO), BJC / Saint Luke's.
+                   Jibe belongs to iCIMS, offline since 2026-12-17 (security
+                   investigation), which took all three down. While the API is down, Garmin rows come
+                   from the static list on garmin.com (title and place only).
   oracle-health    Oracle HCM requisition search (Oracle Health / Cerner, KC).
   higheredjobs     category RSS (IT support, network/system admin). No salary.
   hn-hiring        the monthly HN "Who is hiring" thread via the Algolia API.
@@ -338,11 +341,62 @@ def remoteok(q, days):
 JIBE = {"garmin": "careers.garmin.com", "hrblock": "careers.hrblock.com", "bjc": "jobs.bjc.org"}
 
 
+GARMIN_LIST = "https://www.garmin.com/en-US/careers/job-listings/"
+_jibe_down: dict[str, str] = {}  # employer -> reason, so a dead host costs one request per run
+_garmin_rows: list[dict] = []
+
+
+def parse_garmin_list(page: str) -> list[dict]:
+    """Rows of the Markdown job table inside the page's `var content = {...}`."""
+    m = re.search(r"var content = (?=\{)", page)
+    if not m:
+        return []
+    content = json.JSONDecoder().raw_decode(page, m.end())[0]
+    out = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            x = list(x.values())
+        if isinstance(x, list):
+            for v in x:
+                walk(v)
+        elif isinstance(x, str) and "__Job Title__" in x:
+            for line in x.splitlines()[2:]:
+                cells = [c.strip() for c in line.strip().strip("|").split("|")]
+                if len(cells) != 2 or not all(cells):
+                    continue
+                # No posting has its own URL, and the seen-file keys on the URL.
+                slug = re.sub(r"[^a-z0-9]+", "-", " ".join(cells).lower()).strip("-")
+                out.append(row("jibe-garmin", cells[0], "Garmin", cells[1], f"{GARMIN_LIST}#{slug}",
+                               extra="static list: no JD, applications closed"))
+
+    walk(content)
+    return out
+
+
+def garmin_list() -> list[dict]:
+    if not _garmin_rows:
+        _garmin_rows.extend(parse_garmin_list(http(GARMIN_LIST)))
+    if not _garmin_rows:
+        raise RuntimeError("Jibe API down, and garmin.com has no static job list")
+    return list(_garmin_rows)
+
+
 def jibe(employer):
     def fetch(q, days):
         host = JIBE[employer]
-        d = json.loads(http(f"https://{host}/api/jobs?" + urllib.parse.urlencode(
-            {"keywords": q, "limit": 100})))
+        if employer not in _jibe_down:
+            try:
+                d = json.loads(http(f"https://{host}/api/jobs?" + urllib.parse.urlencode(
+                    {"keywords": q, "limit": 100})))
+            except json.JSONDecodeError:
+                _jibe_down[employer] = "web page in place of JSON: careers site down or moved"
+            except OSError as e:  # curl_cffi errors are OSErrors
+                _jibe_down[employer] = f"no answer: {str(e)[:60]}"
+        if employer in _jibe_down:
+            if employer == "garmin":
+                return garmin_list()  # every row: the title gate selects, not the query
+            raise RuntimeError(_jibe_down[employer])
         out = []
         for j in (x["data"] for x in d.get("jobs", [])):
             tags = " ".join(str(t) for k, v in j.items() if k.startswith("tags") for t in (v or []))
