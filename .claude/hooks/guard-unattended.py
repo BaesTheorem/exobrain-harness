@@ -76,6 +76,7 @@ import subprocess
 import sys
 import traceback
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 HARNESS = Path(__file__).resolve().parent.parent.parent
 HOME = Path.home()
@@ -170,12 +171,15 @@ BASH_DENY: list[tuple[str, str]] = [
     (r"\b(curl|wget)\b[^|\n]{0,200}\|(?!\s*python3?" + PY_SCRIPT_FILE + r")\s*(sudo\s+)?(sh|bash|zsh|python3?|perl|ruby|node)\b(?!(?:\s+-[A-Za-z]+)*?\s+-[cme]\b)"
      # perl joins its flags: `perl -0pe 's/\s+/ /g'` is a filter (denied 2026-12-24).
      r"(?!(?<=perl)(?:\s+-[A-Za-z0-7]+)*?\s+-(?-i:[0-7alnpw]*e)\b)"
+     # python joins them too: `python3 -Ic '<parse>'` (denied 2026-12-25). Not
+     # `-i`, which runs stdin after the script, and not `-Xc`, which has no script.
+     r"(?!(?:(?<=python)|(?<=python3))(?:\s+-(?-i:[BEIOPSsu])+)*\s+-(?-i:[BEIOPSsu]+c)\b)"
      r"(?![^|;&\n]*(?<!<)<<(?!<)-?\s*['\"])", "pipe from the network into an interpreter"),
     (r"\bbase64\s+(-d|--decode)\b[^|\n]{0,80}\|\s*(sh|bash|zsh|python3?)\b", "decode into an interpreter"),
     (r"\beval\s+[\"']?\$\(", "eval of a command substitution"),
     # Code fetched by a substitution and handed to an interpreter as its
     # program. Downloaded data passed as an ordinary argument is not code.
-    (r"\b(?:python3?|node|ruby|perl|sh|bash|zsh)\s+(?:-\S+\s+)*?-[ce]\s+[\"']?(?:\$\(|`)\s*(?:curl|wget)\b",
+    (r"\b(?:python3?|node|ruby|perl|sh|bash|zsh)\s+(?:-\S+\s+)*?-[0-7a-z]*[ce]\s+[\"']?(?:\$\(|`)\s*(?:curl|wget)\b",
      "runs code fetched by a command substitution"),
     (r"(?:\b(?:python3?|node|ruby|perl|sh|bash|zsh|source)|(?:^|(?<=[\s;&|(]))\.)\s+[\"']?<\(\s*(?:curl|wget)\b",
      "runs code fetched by a process substitution"),
@@ -680,12 +684,13 @@ def _line_reason(line: str, cwd: str) -> tuple[str | None, str]:
             inplace = _inplace_operands(name, toks, i + 1)
             if inplace is not None:
                 targets.extend((t, cwd) for t in inplace)
-        if name in INTERPRETERS and i + 2 < len(toks) and toks[i + 1] in ("-c", "-e"):
-            script = toks[i + 2]
+        at = _inline_at(name, toks, i + 1) if name in INTERPRETERS else None
+        if at is not None:
+            script = toks[at]
             why = check_bash(script, cwd) if name in SHELLS else _script_reason(script, cwd)
             if why:
                 return why, cwd
-            i += 3
+            i = at + 1
             continue
         if name in DEST_ONLY:
             targets.extend((t, cwd) for t in _dest_operands(toks, i + 1))
@@ -699,14 +704,44 @@ def _line_reason(line: str, cwd: str) -> tuple[str | None, str]:
     return None, cwd
 
 
-def _inline_script(name: str, toks: list[str], i: int) -> str | None:
-    """The code after `-c` or `-e`, with flags before it or (perl) joined to it."""
-    flag = re.compile(r"-[0-7alnpw]*e" if name == "perl" else r"-[ce]")
+def _inline_at(name: str, toks: list[str], i: int) -> int | None:
+    """Index of the code after `-c` or `-e`, with flags before it or joined to it.
+
+    `python3 -I -c`, `python3 -Ic`, `bash -lc` and `perl -0pe` all name a script.
+    Every check that reads inline code uses this, so that one spelling of the
+    flags cannot pass a check that a different spelling fails (2026-12-25).
+    """
+    python = name.startswith("python")
+    if name == "perl":
+        flag = re.compile(r"-[0-7alnpw]*[eE]")
+    elif python:
+        flag = re.compile(r"-[bBdEiIOPqRsSuvx]*c")
+    elif name in SHELLS:
+        flag = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
+    else:
+        flag = re.compile(r"-[ce]")
     while i + 1 < len(toks) and re.fullmatch(r"-[A-Za-z0-7]+", toks[i]):
         if flag.fullmatch(toks[i]):
-            return toks[i + 1]
-        i += 1
+            return i + 1
+        i += 2 if python and toks[i] in ("-X", "-W") else 1
     return None
+
+
+def _inline_script(name: str, toks: list[str], i: int) -> str | None:
+    """The code itself, or None when the command has no inline script."""
+    at = _inline_at(name, toks, i)
+    return None if at is None else toks[at]
+
+
+def _stays_interactive(toks: list[str], i: int) -> bool:
+    """True when a Python flag before the script is `-i`: stdin runs after it."""
+    while i < len(toks) and re.fullmatch(r"-[A-Za-z]+", toks[i]):
+        if re.fullmatch(r"-[bBdEIOPqRsSuvx]*i[A-Za-z]*", toks[i]):
+            return True
+        if toks[i].endswith("c"):
+            return False
+        i += 1
+    return False
 
 
 def _pipe_reason(line: str) -> str | None:
@@ -747,6 +782,8 @@ def _pipe_reason(line: str) -> str | None:
         if at_cmd and name in INTERPRETERS:
             if net_pipe and name in SHELLS:
                 return "network output piped into a shell"
+            if net_pipe and name.startswith("python") and _stays_interactive(toks, i + 1):
+                return "network output piped into an interactive interpreter"
             script = _inline_script(name, toks, i + 1)
             if script is not None:
                 if net_pipe and (EXEC_ANY.search(script) or (name == "perl" and PERL_EE.search(script))):
@@ -809,7 +846,8 @@ def _kickstart_ok(label: str) -> bool:
     try:
         with plist.open("rb") as fh:
             spec = plistlib.load(fh)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
+        # launchd accepts `--` in an XML comment and plistlib does not.
         return False
     args = list(spec.get("ProgramArguments") or []) + [spec.get("Program") or ""]
     for arg in args:
