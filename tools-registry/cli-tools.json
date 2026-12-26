@@ -160,6 +160,14 @@
     "notes": "Decklist header '# lflist: <list name>' is required; player lists also need '# title:'. Bot decks go to WindBot/Decks/AI_*.ydk, player decks to /Applications/ProjectIgnis/deck/<title>.ydk. Lines starting '# ' are comments."
   },
   {
+    "name": "catalogue_job",
+    "command": "python3 ~/Documents/trawl/catalogue_job.py",
+    "repo_dir": "/Users/alexhedtke/Documents/trawl",
+    "source": "built",
+    "added": "2026-12-25",
+    "notes": "launchd job com.trawl.catalogues runs it at 05:20, 11:20, 17:20, 23:20 and at login. Log: ~/Library/Logs/trawl-catalogues.log. Skips fresh catalogues; exit 0 when offline."
+  },
+  {
     "name": "census.py",
     "command": "python3 scripts/census.py [--only SOURCE] [--json]",
     "repo_dir": "/Users/alexhedtke/Documents/guardian-angel",
