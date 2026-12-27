@@ -12,8 +12,8 @@ its own: the lineup model's kickoff view, computed and filed, never stated by
 hand (2026-12-14, see INVARIANTS). Everything else it leaves to MIST. It:
 
   dossier    assembles the evidence pack MIST reads before predicting: every
-             source's weekly projection per player (ESPN, Sleeper, CBS,
-             FFToday), the consensus mean and the spread across
+             source's weekly projection per player (ESPN, Sleeper, CBS),
+             the consensus mean and the spread across
              sources, each player's season log against ESPN's own projections,
              injury status, kickoff, the Vegas line and implied total for his
              game, and the historical distribution of actual/projection by
@@ -130,10 +130,10 @@ RETRY_WAIT = 2.0  # seconds, times the number of tries so far
 def fetch(url: str, tries: int = 3) -> str:
     """The text of one page. A failed request is tried again after a wait.
 
-    FFToday (behind Cloudflare) refused one page of six with a 403 on
-    2026-12-26, and three tries with no wait between them all failed. In the
-    minutes after, six single requests and three full reads all got a 200.
-    The forecasts of weeks 6, 7 and 11 record fftoday as a failed source."""
+    FFToday (a source until 2026-12-27, behind Cloudflare) refused one page
+    of six with a 403 on 2026-12-26, and three tries with no wait between
+    them all failed. In the minutes after, six single requests and three full
+    reads all got a 200."""
     last: Exception | None = None
     for attempt in range(tries):
         if attempt:
@@ -205,6 +205,12 @@ def strip_tags(s: str) -> str:
 # 2026 the parser got those rows only (3 to 7 values a week for the two
 # rosters of our matchup). From week 9 it got none, and the dossier recorded
 # the source as ok. `history` still shows its error for weeks 3 to 7.
+#
+# Retired: FFToday (2026-12-27). Its page for a week has no rows until later
+# in that week (week 17 was empty on the Sunday of week 16, when Sleeper and
+# CBS had it), and the dossier is built on Tuesday. No saved forecast of 2026
+# holds an FFToday value: the source answered with no rows in 9 weeks, which
+# the dossier recorded as ok, and with a 403 in weeks 6, 7 and 11.
 
 SLEEPER_POS = {"DEF": "D/ST"}
 SLEEPER_ABBR = {"WAS": "WSH"}
@@ -266,28 +272,8 @@ def cbs_proj(season: int, week: int) -> dict[str, float]:
     return out
 
 
-FFT_POS = {"QB": 10, "RB": 20, "WR": 30, "TE": 40, "K": 80, "D/ST": 99}
-
-
-def fftoday_proj(season: int, week: int) -> dict[str, float]:
-    out: dict[str, float] = {}
-    for pos, pid in FFT_POS.items():
-        url = (f"https://www.fftoday.com/rankings/playerwkproj.php?Season={season}&GameWeek={week}"
-               f"&PosID={pid}&LeagueID=190")
-        html = fetch(url)
-        rows = re.findall(r'<A HREF="/stats/[^"]*"[^>]*>([^<]+)</A>(.*?)</TR>', html, re.S | re.I)
-        for name, rest in rows:
-            nums = re.findall(r">\s*(-?[\d.,]+)\s*<", rest)
-            if not nums:
-                continue
-            name = name.strip()
-            k = key_for(name, pos, dst_nick=nick(name) if pos == "D/ST" else None)
-            out[k] = float(nums[-1].replace(",", ""))
-    return out
-
-
 ANCHORS = ("espn", "sleeper")                   # share this league's 4-point passing TD scale
-RETIRED = ("fantasypros",)                      # in the saved weeks' errors, no longer pulled
+RETIRED = ("fantasypros", "fftoday")            # no longer pulled; FantasyPros has rows in the saved weeks' errors
 NO_SCALE = ("market",)                          # built on league scoring from the lines; never rescaled
 
 
@@ -344,7 +330,6 @@ def pull_sources(season: int, week: int) -> tuple[dict[str, dict[str, float]], l
     pulls = {
         "sleeper": lambda: sleeper_proj(season, week),
         "cbs": lambda: cbs_proj(season, week),
-        "fftoday": lambda: fftoday_proj(season, week),
     }
     got: dict[str, dict[str, float]] = {}
     failed: list[str] = []
@@ -735,7 +720,7 @@ def render_dossier(d: dict) -> None:
     print(f"  sources: {', '.join(d['sources_ok'])}" + (f"   FAILED: {', '.join(d['sources_failed'])}" if d['sources_failed'] else ""))
     for src_name, fs in d.get("unit_factors", {}).items():
         print(f"  unit-normalized {src_name}: " + ", ".join(f"{p} x{f}" for p, f in fs.items()) + "  (scoring-format difference, not opinion)")
-    src = ["espn", "sleeper", "cbs", "fftoday", "market"]
+    src = ["espn", "sleeper", "cbs", "market"]
     hdr = f"  {'SLOT':5} {'PLAYER':24} {'POS':4} {'OPP':5} {'ST':3} " + " ".join(f"{s[:6]:>6}" for s in src) + f" {'CONS':>6} {'SPRD':>5}  {'season log (actual/espn)':30} {'implied':>7} {'line':10} {'wx'}"
     print(hdr)
     for section, rows in (("OURS", d["me"]), ("THEIRS (starters)", d["opp"])):

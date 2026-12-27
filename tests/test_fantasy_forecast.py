@@ -82,11 +82,15 @@ def test_a_source_with_no_rows_is_a_failed_source(monkeypatch, capsys):
     def dead(*_a):
         raise OSError("timed out")
     monkeypatch.setattr(fc, "sleeper_proj", lambda season, week: {"QB:a": 21.5})
-    monkeypatch.setattr(fc, "cbs_proj", dead)
-    monkeypatch.setattr(fc, "fftoday_proj", lambda season, week: {})     # the page had no row for the week
+    monkeypatch.setattr(fc, "cbs_proj", lambda season, week: {})         # the page had no row for the week
     got, failed = fc.pull_sources(2026, 16)
-    assert (sorted(got), failed) == (["sleeper"], ["cbs", "fftoday"])
-    assert "source fftoday gave no rows" in capsys.readouterr().err
+    assert (sorted(got), failed) == (["sleeper"], ["cbs"])
+    assert "source cbs gave no rows" in capsys.readouterr().err
+    monkeypatch.setattr(fc, "sleeper_proj", dead)
+    monkeypatch.setattr(fc, "cbs_proj", lambda season, week: {"QB:a": 19.0})
+    got, failed = fc.pull_sources(2026, 16)
+    assert (sorted(got), failed) == (["cbs"], ["sleeper"])
+    assert "source sleeper failed: timed out" in capsys.readouterr().err
 
 
 def test_the_source_ranking_marks_a_retired_source():
@@ -96,10 +100,11 @@ def test_the_source_ranking_marks_a_retired_source():
     assert fc.source_error_line([{"settled": {}}]) is None
 
 
-def test_fantasypros_is_not_a_source():
-    """Retired 2026-12-27: it gave 10 rows for each position, then none, and the dossier called it ok."""
-    assert not hasattr(fc, "fantasypros_proj")
-    assert "fantasypros" not in fc.ANCHORS and "fantasypros" in fc.RETIRED
+def test_the_retired_sources_are_not_pulled():
+    """Retired 2026-12-27. FantasyPros gave 10 rows for each position, then none. FFToday had no rows
+    on a Tuesday. The dossier called both ok."""
+    assert not hasattr(fc, "fantasypros_proj") and not hasattr(fc, "fftoday_proj")
+    assert set(fc.RETIRED) == {"fantasypros", "fftoday"} and not set(fc.RETIRED) & set(fc.ANCHORS)
 
 
 def test_rank_teams_is_win_pct_then_points_for():

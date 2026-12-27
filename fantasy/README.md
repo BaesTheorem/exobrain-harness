@@ -238,8 +238,8 @@ so this tool never predicts them. The win probability is the exception
 stated number. It:
 
 - `forecast dossier --week N --save f.json` builds the evidence pack: weekly
-  projections from ESPN, Sleeper, CBS and FFToday, unit-normalized
-  per position (CBS and FFToday score a passing touchdown 6, not 4; the factors
+  projections from ESPN, Sleeper and CBS, unit-normalized
+  per position (CBS scores a passing touchdown 6, not 4; the factors
   print at the top), the consensus and spread, each player's season log against
   ESPN's number, injury status, the Vegas line and implied total, the historical
   actual/projection ratio quantiles by position and projection tier, and a
