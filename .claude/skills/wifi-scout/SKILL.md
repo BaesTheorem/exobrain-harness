@@ -4,7 +4,7 @@ description: "Forecast and measure the Wi-Fi of cafes, libraries, coworking spac
 metadata:
   repo: "~/Documents/wifi-scout (public: BaesTheorem/wifi-scout, moved out of the harness 2026-12-15)"
   cli: "~/Documents/bin/wifi-scout (a uv script)"
-  page: "becomingstronger.github.io/wifi-scout/ (daily sync: harness wifi-scout-ops/sync.sh)"
+  page: "becomingstronger.io/wifi-scout/ (daily sync: harness wifi-scout-ops/sync.sh)"
   job: "com.exobrain.wifi-scout-auto (WatchPaths on the resolver file, and each 15 minutes)"
   state: "~/Library/Application Support/exobrain/wifi-scout/ (not in the repo)"
 ---
@@ -176,7 +176,7 @@ fixture in each new test that calls the command line.
 
 ## Public page and crowd tests (2026-12-15)
 
-- Page: becomingstronger.github.io/wifi-scout/, under the site's "Tools and Resources" tab. `wifi-scout-ops/sync.sh` (launchd `com.exobrain.wifi-scout-sync`, each hour, works one time a day) pulls crowd tests, runs `publish` into the site repo, commits only `wifi-scout/` and pushes.
+- Page: becomingstronger.io/wifi-scout/, under the site's "Tools and Resources" tab. `wifi-scout-ops/sync.sh` (launchd `com.exobrain.wifi-scout-sync`, each hour, works one time a day) pulls crowd tests, runs `publish` into the site repo, commits only `wifi-scout/` and pushes.
 - The page shows one row per venue: no time of day, no distance from home. Alex's own runs wait 7 days (`OWN_HOLD_DAYS`) before they count on the page. Residences are never venues: `auto --ignore` them, and never write a resident's name anywhere.
 - Crowd tests: Worker `wifi-scout` on Cloudflare (KV namespace `wifi-scout-submissions`), deploy with `worker/bin/deploy`. Keys in the harness `.env`: `WIFI_SCOUT_CF_TOKEN`, `WIFI_SCOUT_SYNC_TOKEN`, `WIFI_SCOUT_SALT`, `WIFI_SCOUT_ORIGINS`. Turnstile is off until `WIFI_SCOUT_TURNSTILE_SECRET` and `WIFI_SCOUT_TURNSTILE_SITEKEY` exist (no token here can create a widget; Alex makes one in the dashboard).
 - New venues from visitors wait in `crowd review`; the sync DMs a digest when any wait.

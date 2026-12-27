@@ -1852,7 +1852,7 @@
   },
   {
     "name": "work-orders",
-    "command": "open https://becomingstronger.github.io/work-orders/ ; worker/bin/deploy ; worker/bin/drive-auth url|code ; python3 worker/tests/smoke.py",
+    "command": "open https://becomingstronger.io/work-orders/ ; worker/bin/deploy ; worker/bin/drive-auth url|code ; python3 worker/tests/smoke.py",
     "repo_dir": "~/Documents/work-orders",
     "source": "built",
     "added": "2026-11-03",

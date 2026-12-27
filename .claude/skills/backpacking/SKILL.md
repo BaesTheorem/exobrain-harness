@@ -57,6 +57,6 @@ backpacking/bin/trip publish    backpacking/trips/<slug>     # unlisted page, wa
 
 ## 6. Sharing
 
-- The page publishes to `becomingstronger.github.io/trips/<slug>-<10-char token>/`. It has `noindex`, nothing on the site links to it, and it has an og.jpg preview for link cards. The site repo is public, so "unlisted" hides the page from search and from the site, not from someone who browses the repo. Tell Alex this the first time.
+- The page publishes to `becomingstronger.io/trips/<slug>-<10-char token>/`. It has `noindex`, nothing on the site links to it, and it has an og.jpg preview for link cards. The site repo is public, so "unlisted" hides the page from search and from the site, not from someone who browses the repo. Tell Alex this the first time.
 - Embed any PDF in the Console as `![name](/abs/path.pdf)`. See memory `feedback_console_pdf_embed`.
 - Give Alex the live link, the AllTrails link, and a short list of what the checks found, for example "the camp at X is on private land, so I moved it".

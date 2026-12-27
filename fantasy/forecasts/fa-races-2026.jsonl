@@ -14,3 +14,4 @@
 {"ts": "2026-12-09 03:29", "kind": "swap_gate", "add": "Browns D/ST", "pos": "D/ST", "drop": "Rams D/ST", "rivals": 0, "filed": false}
 {"ts": "2026-12-16 02:30", "kind": "swap_gate", "add": "Baker Mayfield", "pos": "QB", "drop": "Spencer Rattler", "rivals": 0, "filed": false}
 {"ts": "2026-12-23 08:35", "kind": "swap_gate", "add": "Ted Hurst III", "pos": "WR", "drop": "Samaje Perine", "rivals": 0, "filed": false}
+{"ts": "2026-12-26 14:47", "kind": "swap_gate", "add": "Samaje Perine", "pos": "RB", "drop": "Harrison Wallace III", "rivals": 1, "filed": true}

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Daily sync of the public Wi-Fi Scout page (becomingstronger.github.io/wifi-scout/).
+# Daily sync of the public Wi-Fi Scout page (becomingstronger.io/wifi-scout/).
 #
 # launchd runs this each hour. It does the work one time a day: when the last
 # success is from an earlier day (local time). Steps:
@@ -39,7 +39,7 @@ new=$(printf '%s' "$pull_out" | sed -nE 's/^([0-9]+) new submissions.*/\1/p')
 waiting=$(printf '%s' "$pull_out" | sed -nE 's/^([0-9]+) submissions with a new venue.*/\1/p')
 if [ "${new:-0}" -gt 0 ] || [ "${waiting:-0}" -gt 0 ]; then
   msg="Wi-Fi Scout: ${new:-0} new speed tests from visitors"; [ "${waiting:-0}" -gt 0 ] && msg="$msg, ${waiting} new venues wait for review (wifi-scout crowd review)"
-  "$HARNESS/mist-voice/bin/mist-notify" "$msg." "Wi-Fi Scout" "Purr" "https://becomingstronger.github.io/wifi-scout/" --discord --group wifi-scout-sync \
+  "$HARNESS/mist-voice/bin/mist-notify" "$msg." "Wi-Fi Scout" "Purr" "https://becomingstronger.io/wifi-scout/" --discord --group wifi-scout-sync \
     --context "wifi-scout-ops/sync.sh $today. crowd pull said: $pull_out" >/dev/null 2>&1 || true
 fi
 tmp="$STATE.tmp"; printf '{"date": "%s"}\n' "$today" > "$tmp" && mv "$tmp" "$STATE"
