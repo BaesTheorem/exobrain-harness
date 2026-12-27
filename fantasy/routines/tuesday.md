@@ -53,6 +53,24 @@ Follow `fantasy/routines/COMMON.md` first. If today is not Tuesday, stop.
    `forecast playbook` regroups any that land elsewhere): score, opponent,
    record, points-for rank,
    waiver priority, and one sentence on what decided it, judged as process.
+   **Then the stat corrections (2026-12-27).** Run `fantasy/bin/espn
+   corrections --new` one time and read the output. It reads the changes
+   that the NFL made to official statistics after the games (ESPN's Stat
+   Corrections page). The span is this week and the two before it. It prints each
+   change in this league's points, with the fantasy team and slot that held
+   the player. For a decided matchup with a corrected starter it prints the
+   two totals with the corrections and without them. `--new` shows a
+   correction one time and then records it in
+   `fantasy/forecasts/corrections-<season>.jsonl`. Most runs print none:
+   through week 16 of 2026 ESPN listed 616 corrected lines, and 8 had points
+   in this league. 1 of the 8 was on a starter, and no result changed. Record a
+   correction on a starter of ours or of our opponent in the Season log,
+   with its points. A line that says THE WINNER CHANGED moves a record, and
+   in weeks 15 to 17 it moves the bracket. Put that line first in the
+   notification of step 6. A line that says NOT in the score yet is a
+   correction that ESPN's list holds and its totals do not. Report that
+   line also. When the corrected player is in a settled forecast, write in
+   the review that `settle` scored the earlier number.
    Then the bye race, which is the season's actual objective (a top-2 seed
    skips a single-week round; for us it was worth 8.3 points of title
    odds on 2026-10-15, measured by `season_sim.py --leverage`; quote the

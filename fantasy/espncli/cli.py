@@ -5,7 +5,8 @@ the draft"; this tool covers the in-season week: the matchup and its
 projected margin (the variance rule), the pre-kickoff lineup check, the
 waiver wire, player cards and news, the league activity feed, the draft
 recap, a team's schedule, the scoring table, the NFL slate with odds and
-weather, the injury report, and D/ST and K streamers.
+weather, the injury report, D/ST and K streamers, and ESPN's stat
+corrections in league points.
 
 Every subcommand takes --json for other scripts and --fresh to bypass the
 day-old caches. Strategy lives in the skill and the playbook note, not here:
@@ -29,7 +30,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from espncli import chat, dynamics, oddslog
+from espncli import chat, corrections, dynamics, oddslog
 from espncli.value import (
     best_fill,
     best_swaps,
@@ -2170,6 +2171,23 @@ def cmd_chat(api: Espn, args: argparse.Namespace) -> None:
               "\n  espn-tx chat <topic id> \"your message\"")
 
 
+def cmd_corrections(api: Espn, args: argparse.Namespace) -> None:
+    """ESPN's stat corrections in league points (corrections.py). The default
+    span is the current week and the two before it, because a correction can
+    arrive more than a week after its game."""
+    if args.week:
+        weeks = [int(args.week)]
+    else:
+        cur = api.current_week(api.league("mStatus"))
+        weeks = list(range(max(1, cur - corrections.LOOKBACK), cur + 1))
+    rep = corrections.report(api, weeks, new_only=args.new)
+    emit(args, rep, corrections.render)
+    if args.new:
+        n = corrections.record(api.season, corrections.rows_of(rep))
+        if n and not getattr(args, "json", False):
+            print(f"  recorded {n} in {corrections.log_path(api.season).name}; `--new` does not show them again.")
+
+
 def cmd_raw(api: Espn, args: argparse.Namespace) -> None:
     if args.url:
         headers = api._auth() if "lm-api-reads.fantasy.espn.com" in args.url else None  # noqa: SLF001 -- same package, debugging escape hatch
@@ -2248,6 +2266,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-n", type=int, default=12, help="messages to show per thread")
     p.add_argument("--unanswered", action="store_true",
                    help="only threads where somebody else spoke last")
+    p = sub.add_parser("corrections", parents=[common, wk],
+                       help="ESPN's stat corrections in league points, and the results they change")
+    p.add_argument("--new", action="store_true",
+                   help="only corrections that no earlier --new run recorded; records them after the report")
     p = sub.add_parser("raw", parents=[common], help="raw API JSON for building new features")
     p.add_argument("--views", default="mSettings", help="comma-separated ESPN views")
     p.add_argument("--period", type=int, help="scoringPeriodId")
@@ -2263,7 +2285,7 @@ COMMANDS = {
     "check": cmd_check, "fa": cmd_fa, "player": cmd_player, "news": cmd_news,
     "activity": cmd_activity, "draft": cmd_draft, "schedule": cmd_schedule, "settings": cmd_settings,
     "nfl": cmd_nfl, "injuries": cmd_injuries, "stream": cmd_stream, "chat": cmd_chat,
-    "raw": cmd_raw,
+    "corrections": cmd_corrections, "raw": cmd_raw,
 }
 
 

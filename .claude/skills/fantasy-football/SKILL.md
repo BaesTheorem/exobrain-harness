@@ -176,6 +176,10 @@ memory or opening the site:
 - `espn scoreboard` (every game of the week with the lineup model's means
   and win odds, the same model as `espn check`), `espn schedule`,
   `espn settings`, `espn raw`
+- `espn corrections [--week N]`: ESPN's stat corrections in this league's
+  points, the team and slot that held each player, and a decided result that
+  they change. The Tuesday routine runs it with `--new`, which shows each
+  correction one time.
 - `espn chat [--unanswered]` reads the league chat and the DMs. The two are
   handled differently, and `bin/chat-watch` sorts them every 10 minutes.
   A **league-wide** message may be answered unattended, as a draft through

@@ -5,9 +5,9 @@ ESPN publishes no documentation. Thus each list comes from an ESPN artifact, and
 
 | Surface | Source of the list | In the catalog | Used by this repo |
 | --- | --- | --- | --- |
-| Fantasy league views | the web app's scripts (build `39d8c12d1154-1.538`, 83 football pages), each name sent to ESPN | 44 | 15 |
+| Fantasy league views | the web app's scripts (build `39d8c12d1154-1.538`, 83 football pages), each name sent to ESPN | 44 | 16 |
 | Fantasy path templates | the same scripts | 42 | 8 |
-| X-Fantasy-Filter keys | the same scripts | 56 | 12 |
+| X-Fantasy-Filter keys | the same scripts | 56 | 15 |
 | Core API v2 | `https://sports.core.api.espn.com/v2/application.wadl` | 409 GET routes | 2 |
 | Core API v3 | `https://sports.core.api.espn.com/v3/application.wadl` | 94 GET routes | 0 |
 | Site, CDN, news and partner hosts | no list exists: 56 candidates, one GET each | 51 answer | 7 |
@@ -20,7 +20,7 @@ The sizes are one read of the league in the credential file on 2026-12-26, plain
 
 | View | Plain | Gzip | Adds to the league document | Used by |
 | --- | ---: | ---: | --- | --- |
-| `mMatchup` | 6.96 MB | 304.2 kB | draftDetail, schedule, teams[].roster | ff, roster-watch, swap-scan, cli.py (+7) |
+| `mMatchup` | 6.96 MB | 304.2 kB | draftDetail, schedule, teams[].roster | ff, roster-watch, swap-scan, cli.py (+8) |
 | `mRoster` | 6.47 MB | 1.15 MB | draftDetail, teams[].roster | ff, playoff-scan, roster-watch, stash-scan (+13) |
 | `mRosterRecommends` | 6.37 MB | 1.13 MB | draftDetail, teams[].roster |  |
 | `mPositionalRatingsStats` | 1.77 MB | 231.9 kB | draftDetail, positionAgainstOpponent |  |
@@ -31,7 +31,7 @@ The sizes are one read of the league in the credential file on 2026-12-26, plain
 | `mBoxscore` | 942.9 kB | 82.9 kB | draftDetail, schedule, teams[].divisionId, teams[].logo, teams[].name, teams[].rankCalculatedFinal, teams[].record |  |
 | `kona_player_info` | 693.3 kB | 107.7 kB | players, positionAgainstOpponent | client.py, ledger.py, vor.py |
 | `kona_playercard` | 669.5 kB | 123.2 kB | players | client.py, scorebug/worker.js |
-| `mMatchupScore` | 316.0 kB | 77.8 kB | draftDetail, schedule | cli.py, forecast.py, scorebug/snapshot.py, scorebug/worker.js (+1) |
+| `mMatchupScore` | 316.0 kB | 77.8 kB | draftDetail, schedule | cli.py, corrections.py, forecast.py, scorebug/snapshot.py (+2) |
 | `kona_league_communication` | 147.9 kB | 17.3 kB | communication | chat.py, cli.py, client.py, league_log.py (+1) |
 | `kona_player_info_edit_draft_strategy` | 119.0 kB | 26.8 kB | players |  |
 | `kona_communications_poll` | 87.3 kB | 15.2 kB | communication |  |
@@ -40,7 +40,7 @@ The sizes are one read of the league in the credential file on 2026-12-26, plain
 | `mDraftDetail` | 59.7 kB | 5.3 kB | draftDetail | cli.py |
 | `kona_draft_detail` | 58.0 kB | 4.5 kB | draftDetail |  |
 | `mRosterPreGame` | 53.5 kB | 9.3 kB | teams[].roster |  |
-| `mTeam` | 49.1 kB | 11.3 kB | draftDetail, teams[].currentProjectedRank, teams[].divisionId, teams[].draftDayProjectedRank, teams[].draftStrategy, teams[].eliminated | espn-tx, ff, league-scan, playoff-scan (+19) |
+| `mTeam` | 49.1 kB | 11.3 kB | draftDetail, teams[].currentProjectedRank, teams[].divisionId, teams[].draftDayProjectedRank, teams[].draftStrategy, teams[].eliminated | espn-tx, ff, league-scan, playoff-scan (+20) |
 | `mTransactions2` | 37.1 kB | 4.4 kB | draftDetail, transactions | league-scan, roster-watch, cli.py, league_log.py (+3) |
 | `mTopPerformers` | 26.0 kB | 4.5 kB | schedule |  |
 | `mMatchupScoreLite` | 22.5 kB | 3.4 kB | draftDetail, schedule |  |
@@ -50,12 +50,12 @@ The sizes are one read of the league in the credential file on 2026-12-26, plain
 | `kona_history_standings` | 14.1 kB | 2.8 kB | draftDetail, teams[].divisionId, teams[].logo, teams[].logoType, teams[].name, teams[].playoffSeed |  |
 | `players_wl` | 13.7 kB | 2.2 kB | players | client.py |
 | `mPositionalRatings` | 10.3 kB | 2.3 kB | draftDetail, positionAgainstOpponent |  |
-| `mSettings` | 9.3 kB | 2.1 kB | draftDetail | ff, league-scan, playoff-scan, stash-scan (+13) |
+| `mSettings` | 9.3 kB | 2.1 kB | draftDetail | ff, league-scan, playoff-scan, stash-scan (+14) |
 | `mNav` | 7.0 kB | 2.2 kB | draftDetail, teams[].logo, teams[].logoType, teams[].name |  |
 | `mProjectedPlayoffMatchups` | 6.1 kB | 0.8 kB | draftDetail, schedule |  |
 | `mLiveScoring` | 4.0 kB | 0.7 kB | draftDetail, schedule |  |
 | `kona_game_state` | 2.9 kB | 1.0 kB | teams[].name |  |
-| `mStatCorrections` | 2.9 kB | 1.0 kB | teams[].name |  |
+| `mStatCorrections` | 2.9 kB | 1.0 kB | teams[].name | client.py, corrections.py |
 | `proTeamSchedules_wl` | 2.9 kB | 1.0 kB | teams[].name | client.py, vor.py |
 | `mInvited` | 2.0 kB | 0.9 kB | draftDetail, invited |  |
 | `mMembers` | 1.9 kB | 0.8 kB |  |  |
@@ -148,12 +148,12 @@ paths: the `players` keys trim `kona_player_info` and do nothing on `mRoster`.
 | `filterRanksForSourceIds` |  |
 | `filterRanksForSplitTypeIds` |  |
 | `filterSlotIds` | cli.py |
-| `filterStatCorrectionsForScoringPeriodId` |  |
+| `filterStatCorrectionsForScoringPeriodId` | client.py |
 | `filterStatsForContainerIds` |  |
-| `filterStatsForCurrentSeasonScoringPeriodId` |  |
+| `filterStatsForCurrentSeasonScoringPeriodId` | client.py |
 | `filterStatsForExternalIds` |  |
 | `filterStatsForScoringPeriodIds` |  |
-| `filterStatsForSourceIds` |  |
+| `filterStatsForSourceIds` | client.py |
 | `filterStatsForSplitTypeIds` |  |
 | `filterStatsForTopScoringPeriodIds` | cli.py, client.py |
 | `filterStatus` | cli.py |

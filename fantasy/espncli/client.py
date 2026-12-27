@@ -63,6 +63,7 @@ STARTER_SLOTS = [0, 2, 4, 6, 23, 16, 17]  # display order
 INACTIVE = {"OUT", "INJURY_RESERVE", "SUSPENSION", "DOUBTFUL"}
 STAT_SEASON, STAT_WEEK = 0, 1
 SRC_ACTUAL, SRC_PROJ = 0, 1
+MAX_CORRECTIONS = 2000   # a week has tens of corrected lines; the unfiltered pool has more than 11,000 players
 
 
 class EspnError(SystemExit):
@@ -432,6 +433,22 @@ class Espn:
                                                                       f"02{self.season}"]}}})
             out.extend(d.get("players", []))
         return out
+
+    def stat_corrections(self, week: int) -> list[dict]:
+        """ESPN's stat corrections for one scoring period: [{id, stats}], with
+        one stat row for each game line that changed. This is the request of
+        ESPN's own Stat Corrections page. The filter is flat: wrapped in
+        `players`, this path ignores it and returns the whole pool (56 MB,
+        measured 2026-12-26), which is not a list of corrections."""
+        filt = {"filterStatCorrectionsForScoringPeriodId": {"value": week},
+                "filterStatsForCurrentSeasonScoringPeriodId": {"value": [week]},
+                "filterStatsForSourceIds": {"value": [SRC_ACTUAL]}}
+        rows = self._get(f"{READS}/seasons/{self.season}/players?view=mStatCorrections",
+                         self._auth({"X-Fantasy-Filter": json.dumps(filt)}))
+        if not isinstance(rows, list) or len(rows) > MAX_CORRECTIONS:
+            n = len(rows) if isinstance(rows, list) else type(rows).__name__
+            raise EspnError(f"ESPN did not apply the stat-correction filter for week {week} ({n} rows).")
+        return rows
 
     def names_for(self, ids: list[int]) -> dict[int, str]:
         """id -> name via the index, falling back to a card fetch for misses

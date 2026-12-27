@@ -20436,12 +20436,18 @@
    "filterSlotIds": [
     "espncli/cli.py"
    ],
-   "filterStatCorrectionsForScoringPeriodId": [],
+   "filterStatCorrectionsForScoringPeriodId": [
+    "espncli/client.py"
+   ],
    "filterStatsForContainerIds": [],
-   "filterStatsForCurrentSeasonScoringPeriodId": [],
+   "filterStatsForCurrentSeasonScoringPeriodId": [
+    "espncli/client.py"
+   ],
    "filterStatsForExternalIds": [],
    "filterStatsForScoringPeriodIds": [],
-   "filterStatsForSourceIds": [],
+   "filterStatsForSourceIds": [
+    "espncli/client.py"
+   ],
    "filterStatsForSplitTypeIds": [],
    "filterStatsForTopScoringPeriodIds": [
     "espncli/cli.py",
@@ -20689,6 +20695,7 @@
     "bin/roster-watch",
     "bin/swap-scan",
     "espncli/cli.py",
+    "espncli/corrections.py",
     "espncli/dynamics.py",
     "espncli/rivals.py",
     "forecast.py",
@@ -20699,6 +20706,7 @@
    ],
    "mMatchupScore": [
     "espncli/cli.py",
+    "espncli/corrections.py",
     "forecast.py",
     "scorebug/snapshot.py",
     "scorebug/worker.js",
@@ -20753,6 +20761,7 @@
     "bin/volume",
     "espncli/cli.py",
     "espncli/client.py",
+    "espncli/corrections.py",
     "espncli/depth.py",
     "espncli/dynamics.py",
     "espncli/rivals.py",
@@ -20764,7 +20773,10 @@
     "standings_history.py"
    ],
    "mStandings": [],
-   "mStatCorrections": [],
+   "mStatCorrections": [
+    "espncli/client.py",
+    "espncli/corrections.py"
+   ],
    "mStatRatings": [],
    "mStatus": [
     "bin/league-scan",
@@ -20796,6 +20808,7 @@
     "espncli/chat.py",
     "espncli/cli.py",
     "espncli/client.py",
+    "espncli/corrections.py",
     "espncli/depth.py",
     "espncli/league_log.py",
     "espncli/oddslog.py",

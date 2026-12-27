@@ -70,6 +70,7 @@ espn settings              # scoring table by stat, lineup, waivers, playoffs, t
 espn nfl [--week N]        # NFL slate: kickoffs (CT), lines, implied totals, weather, TV
 espn injuries [--all|--team KC|--pos RB]   # injury report, default scoped to the roster
 espn stream --pos DST|K    # streamers with opponent/own implied totals and weather
+espn corrections [--week N] [--new]   # ESPN's stat corrections in league points, and the results they change
 espn raw --views mMatchup --period 3 --filter '{...}'   # any view, any filter
 ```
 
@@ -77,6 +78,44 @@ Code lives in `espncli/` (`client.py` transport + helpers, `cli.py` commands,
 `statmap.py` stat ids). Tests: `pytest tests/test_espncli.py` (fixture-driven,
 no network; the lineup check is tested against a planted-bad roster because
 its failure mode is a quiet "all OK").
+
+**Stat corrections (2026-12-27).** `espn corrections` reads the data of
+ESPN's Stat Corrections page (`espncli/corrections.py`). A row from ESPN
+holds a player id, the stat line of one game and the earlier value of each
+changed stat. The command adds the player and the change in this league's
+points. It also adds the fantasy team and slot that held the player that
+week. It says if the league's own stat line holds the new values. For a
+decided matchup with a corrected starter it prints the two totals with the
+corrections and without them. It says when the winner is different. The
+default span is the current week and the two before it. `--new` prints only
+the corrections that no earlier `--new` run recorded. Then it records them
+in `forecasts/corrections-<season>.jsonl` (tracked, ids only). The Tuesday
+routine uses `--new`.
+
+What the 2026 data showed on 2026-12-27, weeks 1 to 16:
+
+- ESPN listed 616 corrected lines, and 8 had points in this league. 3 of
+  the 8 were on a fantasy roster and 1 was on a starter (a D/ST, +1.00 in
+  week 5). No result changed.
+- Most lines are tackles of defensive players. ESPN also lists "team
+  quarterback" and coach entries, which have negative ids as a D/ST has.
+  Thus a negative id does not mean a defense. A line of a position that the
+  league does not roster gets no points.
+- A stat line scores as the sum of value x points for each stat id, with
+  the D/ST overrides keyed by position id. That sum gave ESPN's own
+  `appliedTotal` for 198 of 198 rostered lines in week 14.
+- ESPN's matchup total was the sum of its starter lines on 39 of 39 sides in
+  weeks 5, 13 and 15. Each of the 3 rostered corrections was in the league's
+  stat line. No correction was in ESPN's list and not in its totals. The
+  command reports that condition when it occurs.
+- Week 16 had 0 rows at about 23:45 on 2026-12-26 and 2 rows at 00:50 on
+  2026-12-27. The 2 rows are team-quarterback lines. The list changes
+  through the week, so one read does not hold all the corrections of a week.
+- One read of the default span was 6 requests and 5 kB. A week with a
+  correction that has points adds one lineup read of 1.0 MB.
+
+Tests: `pytest tests/test_espn_corrections.py` (22 tests on planted rows; a
+run of `bin/plant-faults` caught 36 of 36 planted faults).
 
 **The win probability is the kickoff view** (2026-12-14). `espn check` and
 `espn matchup` print P(win) for the lineups that will play. Before that
@@ -509,7 +548,8 @@ by hand goes out of date. Two tools replace such a list.
   `filterStatCorrectionsForScoringPeriodId`,
   `filterStatsForCurrentSeasonScoringPeriodId` and `filterStatsForSourceIds`.
   Week 14 had 19 corrected players and week 15 had 4. Each row holds the
-  corrected stats and `updatedStatOriginalValues`. No tool reads them.
+  corrected stats and `updatedStatOriginalValues`. From 2026-12-27
+  `espn corrections` reads them.
 - **`/communication/topics` ignores each filter** and returns each topic
   (911 topics, 1.4 MB, of which 853 are transaction records).
   `/communication/` with `view=kona_league_communication` and
