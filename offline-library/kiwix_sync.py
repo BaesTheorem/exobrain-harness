@@ -14,6 +14,8 @@ INVARIANTS:
   and sits at its final path. A reader always has one complete dump.
 - Unfinished downloads live in <dest>/.partial and are never served.
 - No volume, no work, exit 0. A missing disk is the normal state.
+- No network is a deferral: one log line, exit 0, last_check unchanged, no
+  alert. An alert goes out only after OFFLINE_ALERT_S of continuous failure.
 - A FAT32 (msdos) volume is refused: it cannot hold a file over 4 GB.
 """
 
@@ -26,9 +28,11 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -42,6 +46,8 @@ ARIA2C = shutil.which("aria2c") or "/opt/homebrew/bin/aria2c"
 UA = "kiwix-sync/1.0 (personal offline mirror)"
 META4_NS = {"m": "urn:ietf:params:xml:ns:metalink"}
 WARN_REPEAT_S = 24 * 3600
+OFFLINE_ALERT_S = 14 * 24 * 3600
+ARIA2_NETWORK_CODES = {2, 6, 19}  # timeout, network problem, DNS failure
 
 
 def log(msg: str) -> None:
@@ -52,6 +58,15 @@ def fetch(url: str, timeout: int = 60) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
+
+
+def is_network_error(exc: Exception) -> bool:
+    """True when the mirror was not reached. An HTTP status is an answer, so it is False."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return False
+    if isinstance(exc, urllib.error.URLError):
+        return not isinstance(exc.reason, ssl.SSLCertVerificationError)
+    return isinstance(exc, (TimeoutError, ConnectionError))
 
 
 def versions_in_listing(html: str, name: str) -> list[str]:
@@ -145,7 +160,7 @@ def download(meta4_url: str, partial: Path) -> int:
 
 
 def sync_book(book: dict, cfg: dict, dest: Path, state: State, dry_run: bool) -> str:
-    """Returns 'current', 'updated', 'skipped' or 'failed'."""
+    """Returns 'current', 'updated', 'skipped', 'deferred' or 'failed'."""
     name, folder = book["name"], book["dir"]
     base = f"{cfg['mirror'].rstrip('/')}/{folder}/"
     remote = versions_in_listing(fetch(base).decode("utf-8", "replace"), name)
@@ -184,6 +199,8 @@ def sync_book(book: dict, cfg: dict, dest: Path, state: State, dry_run: bool) ->
     rc = download(base + filename + ".meta4", partial)
     if rc != 0 or not part_file.exists():
         log(f"{name}: aria2c exit {rc}; the next run resumes")
+        if rc in ARIA2_NETWORK_CODES:
+            return "deferred"
         if rc != 7 and state.should_warn(f"aria2:{filename}"):  # 7 = stopped by signal
             notify(f"Kiwix sync: the download of {filename} failed (aria2c exit {rc}). It resumes on the next run.",
                    context="log: ~/Library/Logs/exobrain/kiwix-sync.log")
@@ -261,13 +278,25 @@ def main() -> int:
         try:
             results[book["name"]] = sync_book(book, cfg, dest, state, args.dry_run)
         except Exception as exc:  # noqa: BLE001 - one bad book must not stop the next
+            if is_network_error(exc):
+                log(f"{book['name']}: mirror not reachable ({exc}); deferred to the next run")
+                results[book["name"]] = "deferred"
+                continue
             log(f"{book['name']}: error {exc!r}")
             results[book["name"]] = "failed"
             if state.should_warn(f"error:{book['name']}"):
                 notify(f"Kiwix sync error on {book['name']}: {exc}",
                        context="log: ~/Library/Logs/exobrain/kiwix-sync.log")
     if not args.dry_run:
-        if "failed" not in results.values():
+        if "deferred" in results.values():
+            since = state.data.setdefault("offline_since", time.time())
+            if time.time() - since > OFFLINE_ALERT_S and state.should_warn("offline"):
+                notify(f"Kiwix sync did not reach {cfg['mirror']} for {(time.time() - since) / 86400:.0f} days. "
+                       "Check the mirror address in offline-library/config.json.",
+                       context="log: ~/Library/Logs/exobrain/kiwix-sync.log")
+        else:
+            state.data.pop("offline_since", None)
+        if not {"failed", "deferred"} & set(results.values()):
             state.data["last_check"] = time.time()
         state.save()
     log(f"done: {results}")

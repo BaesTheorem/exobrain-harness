@@ -7,7 +7,7 @@
 1. The script reads the folder listing on `download.kiwix.org` and finds the newest `<name>_YYYY-MM.zim` for each book in `config.json`.
 2. If the disk does not have that version, aria2c downloads it from the mirror's metalink into `<disk>/Kiwix/.partial/`. The metalink gives several mirrors and a SHA-1 hash for each 4 MB piece. A stopped download continues from the last good piece.
 3. The script then calculates the SHA-256 of the full file and compares it with the metalink value. If the values are the same, it moves the file into `<disk>/Kiwix/` and deletes the older version. If they are not the same, it deletes the partial file and keeps the old version.
-4. It sends a banner and a Discord DM when a new dump is in place, and when a download fails or the disk does not have sufficient free space.
+4. It sends a banner and a Discord DM when a new dump is in place, and when a download fails or the disk does not have sufficient free space. If the network is not available, it writes one log line and tries again on the next run. It sends an alert only if the mirror stays out of reach for 14 days.
 
 The old dump stays until the new one passes its check, so the disk always holds one complete dump. During a swap the disk needs space for both versions.
 
