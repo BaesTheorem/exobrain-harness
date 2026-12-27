@@ -76,6 +76,7 @@ import random
 import re
 import statistics
 import sys
+import time
 import urllib.error
 import urllib.request
 import zlib
@@ -123,9 +124,20 @@ from espncli.value import PRIOR_CV  # noqa: E402 -- one spread table for forecas
 
 # ---- small helpers --------------------------------------------------------
 
+RETRY_WAIT = 2.0  # seconds, times the number of tries so far
+
+
 def fetch(url: str, tries: int = 3) -> str:
+    """The text of one page. A failed request is tried again after a wait.
+
+    FFToday (behind Cloudflare) refused one page of six with a 403 on
+    2026-12-26, and three tries with no wait between them all failed. In the
+    minutes after, six single requests and three full reads all got a 200.
+    The forecasts of weeks 6, 7 and 11 record fftoday as a failed source."""
     last: Exception | None = None
-    for _ in range(tries):
+    for attempt in range(tries):
+        if attempt:
+            time.sleep(RETRY_WAIT * attempt)
         try:
             # Sleeper's week of projections is 2.0 MB plain and 0.2 MB gzipped,
             # and it compresses only on request (measured 2026-12-26).

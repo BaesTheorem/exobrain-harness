@@ -28,6 +28,55 @@ def test_keys_merge_sources_by_name_and_position():
     assert fc.key_for("Josh Allen", "QB") != fc.key_for("Josh Allen", "WR")
 
 
+class _Page:
+    headers = {"Content-Encoding": ""}
+
+    def __init__(self, body: bytes):
+        self._body = body
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _refused():
+    import urllib.error
+    from email.message import Message
+    return urllib.error.HTTPError("u", 403, "Forbidden", Message(), None)
+
+
+def test_fetch_waits_before_it_tries_a_refused_page_again(monkeypatch):
+    import urllib.error
+    answers = [_refused(), urllib.error.URLError("reset"), _Page(b"<html>ok</html>")]
+    waits = []
+
+    def urlopen(req, timeout=30):
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    monkeypatch.setattr(fc.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(fc.time, "sleep", waits.append)
+    assert fc.fetch("https://example.invalid/page") == "<html>ok</html>"
+    assert waits == [fc.RETRY_WAIT, 2 * fc.RETRY_WAIT]          # no wait before the first try, a longer one each time
+
+
+def test_fetch_reports_a_page_that_stays_refused(monkeypatch):
+    def urlopen(req, timeout=30):
+        raise _refused()
+
+    monkeypatch.setattr(fc.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(fc.time, "sleep", lambda _s: None)
+    with pytest.raises(RuntimeError, match="could not fetch https://example.invalid/page: HTTP Error 403"):
+        fc.fetch("https://example.invalid/page")
+
+
 def test_a_source_with_no_rows_is_a_failed_source(monkeypatch, capsys):
     """An empty table and an exception are the same to the dossier: the source did not answer."""
     def dead(*_a):
