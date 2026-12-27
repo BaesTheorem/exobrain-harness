@@ -27,6 +27,7 @@ from .value import games_played, ros_rate
 
 FANTASY = Path(__file__).resolve().parent.parent
 LEAGUE_SCAN = FANTASY / "bin" / "league-scan"
+SCAN_LIMIT = 180  # seconds
 
 LOG = FANTASY / "forecasts"
 DAY = 86400_000
@@ -140,6 +141,29 @@ def p_claimed(pos: str, rates: dict[str, list[int]]) -> float:
     return (k + PRIOR_DROPS * p0) / (n + PRIOR_DROPS)
 
 
+def engagement() -> tuple[dict[int, dict], str | None]:
+    """The league scan's row for each team (tier, bye-hole repairs), and the
+    cause when the scan gave none. The board still stands with no engagement
+    columns, so a failure does not stop the read, but it must show: before
+    2026-12-26 the scan read 13 MB for each closed week, ran into the limit,
+    and the board printed with empty TIER and FIX columns and no message.
+    The cause is a short class with no text from the scan in it, because the
+    snapshot sends it to the Worker. The detail goes to stderr."""
+    try:
+        r = subprocess.run([sys.executable, str(LEAGUE_SCAN), "--json"], capture_output=True, text=True,
+                           timeout=SCAN_LIMIT, check=False)
+    except subprocess.TimeoutExpired:
+        return {}, f"no answer in {SCAN_LIMIT} s"
+    except OSError as e:
+        print(f"rival-scan: league-scan did not start: {e}", file=sys.stderr)
+        return {}, "did not start"
+    try:
+        return {t["team_id"]: t for t in json.loads(r.stdout)["teams"]}, None
+    except (ValueError, KeyError, TypeError):
+        print(f"rival-scan: league-scan exit {r.returncode}: {(r.stderr or '').strip()[-300:]}", file=sys.stderr)
+        return {}, f"exit {r.returncode}, no table"
+
+
 def build(api: Espn) -> tuple[dict[str, Any], list[dict]]:
     now_ms = int(time.time() * 1000)
     data = api.league("mTeam", "mSettings", "mStatus", "mMatchup")
@@ -151,12 +175,7 @@ def build(api: Espn) -> tuple[dict[str, Any], list[dict]]:
     names = league_log.names(api, league_log.player_ids(log))
     events = log["events"]
 
-    try:
-        ls = json.loads(subprocess.run([sys.executable, str(LEAGUE_SCAN), "--json"], capture_output=True,
-                                       text=True, timeout=180).stdout)
-        scan = {t["team_id"]: t for t in ls["teams"]}
-    except Exception:  # noqa: BLE001 - the board still stands without the engagement columns
-        scan = {}
+    scan, scan_error = engagement()
 
     _, now_rows = week_rows(api, week)
     _, next_rows = week_rows(api, week + 1)
@@ -302,7 +321,7 @@ def build(api: Espn) -> tuple[dict[str, Any], list[dict]]:
     out = {"at": now_ms, "week": week, "me": me, "board": board, "wire": wire, "opponent": opponent, "race": race,
            "market": market, "changes": changes, "last_run": last_run, "base_rates": rates,
            "next_run": min((w["clears"] for w in wire if w["clears"]), default=None),
-           "week_starts": log["week_starts"],
+           "week_starts": log["week_starts"], "scan_error": scan_error,
            # The claims, votes and offers the Worker does not re-read for every
            # past week; it reads the feed and the last two weeks live.
            "tx_events": [e for e in events if e["src"] == "tx"],
@@ -354,6 +373,8 @@ def brief(out: dict) -> list[str]:
     now_ms = out["at"]
     lines = [f"League read, week {out['week']}: we pick {me['priority']} of {len(out['board'])}"
              + (f", next waiver run {at_s(out['next_run'])}" if out.get("next_run") else "") + "."]
+    if out.get("scan_error"):
+        lines.append(f"LEAGUE SCAN FAILED ({out['scan_error']}): tier and fix rate are missing from this read.")
     evs = [out["events"][i] for i in out["changes"]]
     moves = [say(out, e["id"]) for e in evs if e["kind"] not in league_log.TRADE_KINDS]
     moves += ["TRADE " + league_log.trade_text(
