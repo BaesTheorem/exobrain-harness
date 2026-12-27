@@ -65,6 +65,17 @@ Read `~/Documents/mist-atelier/README.md` before the first painting of a session
 7. Run the blind test. Copy the painting and three or more camera photographs of the same type of subject to neutral file names. Add one full-resolution crop of each image, and one known 3D render. Give the set to a new agent with no context. Ask which images a camera made, with a probability and the cause for each. Do not look at the control photographs yourself.
 8. Fix the causes that the judge names, and test again with a new agent. Record each test in the `notes.md` of the work.
 
+## A picture with a figure in it
+
+1. Collect what Alex wrote about the subject before (the vault, old notes). His message today wins over an old note. Tell him which details came from the note.
+2. Build the figure with `atelier/maquette.py`: solids for the body and the gear, `Cloth.fall` for each garment, `Scene.light` for the lamps. The example is `personas/casimir-dudek/works/001-raemick-reinhardt/painting.py`.
+3. Paint the full room first, also behind the figure. Then paint the figure as one dark shape, in two directions, and stop it at the outline. Then use smaller brushes.
+4. Turn each item of the brief toward the viewer. Give it an outline that nothing else in the picture has. An item that depends on its color alone does not read.
+5. An effect on light needs a visible light source to act on.
+6. Finish the focal point (a face, an eye) with long pulls along the form. Cover passes leave steps there, and each viewer looks there first.
+7. Examine a color under the lamp of the picture. Black cloth in warm light needs a blue base, or it reads as linen.
+8. After each large change, do a cold read. Give the image to a new agent with no brief and no title. Ask what it is, and what each part is, with a probability. Ask what is strange, where the eye goes, and which faults it has, worst first. Compare the answer with the brief. Quote the readers in `notes.md`.
+
 ## Engine changes
 
 - Paint `studies/marksheet` before and after an engine change, and look at both.
