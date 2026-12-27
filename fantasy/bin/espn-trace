@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""espn-trace: count the HTTP requests that one fantasy command makes.
+
+    espn-trace -- fantasy/bin/espn check --json
+    espn-trace --json -- fantasy/bin/swap-scan --json
+    espn-trace --show -- fantasy/bin/roster-watch --dry-run
+
+The tool runs the command with a recorder on PYTHONPATH
+(fantasy/tracehook/usercustomize.py). The recorder wraps
+`urllib.request.urlopen` in the command and in each Python process that the
+command starts. Then the tool prints the totals and one row for each
+different request: how many times, the bytes on the wire, the time, and if
+the request asked for gzip.
+
+Built on 2026-12-26. A trace showed that no fetcher asked ESPN for
+compression: `espn check` moved 12.5 MB in 5 requests, and 1.6 MB after the
+fix. Run it before and after a change to a fetcher, and to find the
+requests that a command repeats.
+
+INVARIANTS
+- The command runs as given: this tool adds no option to it. A command that
+  writes (a transaction, a chat post) still writes, so give it its own
+  --dry-run.
+- The recorder never writes a header, a cookie, a query value or a body, and
+  it writes a path only for an ESPN host (see its own INVARIANTS).
+- The trace file is in a temporary folder that is removed at exit. Only
+  counts are printed.
+- Only urllib in a system Python is seen. A virtual environment, `python -I`
+  and `python -s` do not load the recorder. Node and curl are not seen.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HOOK = Path(__file__).resolve().parent.parent / "tracehook"
+
+
+def summarize(rows: list[dict]) -> dict:
+    """Totals, and one row for each kind of request with the largest first.
+    A kind is a host, a path with its ids masked, the views, the scoring
+    period and the presence of a filter. `repeated` counts a request that was
+    sent before with the same method, full URL and filter (the record's key)."""
+    groups: dict[tuple, dict] = {}
+    seen: set[str] = set()
+    for r in rows:
+        key = (r["host"], r.get("path") or "", ",".join(r.get("views") or []), r.get("period") or "", bool(r.get("filter")))
+        g = groups.setdefault(key, {"host": key[0], "path": key[1], "views": key[2], "period": key[3], "filter": key[4],
+                                    "n": 0, "repeated": 0, "bytes": 0, "ms": 0, "plain": 0, "failed": 0})
+        g["n"] += 1
+        if r.get("key") in seen:
+            g["repeated"] += 1
+        seen.add(r.get("key") or f"no key {len(seen)}")
+        g["bytes"] += r.get("bytes") or 0
+        g["ms"] += r.get("ms") or 0
+        g["plain"] += 0 if r.get("gzip_asked") else 1
+        g["failed"] += 0 if r.get("status") == 200 else 1
+    out = sorted(groups.values(), key=lambda g: -g["bytes"])
+    return {"requests": len(rows), "bytes": sum(g["bytes"] for g in out), "seconds": round(sum(g["ms"] for g in out) / 1000, 1),
+            "processes": len({r.get("pid") for r in rows}), "repeated": sum(g["repeated"] for g in out),
+            "plain": sum(g["plain"] for g in out), "failed": sum(g["failed"] for g in out), "rows": out}
+
+
+def table(s: dict) -> str:
+    lines = [f"{s['requests']} requests, {s['bytes']:,} bytes on the wire, {s['seconds']} s in HTTP, {s['processes']} processes",
+             f"{s['repeated']} sent again with the same URL and filter, {s['plain']} without Accept-Encoding, "
+             f"{s['failed']} with a status other than 200", "",
+             f"{'n':>3}  {'again':>5}  {'bytes':>11}  {'s':>6}  {'gzip':<4}  request"]
+    for g in s["rows"]:
+        what = g["host"] + g["path"] + (f"  views={g['views']}" if g["views"] else "") + (f"  period={g['period']}" if g["period"] else "") \
+            + ("  +filter" if g["filter"] else "")
+        lines.append(f"{g['n']:>3}  {g['repeated'] or '':>5}  {g['bytes']:>11,}  {g['ms'] / 1000:>6.1f}  {'no' if g['plain'] else 'yes':<4}  {what}")
+    return "\n".join(lines)
+
+
+def trace(cmd: list[str], show: bool = False) -> tuple[int, list[dict]]:
+    """Run the command with the recorder. Returns its exit code and the records."""
+    with tempfile.TemporaryDirectory(prefix="espn-trace-") as tmp:
+        log = Path(tmp) / "trace.jsonl"
+        env = dict(os.environ, ESPN_TRACE_FILE=str(log),
+                   PYTHONPATH=os.pathsep.join(p for p in (str(HOOK), os.environ.get("PYTHONPATH", "")) if p))
+        sink = None if show else subprocess.DEVNULL
+        code = subprocess.run(cmd, env=env, stdout=sys.stderr if show else sink, stderr=sink, check=False).returncode
+        rows = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return code, rows
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0],
+                                 usage="espn-trace [--json] [--show] -- command [argument ...]")
+    ap.add_argument("--json", action="store_true", help="print the summary as JSON")
+    ap.add_argument("--show", action="store_true", help="let the output of the command through, on stderr")
+    ap.add_argument("command", nargs=argparse.REMAINDER, help="the command to run, after --")
+    args = ap.parse_args()
+    cmd = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if not cmd:
+        ap.error("give a command after --")
+    code, rows = trace(cmd, args.show)
+    s = summarize(rows)
+    s["exit"] = code
+    print(json.dumps(s, indent=1) if args.json else table(s))
+    if not rows:
+        print("no request was recorded: the command made none, or its Python did not load the recorder", file=sys.stderr)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

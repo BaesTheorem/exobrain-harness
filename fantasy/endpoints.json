@@ -18666,42 +18666,95 @@
  "date": "2026-12-26",
  "fantasy": {
   "build": "39d8c12d1154-1.538",
-  "filters": [
+  "filter_words": [
    "filterActive",
+   "filterAndGroupItems",
+   "filterBy",
    "filterCommunication",
-   "filterCurrentMatchupPeriod",
-   "filterDateRange",
-   "filterDroppable",
+   "filterDisplay",
+   "filterDrms",
+   "filterDropdowns",
    "filterDroppedByEliminatedTeam",
    "filterElem",
    "filterExcludeIds",
+   "filterFantasyTeams",
+   "filterFavoritesByType",
+   "filterFavs",
+   "filterFormatItem",
+   "filterId",
+   "filterInjured",
+   "filterItem",
+   "filterLabel",
+   "filterLeague",
+   "filterManager",
+   "filterNot",
+   "filterNull",
+   "filterOptions",
+   "filterParams",
+   "filterPlayer",
+   "filterPlaying",
+   "filterProps",
+   "filterRes",
+   "filterScoringType",
+   "filterSize",
+   "filterStat",
+   "filterStatMaximum",
+   "filterStatMinimum",
+   "filterStatus",
+   "filterUniqueShapes",
+   "filterUnits",
+   "filterWeeklyProjectedStats",
+   "filterWithNewerThan",
+   "sortActions",
+   "sortAndAddSlots",
+   "sortAscending",
+   "sortAverageValue",
+   "sortBy",
+   "sortBye",
+   "sortChecked",
+   "sortColumn",
+   "sortContributors",
+   "sortDefault",
+   "sortDirection",
+   "sortEnabled",
+   "sortFantasy",
+   "sortGlobal",
+   "sortId",
+   "sortIndex",
+   "sortLabel",
+   "sortLeagues",
+   "sortMaximumBid",
+   "sortOptions",
+   "sortPlayers",
+   "sortProviders",
+   "sortRemainingBudget",
+   "sortSettings",
+   "sortSubscriptions",
+   "sortTeams",
+   "sortToggle",
+   "sortValue",
+   "sortValues"
+  ],
+  "filters": [
+   "filterCurrentMatchupPeriod",
+   "filterDateRange",
+   "filterDroppable",
    "filterExcludeMessageTypeIds",
    "filterExternalIds",
-   "filterId",
    "filterIds",
    "filterIncludeMessageTypeIds",
-   "filterInjured",
-   "filterManager",
    "filterMatchupPeriodIds",
    "filterMessageToAndFromIds",
    "filterName",
-   "filterOptions",
-   "filterPlayer",
-   "filterPlaying",
    "filterPositionIds",
    "filterProTeamIds",
-   "filterProps",
    "filterRanksForRankTypes",
    "filterRanksForScoringPeriodIds",
    "filterRanksForSlotIds",
    "filterRanksForSourceIds",
    "filterRanksForSplitTypeIds",
-   "filterScoringType",
    "filterSlotIds",
-   "filterStat",
    "filterStatCorrectionsForScoringPeriodId",
-   "filterStatMaximum",
-   "filterStatMinimum",
    "filterStatsForContainerIds",
    "filterStatsForCurrentSeasonScoringPeriodId",
    "filterStatsForExternalIds",
@@ -18709,16 +18762,11 @@
    "filterStatsForSourceIds",
    "filterStatsForSplitTypeIds",
    "filterStatsForTopScoringPeriodIds",
-   "filterStatus",
    "filterTargetIds",
    "filterType",
-   "filterUniqueShapes",
-   "filterWeeklyProjectedStats",
-   "filterWithNewerThan",
    "limitPerMessageSet",
    "sortAdp",
    "sortAdpPerc",
-   "sortAndAddSlots",
    "sortAppliedStatAverage",
    "sortAppliedStatTotal",
    "sortAppliedStatTotalForLastScoringPeriodId",
@@ -18727,19 +18775,12 @@
    "sortAverageAuction",
    "sortAverageAuctionPerc",
    "sortAverageStatId",
-   "sortAverageValue",
-   "sortBye",
-   "sortColumn",
    "sortDate",
-   "sortDefault",
    "sortDraftRanks",
    "sortFor",
-   "sortLabel",
-   "sortMaximumBid",
    "sortMessageDate",
    "sortName",
    "sortOpponentVsPositionRank",
-   "sortOptions",
    "sortPercChanged",
    "sortPercOwned",
    "sortPercStarted",
@@ -18747,11 +18788,8 @@
    "sortRanks",
    "sortRating",
    "sortRatingPositional",
-   "sortRemainingBudget",
-   "sortSettings",
    "sortStatId",
-   "sortStatIdForScoringPeriodId",
-   "sortValue"
+   "sortStatIdForScoringPeriodId"
   ],
   "hosts": [
    "lm-api-communication",
@@ -18843,63 +18881,83 @@
    "watchlist",
    "welcome"
   ],
-  "paths": [
-   "/",
-   "/leagueHistory/{}",
-   "/member/confirmToken",
-   "/nflmigration/league/{}/activate",
-   "/nflmigration/league/{}/notifyLm",
-   "/nflmigration/member",
-   "/nflmigration/member/confirmEmail?email=",
-   "/nflmigration/member/linkEmail?email=&token=",
-   "/seasons/{}",
-   "/seasons/{}/",
-   "/seasons/{}/leaguedirectory/{}",
-   "/seasons/{}/players",
-   "/seasons/{}/players/",
-   "/seasons/{}/players?scoringPeriodId=0",
-   "/seasons/{}/segments/0/leagues/{}",
-   "/seasons/{}/segments/0/leagues/{}/communication/",
-   "/seasons/{}/segments/0/leagues/{}/communication/topics",
-   "/seasons/{}/segments/0/leagues/{}/communication/topics/?source=",
-   "/seasons/{}/segments/0/leagues/{}/communication/topics/{}",
-   "/seasons/{}/segments/0/leagues/{}/communication/topics/{}/lastRead",
-   "/seasons/{}/segments/0/leagues/{}/communication/topics/{}/messages?source=",
-   "/seasons/{}/segments/0/leagues/{}/communication/topics/{}/poll",
-   "/seasons/{}/segments/0/leagues/{}/communication/topics/{}?source=",
-   "/seasons/{}/segments/0/leagues/{}/communication/topics?source=",
-   "/seasons/{}/segments/0/leagues/{}/communication/topics{}?source=",
-   "/seasons/{}/segments/0/leagues/{}/draftDetail",
-   "/seasons/{}/segments/0/leagues/{}/invites",
-   "/seasons/{}/segments/0/leagues/{}/invites/{}",
-   "/seasons/{}/segments/0/leagues/{}/invites/{}?memberId=&join=true",
-   "/seasons/{}/segments/0/leagues/{}/invites?copyLMOnInvite=&notifyUnjoined=",
-   "/seasons/{}/segments/0/leagues/{}/invites?memberId=&join=true",
-   "/seasons/{}/segments/0/leagues/{}/members/{}",
-   "/seasons/{}/segments/0/leagues/{}/members/{}/notificationSettings",
-   "/seasons/{}/segments/0/leagues/{}/members/{}/notificationSettings/{}",
-   "/seasons/{}/segments/0/leagues/{}/players",
-   "/seasons/{}/segments/0/leagues/{}/players/{}",
-   "/seasons/{}/segments/0/leagues/{}/schedule",
-   "/seasons/{}/segments/0/leagues/{}/settings?scoringPeriodId=0",
-   "/seasons/{}/segments/0/leagues/{}/teams",
-   "/seasons/{}/segments/0/leagues/{}/teams/{}",
-   "/seasons/{}/segments/0/leagues/{}/teams/{}/draftSecurity",
-   "/seasons/{}/segments/0/leagues/{}/teams/{}/pendingTransactions",
-   "/seasons/{}/segments/0/leagues/{}/teams/{}/pendingTransactions/{}",
-   "/seasons/{}/segments/0/leagues/{}/teams/{}/recommendations",
-   "/seasons/{}/segments/0/leagues/{}/teams/{}/recommendations?lineupScoringPeriodId=&recommendationTypeId=LINEUP&restOfWeek=",
-   "/seasons/{}/segments/0/leagues/{}/teams/{}?switchTeam=true",
-   "/seasons/{}/segments/0/leagues/{}/teams?scoringPeriodId=0",
-   "/seasons/{}/segments/0/leagues/{}/transactions/",
-   "/seasons/{}/segments/0/leagues?createAsTypeId=",
-   "/seasons/{}/segments/0/mock",
-   "/seasons/{}/segments/0/{}/{}",
-   "/seasons/{}/segments/{}/leaguedefaults/{}/leaderboard",
-   "/seasons/{}/segments/{}/leaguedefaults/{}/leaderboards/PROTEAMS/{}",
-   "/seasons/{}/segments/{}/leagues/{}/draftDetail",
-   "/seasons/{}/segments/{}/leagues/{}/status"
-  ],
+  "paths": {
+   "/": [],
+   "/leagueHistory/{}": [],
+   "/member/confirmToken": [],
+   "/nflmigration/league/{}/activate": [],
+   "/nflmigration/league/{}/notifyLm": [],
+   "/nflmigration/member": [],
+   "/nflmigration/member/confirmEmail": [
+    "email"
+   ],
+   "/nflmigration/member/linkEmail": [
+    "email",
+    "token"
+   ],
+   "/seasons/{}": [],
+   "/seasons/{}/leaguedirectory/{}": [],
+   "/seasons/{}/players": [
+    "scoringPeriodId"
+   ],
+   "/seasons/{}/segments/0/leagues": [
+    "createAsTypeId"
+   ],
+   "/seasons/{}/segments/0/leagues/{}": [],
+   "/seasons/{}/segments/0/leagues/{}/communication": [],
+   "/seasons/{}/segments/0/leagues/{}/communication/topics": [
+    "source"
+   ],
+   "/seasons/{}/segments/0/leagues/{}/communication/topics/{}": [
+    "source"
+   ],
+   "/seasons/{}/segments/0/leagues/{}/communication/topics/{}/lastRead": [],
+   "/seasons/{}/segments/0/leagues/{}/communication/topics/{}/messages": [
+    "source"
+   ],
+   "/seasons/{}/segments/0/leagues/{}/communication/topics/{}/poll": [],
+   "/seasons/{}/segments/0/leagues/{}/draftDetail": [],
+   "/seasons/{}/segments/0/leagues/{}/invites": [
+    "copyLMOnInvite",
+    "join",
+    "memberId",
+    "notifyUnjoined"
+   ],
+   "/seasons/{}/segments/0/leagues/{}/invites/{}": [
+    "join",
+    "memberId"
+   ],
+   "/seasons/{}/segments/0/leagues/{}/members/{}": [],
+   "/seasons/{}/segments/0/leagues/{}/members/{}/notificationSettings": [],
+   "/seasons/{}/segments/0/leagues/{}/members/{}/notificationSettings/{}": [],
+   "/seasons/{}/segments/0/leagues/{}/players": [],
+   "/seasons/{}/segments/0/leagues/{}/players/{}": [],
+   "/seasons/{}/segments/0/leagues/{}/schedule": [],
+   "/seasons/{}/segments/0/leagues/{}/settings": [
+    "scoringPeriodId"
+   ],
+   "/seasons/{}/segments/0/leagues/{}/teams": [
+    "scoringPeriodId"
+   ],
+   "/seasons/{}/segments/0/leagues/{}/teams/{}": [
+    "switchTeam"
+   ],
+   "/seasons/{}/segments/0/leagues/{}/teams/{}/draftSecurity": [],
+   "/seasons/{}/segments/0/leagues/{}/teams/{}/pendingTransactions": [],
+   "/seasons/{}/segments/0/leagues/{}/teams/{}/pendingTransactions/{}": [],
+   "/seasons/{}/segments/0/leagues/{}/teams/{}/recommendations": [
+    "lineupScoringPeriodId",
+    "recommendationTypeId",
+    "restOfWeek"
+   ],
+   "/seasons/{}/segments/0/leagues/{}/transactions": [],
+   "/seasons/{}/segments/0/mock": [],
+   "/seasons/{}/segments/0/{}/{}": [],
+   "/seasons/{}/segments/{}/leaguedefaults/{}/leaderboard": [],
+   "/seasons/{}/segments/{}/leaguedefaults/{}/leaderboards/PROTEAMS/{}": [],
+   "/seasons/{}/segments/{}/leagues/{}/draftDetail": [],
+   "/seasons/{}/segments/{}/leagues/{}/status": []
+  },
   "views": [
    "kona_communication_league_index",
    "kona_communication_topic",
@@ -18918,8 +18976,6 @@
    "kona_sharer_league",
    "mBoxscore",
    "mDraftDetail",
-   "mEp0",
-   "mHelper",
    "mInvited",
    "mKeeperRosters",
    "mLiveScoring",
@@ -18927,14 +18983,10 @@
    "mMatchupScore",
    "mMatchupScoreLite",
    "mNav",
-   "mParticle",
    "mPendingTransactions",
    "mPositionalRatings",
    "mPositionalRatingsStats",
    "mProjectedPlayoffMatchups",
-   "mProp",
-   "mProps",
-   "mPzO",
    "mRoster",
    "mRosterPreGame",
    "mRosterRecommends",
@@ -19576,7 +19628,7 @@
  "probe_date": "2026-12-26",
  "site": [
   {
-   "gzip": 24974,
+   "gzip": 24964,
    "keys": [
     "events",
     "leagues",
@@ -19584,7 +19636,7 @@
     "season",
     "week"
    ],
-   "ms": 289,
+   "ms": 338,
    "plain": 279787,
    "route": "{web}/site/v2/sports/football/nfl/scoreboard",
    "status": 200
@@ -19601,13 +19653,13 @@
     "shortName",
     "status"
    ],
-   "ms": 280,
+   "ms": 284,
    "plain": 17665,
    "route": "{web}/site/v2/sports/football/nfl/scoreboard/{event}",
    "status": 200
   },
   {
-   "gzip": 17869,
+   "gzip": 17841,
    "keys": [
     "againstTheSpread",
     "article",
@@ -19618,7 +19670,7 @@
     "header",
     "injuries"
    ],
-   "ms": 302,
+   "ms": 312,
    "plain": 119672,
    "route": "{web}/site/v2/sports/football/nfl/summary?event={event}",
    "status": 200
@@ -19628,7 +19680,7 @@
    "keys": [
     "sports"
    ],
-   "ms": 282,
+   "ms": 256,
    "plain": 148848,
    "route": "{web}/site/v2/sports/football/nfl/teams",
    "status": 200
@@ -19638,13 +19690,13 @@
    "keys": [
     "team"
    ],
-   "ms": 289,
+   "ms": 432,
    "plain": 21544,
    "route": "{web}/site/v2/sports/football/nfl/teams/12",
    "status": 200
   },
   {
-   "gzip": 28203,
+   "gzip": 28204,
    "keys": [
     "athletes",
     "coach",
@@ -19653,13 +19705,13 @@
     "team",
     "timestamp"
    ],
-   "ms": 379,
+   "ms": 722,
    "plain": 375401,
    "route": "{web}/site/v2/sports/football/nfl/teams/12/roster",
    "status": 200
   },
   {
-   "gzip": 14364,
+   "gzip": 14363,
    "keys": [
     "byeWeek",
     "events",
@@ -19669,7 +19721,7 @@
     "team",
     "timestamp"
    ],
-   "ms": 334,
+   "ms": 402,
    "plain": 344659,
    "route": "{web}/site/v2/sports/football/nfl/teams/12/schedule",
    "status": 200
@@ -19683,7 +19735,7 @@
     "status",
     "team"
    ],
-   "ms": 442,
+   "ms": 501,
    "plain": 88438,
    "route": "{web}/site/v2/sports/football/nfl/teams/12/statistics",
    "status": 200
@@ -19697,7 +19749,7 @@
     "team",
     "timestamp"
    ],
-   "ms": 518,
+   "ms": 495,
    "plain": 239600,
    "route": "{web}/site/v2/sports/football/nfl/teams/12/depthcharts",
    "status": 200
@@ -19709,21 +19761,21 @@
     "header",
     "link"
    ],
-   "ms": 462,
+   "ms": 373,
    "plain": 26901,
    "route": "{web}/site/v2/sports/football/nfl/news",
    "status": 200
   },
   {
-   "gzip": 359538,
+   "gzip": 359213,
    "keys": [
     "injuries",
     "season",
     "status",
     "timestamp"
    ],
-   "ms": 792,
-   "plain": 8785665,
+   "ms": 1505,
+   "plain": 8784815,
    "route": "{web}/site/v2/sports/football/nfl/injuries",
    "status": 200
   },
@@ -19739,7 +19791,7 @@
     "status",
     "timestamp"
    ],
-   "ms": 376,
+   "ms": 258,
    "plain": 102450,
    "route": "{web}/site/v2/sports/football/nfl/transactions",
    "status": 200
@@ -19756,7 +19808,7 @@
     "teams",
     "uid"
    ],
-   "ms": 623,
+   "ms": 269,
    "plain": 16308,
    "route": "{web}/site/v2/sports/football/nfl/draft",
    "status": 200
@@ -19767,7 +19819,7 @@
     "groups",
     "status"
    ],
-   "ms": 266,
+   "ms": 265,
    "plain": 215305,
    "route": "{web}/site/v2/sports/football/nfl/groups",
    "status": 200
@@ -19779,7 +19831,7 @@
     "header",
     "link"
    ],
-   "ms": 275,
+   "ms": 244,
    "plain": 141,
    "route": "{web}/site/v2/sports/football/nfl/freeagents",
    "status": 200
@@ -19793,7 +19845,7 @@
     "status",
     "timestamp"
    ],
-   "ms": 1292,
+   "ms": 614,
    "plain": 12769489,
    "route": "{web}/site/v2/sports/football/nfl/statistics",
    "status": 200
@@ -19804,7 +19856,7 @@
     "articles",
     "header"
    ],
-   "ms": 252,
+   "ms": 281,
    "plain": 35,
    "route": "{web}/site/v2/sports/football/nfl/athletes/{athlete}/news",
    "status": 200
@@ -19814,7 +19866,7 @@
    "keys": [
     "code"
    ],
-   "ms": 235,
+   "ms": 263,
    "plain": 12,
    "route": "{web}/site/v2/sports/football/nfl/calendar",
    "status": 404
@@ -19825,7 +19877,7 @@
     "code",
     "message"
    ],
-   "ms": 237,
+   "ms": 271,
    "plain": 82,
    "route": "{web}/site/v2/sports/football/nfl/standings",
    "status": 404
@@ -19835,7 +19887,7 @@
    "keys": [
     "code"
    ],
-   "ms": 242,
+   "ms": 265,
    "plain": 12,
    "route": "{web}/site/v2/sports/football/nfl/odds",
    "status": 404
@@ -19852,18 +19904,18 @@
     "promoModule",
     "season"
    ],
-   "ms": 239,
+   "ms": 265,
    "plain": 165646,
    "route": "{web}/v2/sports/football/nfl/standings",
    "status": 200
   },
   {
-   "gzip": 24753,
+   "gzip": 24752,
    "keys": [
     "sports"
    ],
-   "ms": 290,
-   "plain": 299558,
+   "ms": 322,
+   "plain": 299559,
    "route": "{web}/v2/scoreboard/header?sport=football&league=nfl",
    "status": 200
   },
@@ -19875,7 +19927,7 @@
     "league",
     "requestedSeason"
    ],
-   "ms": 416,
+   "ms": 380,
    "plain": 2456703,
    "route": "{web}/site/v3/sports/football/nfl/leaders",
    "status": 200
@@ -19887,7 +19939,7 @@
     "requestedSeason",
     "teamLeaders"
    ],
-   "ms": 262,
+   "ms": 741,
    "plain": 367964,
    "route": "{web}/site/v3/sports/football/nfl/teamleaders",
    "status": 200
@@ -19904,7 +19956,7 @@
     "standings",
     "ticketsInfo"
    ],
-   "ms": 248,
+   "ms": 357,
    "plain": 118803,
    "route": "{web}/common/v3/sports/football/nfl/athletes/{athlete}",
    "status": 200
@@ -19921,7 +19973,7 @@
     "names",
     "seasonTypes"
    ],
-   "ms": 237,
+   "ms": 553,
    "plain": 136210,
    "route": "{web}/common/v3/sports/football/nfl/athletes/{athlete}/gamelog",
    "status": 200
@@ -19936,7 +19988,7 @@
     "rotowire",
     "statistics"
    ],
-   "ms": 544,
+   "ms": 486,
    "plain": 189012,
    "route": "{web}/common/v3/sports/football/nfl/athletes/{athlete}/overview",
    "status": 200
@@ -19953,7 +20005,7 @@
     "names",
     "splitCategories"
    ],
-   "ms": 253,
+   "ms": 421,
    "plain": 9423,
    "route": "{web}/common/v3/sports/football/nfl/athletes/{athlete}/splits",
    "status": 200
@@ -19966,7 +20018,7 @@
     "glossary",
     "teams"
    ],
-   "ms": 385,
+   "ms": 612,
    "plain": 16185,
    "route": "{web}/common/v3/sports/football/nfl/athletes/{athlete}/stats",
    "status": 200
@@ -19976,13 +20028,13 @@
    "keys": [
     "teamHistory"
    ],
-   "ms": 342,
+   "ms": 251,
    "plain": 3260,
    "route": "{web}/common/v3/sports/football/nfl/athletes/{athlete}/bio",
    "status": 200
   },
   {
-   "gzip": 42280,
+   "gzip": 42292,
    "keys": [
     "athletes",
     "categories",
@@ -19992,8 +20044,8 @@
     "pagination",
     "requestedSeason"
    ],
-   "ms": 733,
-   "plain": 756130,
+   "ms": 315,
+   "plain": 756087,
    "route": "{web}/common/v3/sports/football/nfl/statistics/byathlete",
    "status": 200
   },
@@ -20006,7 +20058,7 @@
     "requestedSeason",
     "teams"
    ],
-   "ms": 887,
+   "ms": 345,
    "plain": 368737,
    "route": "{web}/common/v3/sports/football/nfl/statistics/byteam",
    "status": 200
@@ -20020,7 +20072,7 @@
     "types",
     "year"
    ],
-   "ms": 253,
+   "ms": 255,
    "plain": 637,
    "route": "{web}/common/v3/sports/football/nfl/season",
    "status": 200
@@ -20031,7 +20083,7 @@
     "code",
     "message"
    ],
-   "ms": 343,
+   "ms": 257,
    "plain": 59,
    "route": "{web}/common/v3/search?query=chiefs&limit=3",
    "status": 503
@@ -20043,24 +20095,24 @@
     "results",
     "totalFound"
    ],
-   "ms": 372,
+   "ms": 256,
    "plain": 25096,
    "route": "{web}/search/v2?query=chiefs&limit=3",
    "status": 200
   },
   {
-   "gzip": 36785,
+   "gzip": 36783,
    "keys": [
     "events",
     "statistics"
    ],
-   "ms": 337,
+   "ms": 336,
    "plain": 359870,
    "route": "{web}/fantasy/v2/games/ffl/games",
    "status": 200
   },
   {
-   "gzip": 1395,
+   "gzip": 1396,
    "keys": [
     "feed",
     "resultsCount",
@@ -20069,7 +20121,7 @@
     "status",
     "timestamp"
    ],
-   "ms": 254,
+   "ms": 263,
    "plain": 3684,
    "route": "{web}/fantasy/v2/games/ffl/news/players?playerId={athlete}&limit=3",
    "status": 200
@@ -20086,7 +20138,7 @@
     "requestedSeason",
     "teams"
    ],
-   "ms": 322,
+   "ms": 257,
    "plain": 235380,
    "route": "{web}/fitt/v3/sports/football/nfl/powerindex",
    "status": 200
@@ -20099,13 +20151,13 @@
     "provider",
     "season"
    ],
-   "ms": 342,
+   "ms": 279,
    "plain": 165151,
    "route": "{web}/site/v2/mondaynightfootball",
    "status": 200
   },
   {
-   "gzip": 16864,
+   "gzip": 16866,
    "keys": [
     "events",
     "leagues",
@@ -20125,13 +20177,13 @@
     "provider",
     "season"
    ],
-   "ms": 253,
+   "ms": 360,
    "plain": 144522,
    "route": "{web}/site/v2/thursdaynightfootball",
    "status": 200
   },
   {
-   "gzip": 51915,
+   "gzip": 51911,
    "keys": [
     "ads",
     "analytics",
@@ -20142,29 +20194,47 @@
     "nowFeedCount",
     "nowFeedMD5Hash"
    ],
-   "ms": 352,
+   "ms": 367,
    "plain": 507580,
    "route": "https://cdn.espn.com/core/nfl/scoreboard?xhr=1",
    "status": 200
   },
   {
-   "gzip": 0,
-   "keys": [],
-   "ms": 302,
-   "plain": 0,
+   "gzip": 29930,
+   "keys": [
+    "ads",
+    "analytics",
+    "content",
+    "meta",
+    "nowFeedSupported",
+    "sport",
+    "tier2Nav",
+    "type"
+   ],
+   "ms": 227,
+   "plain": 314660,
    "route": "https://cdn.espn.com/core/nfl/schedule?xhr=1",
-   "status": 202
+   "status": 200
   },
   {
-   "gzip": 0,
-   "keys": [],
-   "ms": 246,
-   "plain": 0,
+   "gzip": 473562,
+   "keys": [
+    "ads",
+    "analytics",
+    "content",
+    "meta",
+    "nowFeedSupported",
+    "sport",
+    "tier2Nav",
+    "type"
+   ],
+   "ms": 469,
+   "plain": 2751071,
    "route": "https://cdn.espn.com/core/nfl/standings?xhr=1",
-   "status": 202
+   "status": 200
   },
   {
-   "gzip": 15389,
+   "gzip": 15388,
    "keys": [
     "__gamepackage__",
     "ads",
@@ -20175,7 +20245,7 @@
     "gameId",
     "gamepackageJSON"
    ],
-   "ms": 250,
+   "ms": 457,
    "plain": 103877,
    "route": "https://cdn.espn.com/core/nfl/playbyplay?xhr=1&gameId={event}",
    "status": 200
@@ -20183,13 +20253,13 @@
   {
    "gzip": 0,
    "keys": [],
-   "ms": 245,
+   "ms": 486,
    "plain": 0,
    "route": "https://cdn.espn.com/core/nfl/boxscore?xhr=1&gameId={event}",
    "status": 202
   },
   {
-   "gzip": 21003,
+   "gzip": 20949,
    "keys": [
     "breakingNews",
     "headlines",
@@ -20199,8 +20269,8 @@
     "status",
     "timestamp"
    ],
-   "ms": 291,
-   "plain": 88422,
+   "ms": 343,
+   "plain": 88280,
    "route": "https://now.core.api.espn.com/v1/sports/news?limit=3&sport=football&league=nfl",
    "status": 200
   },
@@ -20213,7 +20283,7 @@
     "pageIndex",
     "pageSize"
    ],
-   "ms": 788,
+   "ms": 888,
    "plain": 5175,
    "route": "https://partners.api.espn.com/v2/sports/football/nfl/events?limit=3",
    "status": 200
@@ -20227,7 +20297,7 @@
     "pageIndex",
     "pageSize"
    ],
-   "ms": 592,
+   "ms": 808,
    "plain": 1238,
    "route": "https://partners.api.espn.com/v2/sports/football/nfl/athletes?limit=3",
    "status": 200
@@ -20238,7 +20308,7 @@
     "content",
     "productAPIURL"
    ],
-   "ms": 836,
+   "ms": 348,
    "plain": 46226,
    "route": "https://sportscenter.api.espn.com/apis/v1/events?sport=football&league=nfl",
    "status": 200
@@ -20248,7 +20318,7 @@
    "keys": [
     "list of 5"
    ],
-   "ms": 515,
+   "ms": 228,
    "plain": 1963,
    "route": "https://lm-api-reads.fantasy.espn.com/apis/v3/games",
    "status": 200
@@ -20265,7 +20335,7 @@
     "id",
     "name"
    ],
-   "ms": 317,
+   "ms": 145,
    "plain": 386,
    "route": "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl",
    "status": 200
@@ -20282,7 +20352,7 @@
     "gameId",
     "id"
    ],
-   "ms": 414,
+   "ms": 176,
    "plain": 202,
    "route": "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}",
    "status": 200
@@ -20293,7 +20363,7 @@
     "currentScoringPeriod",
     "settings"
    ],
-   "ms": 146,
+   "ms": 158,
    "plain": 9318,
    "route": "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}?view=kona_game_state",
    "status": 200
@@ -20304,7 +20374,7 @@
     "display",
     "settings"
    ],
-   "ms": 147,
+   "ms": 149,
    "plain": 108790,
    "route": "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}?view=proTeamSchedules_wl",
    "status": 200
@@ -20320,7 +20390,7 @@
     "settings",
     "status"
    ],
-   "ms": 195,
+   "ms": 397,
    "plain": 8243,
    "route": "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}/segments/0/leaguedefaults/3?view=mSettings",
    "status": 200
@@ -20333,25 +20403,17 @@
    ],
    "v2/sports/{sport}/leagues/{league}/events/{event}/competitions/{competition}/odds/{id}/propBets": [
     "ffmodel/props.py"
-   ],
-   "v3/sports/{sport}/{league}/odds": [
-    "ffmodel/props.py"
    ]
   },
   "filters": {
    "filterActive": [
     "espncli/client.py"
    ],
-   "filterCommunication": [],
    "filterCurrentMatchupPeriod": [],
    "filterDateRange": [],
    "filterDroppable": [],
-   "filterDroppedByEliminatedTeam": [],
-   "filterElem": [],
-   "filterExcludeIds": [],
    "filterExcludeMessageTypeIds": [],
    "filterExternalIds": [],
-   "filterId": [],
    "filterIds": [
     "espncli/client.py",
     "scorebug/worker.js"
@@ -20361,30 +20423,20 @@
     "espncli/league_log.py",
     "scorebug/wire.js"
    ],
-   "filterInjured": [],
-   "filterManager": [],
    "filterMatchupPeriodIds": [],
    "filterMessageToAndFromIds": [],
    "filterName": [],
-   "filterOptions": [],
-   "filterPlayer": [],
-   "filterPlaying": [],
    "filterPositionIds": [],
    "filterProTeamIds": [],
-   "filterProps": [],
    "filterRanksForRankTypes": [],
    "filterRanksForScoringPeriodIds": [],
    "filterRanksForSlotIds": [],
    "filterRanksForSourceIds": [],
    "filterRanksForSplitTypeIds": [],
-   "filterScoringType": [],
    "filterSlotIds": [
     "espncli/cli.py"
    ],
-   "filterStat": [],
    "filterStatCorrectionsForScoringPeriodId": [],
-   "filterStatMaximum": [],
-   "filterStatMinimum": [],
    "filterStatsForContainerIds": [],
    "filterStatsForCurrentSeasonScoringPeriodId": [],
    "filterStatsForExternalIds": [],
@@ -20404,9 +20456,6 @@
     "espncli/league_log.py",
     "scorebug/wire.js"
    ],
-   "filterUniqueShapes": [],
-   "filterWeeklyProjectedStats": [],
-   "filterWithNewerThan": [],
    "limitPerMessageSet": [
     "espncli/cli.py",
     "espncli/league_log.py",
@@ -20414,7 +20463,6 @@
    ],
    "sortAdp": [],
    "sortAdpPerc": [],
-   "sortAndAddSlots": [],
    "sortAppliedStatAverage": [],
    "sortAppliedStatTotal": [],
    "sortAppliedStatTotalForLastScoringPeriodId": [],
@@ -20423,11 +20471,7 @@
    "sortAverageAuction": [],
    "sortAverageAuctionPerc": [],
    "sortAverageStatId": [],
-   "sortAverageValue": [],
-   "sortBye": [],
-   "sortColumn": [],
    "sortDate": [],
-   "sortDefault": [],
    "sortDraftRanks": [
     "vor.py"
    ],
@@ -20436,8 +20480,6 @@
     "espncli/league_log.py",
     "scorebug/wire.js"
    ],
-   "sortLabel": [],
-   "sortMaximumBid": [],
    "sortMessageDate": [
     "espncli/cli.py",
     "espncli/league_log.py",
@@ -20445,7 +20487,6 @@
    ],
    "sortName": [],
    "sortOpponentVsPositionRank": [],
-   "sortOptions": [],
    "sortPercChanged": [],
    "sortPercOwned": [
     "espncli/cli.py",
@@ -20456,11 +20497,8 @@
    "sortRanks": [],
    "sortRating": [],
    "sortRatingPositional": [],
-   "sortRemainingBudget": [],
-   "sortSettings": [],
    "sortStatId": [],
-   "sortStatIdForScoringPeriodId": [],
-   "sortValue": []
+   "sortStatIdForScoringPeriodId": []
   },
   "paths": {
    "/": [],
@@ -20469,21 +20507,27 @@
    "/nflmigration/league/{}/activate": [],
    "/nflmigration/league/{}/notifyLm": [],
    "/nflmigration/member": [],
-   "/nflmigration/member/confirmEmail?email=": [],
-   "/nflmigration/member/linkEmail?email=&token=": [],
-   "/seasons/{}": [],
-   "/seasons/{}/": [],
+   "/nflmigration/member/confirmEmail": [],
+   "/nflmigration/member/linkEmail": [],
+   "/seasons/{}": [
+    "espncli/client.py",
+    "vor.py"
+   ],
    "/seasons/{}/leaguedirectory/{}": [],
-   "/seasons/{}/players": [],
-   "/seasons/{}/players/": [],
-   "/seasons/{}/players?scoringPeriodId=0": [],
-   "/seasons/{}/segments/0/leagues/{}": [],
-   "/seasons/{}/segments/0/leagues/{}/communication/": [
-    "espncli/chat.py",
+   "/seasons/{}/players": [
+    "espncli/client.py"
+   ],
+   "/seasons/{}/segments/0/leagues": [],
+   "/seasons/{}/segments/0/leagues/{}": [
+    "bin/ff",
+    "espncli/client.py",
+    "ledger.py",
+    "scorebug/worker.js"
+   ],
+   "/seasons/{}/segments/0/leagues/{}/communication": [
     "espncli/cli.py",
     "espncli/client.py",
     "espncli/league_log.py",
-    "espncli/tx.py",
     "scorebug/worker.js"
    ],
    "/seasons/{}/segments/0/leagues/{}/communication/topics": [
@@ -20491,97 +20535,40 @@
     "espncli/tx.py",
     "scorebug/worker.js"
    ],
-   "/seasons/{}/segments/0/leagues/{}/communication/topics/?source=": [
-    "espncli/chat.py",
-    "espncli/tx.py",
-    "scorebug/worker.js"
-   ],
-   "/seasons/{}/segments/0/leagues/{}/communication/topics/{}": [
-    "espncli/chat.py",
-    "espncli/tx.py",
-    "scorebug/worker.js"
-   ],
+   "/seasons/{}/segments/0/leagues/{}/communication/topics/{}": [],
    "/seasons/{}/segments/0/leagues/{}/communication/topics/{}/lastRead": [],
-   "/seasons/{}/segments/0/leagues/{}/communication/topics/{}/messages?source=": [
-    "espncli/chat.py",
+   "/seasons/{}/segments/0/leagues/{}/communication/topics/{}/messages": [
     "espncli/tx.py",
     "scorebug/worker.js"
    ],
    "/seasons/{}/segments/0/leagues/{}/communication/topics/{}/poll": [],
-   "/seasons/{}/segments/0/leagues/{}/communication/topics/{}?source=": [
-    "espncli/chat.py",
-    "espncli/tx.py",
-    "scorebug/worker.js"
-   ],
-   "/seasons/{}/segments/0/leagues/{}/communication/topics?source=": [
-    "espncli/chat.py",
-    "espncli/tx.py",
-    "scorebug/worker.js"
-   ],
-   "/seasons/{}/segments/0/leagues/{}/communication/topics{}?source=": [
-    "espncli/chat.py",
-    "espncli/tx.py",
-    "scorebug/worker.js"
-   ],
    "/seasons/{}/segments/0/leagues/{}/draftDetail": [],
    "/seasons/{}/segments/0/leagues/{}/invites": [],
    "/seasons/{}/segments/0/leagues/{}/invites/{}": [],
-   "/seasons/{}/segments/0/leagues/{}/invites/{}?memberId=&join=true": [],
-   "/seasons/{}/segments/0/leagues/{}/invites?copyLMOnInvite=&notifyUnjoined=": [],
-   "/seasons/{}/segments/0/leagues/{}/invites?memberId=&join=true": [],
    "/seasons/{}/segments/0/leagues/{}/members/{}": [],
    "/seasons/{}/segments/0/leagues/{}/members/{}/notificationSettings": [],
    "/seasons/{}/segments/0/leagues/{}/members/{}/notificationSettings/{}": [],
    "/seasons/{}/segments/0/leagues/{}/players": [
-    "bin/swap-scan",
-    "consensus.py",
-    "espncli/cli.py",
-    "espncli/client.py",
-    "ffmodel/injury.py",
     "vor.py"
    ],
-   "/seasons/{}/segments/0/leagues/{}/players/{}": [
-    "bin/swap-scan",
-    "consensus.py",
-    "ffmodel/injury.py"
-   ],
+   "/seasons/{}/segments/0/leagues/{}/players/{}": [],
    "/seasons/{}/segments/0/leagues/{}/schedule": [],
-   "/seasons/{}/segments/0/leagues/{}/settings?scoringPeriodId=0": [],
-   "/seasons/{}/segments/0/leagues/{}/teams": [
-    "consensus.py",
-    "forecast.py"
-   ],
-   "/seasons/{}/segments/0/leagues/{}/teams/{}": [
-    "consensus.py",
-    "forecast.py"
-   ],
+   "/seasons/{}/segments/0/leagues/{}/settings": [],
+   "/seasons/{}/segments/0/leagues/{}/teams": [],
+   "/seasons/{}/segments/0/leagues/{}/teams/{}": [],
    "/seasons/{}/segments/0/leagues/{}/teams/{}/draftSecurity": [],
    "/seasons/{}/segments/0/leagues/{}/teams/{}/pendingTransactions": [],
    "/seasons/{}/segments/0/leagues/{}/teams/{}/pendingTransactions/{}": [],
    "/seasons/{}/segments/0/leagues/{}/teams/{}/recommendations": [],
-   "/seasons/{}/segments/0/leagues/{}/teams/{}/recommendations?lineupScoringPeriodId=&recommendationTypeId=LINEUP&restOfWeek=": [],
-   "/seasons/{}/segments/0/leagues/{}/teams/{}?switchTeam=true": [
-    "consensus.py",
-    "forecast.py"
-   ],
-   "/seasons/{}/segments/0/leagues/{}/teams?scoringPeriodId=0": [
-    "consensus.py",
-    "forecast.py"
-   ],
-   "/seasons/{}/segments/0/leagues/{}/transactions/": [
+   "/seasons/{}/segments/0/leagues/{}/transactions": [
     "espncli/tx.py"
    ],
-   "/seasons/{}/segments/0/leagues?createAsTypeId=": [],
    "/seasons/{}/segments/0/mock": [],
    "/seasons/{}/segments/0/{}/{}": [],
    "/seasons/{}/segments/{}/leaguedefaults/{}/leaderboard": [],
    "/seasons/{}/segments/{}/leaguedefaults/{}/leaderboards/PROTEAMS/{}": [],
    "/seasons/{}/segments/{}/leagues/{}/draftDetail": [],
-   "/seasons/{}/segments/{}/leagues/{}/status": [
-    "cloud/worker.js",
-    "dashboard/server.py",
-    "scorebug/worker.js"
-   ]
+   "/seasons/{}/segments/{}/leagues/{}/status": []
   },
   "site": {
    "https://cdn.espn.com/core/nfl/boxscore?xhr=1&gameId={event}": [],
@@ -20590,24 +20577,28 @@
    "https://cdn.espn.com/core/nfl/scoreboard?xhr=1": [],
    "https://cdn.espn.com/core/nfl/standings?xhr=1": [],
    "https://lm-api-reads.fantasy.espn.com/apis/v3/games": [],
-   "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl": [
-    "bin/ff",
+   "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl": [],
+   "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}": [
     "espncli/client.py",
-    "espncli/tx.py",
-    "ledger.py",
-    "scorebug/worker.js",
     "vor.py"
    ],
-   "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}": [],
    "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}/segments/0/leaguedefaults/3?view=mSettings": [],
-   "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}?view=kona_game_state": [],
-   "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}?view=proTeamSchedules_wl": [],
+   "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}?view=kona_game_state": [
+    "espncli/client.py",
+    "vor.py"
+   ],
+   "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}?view=proTeamSchedules_wl": [
+    "espncli/client.py",
+    "vor.py"
+   ],
    "https://now.core.api.espn.com/v1/sports/news?limit=3&sport=football&league=nfl": [],
    "https://partners.api.espn.com/v2/sports/football/nfl/athletes?limit=3": [],
    "https://partners.api.espn.com/v2/sports/football/nfl/events?limit=3": [],
    "https://sportscenter.api.espn.com/apis/v1/events?sport=football&league=nfl": [],
    "{web}/common/v3/search?query=chiefs&limit=3": [],
-   "{web}/common/v3/sports/football/nfl/athletes/{athlete}": [],
+   "{web}/common/v3/sports/football/nfl/athletes/{athlete}": [
+    "scorebug/snapshot.py"
+   ],
    "{web}/common/v3/sports/football/nfl/athletes/{athlete}/bio": [],
    "{web}/common/v3/sports/football/nfl/athletes/{athlete}/gamelog": [],
    "{web}/common/v3/sports/football/nfl/athletes/{athlete}/overview": [],
@@ -20635,6 +20626,7 @@
    "{web}/site/v2/sports/football/nfl/odds": [],
    "{web}/site/v2/sports/football/nfl/scoreboard": [
     "espncli/cli.py",
+    "ffmodel/props.py",
     "promo_data.py",
     "scorebug/worker.js"
    ],
@@ -20689,8 +20681,6 @@
    "mDraftDetail": [
     "espncli/cli.py"
    ],
-   "mEp0": [],
-   "mHelper": [],
    "mInvited": [],
    "mKeeperRosters": [],
    "mLiveScoring": [],
@@ -20717,7 +20707,6 @@
    "mMatchupScoreLite": [],
    "mMembers": [],
    "mNav": [],
-   "mParticle": [],
    "mPendingTransactions": [
     "bin/roster-watch",
     "espncli/cli.py",
@@ -20730,9 +20719,6 @@
    "mPositionalRatings": [],
    "mPositionalRatingsStats": [],
    "mProjectedPlayoffMatchups": [],
-   "mProp": [],
-   "mProps": [],
-   "mPzO": [],
    "mRoster": [
     "bin/ff",
     "bin/playoff-scan",
@@ -20860,8 +20846,6 @@
   "kona_sharer_league",
   "mBoxscore",
   "mDraftDetail",
-  "mEp0",
-  "mHelper",
   "mInvited",
   "mKeeperRosters",
   "mLiveScoring",
@@ -20870,14 +20854,10 @@
   "mMatchupScoreLite",
   "mMembers",
   "mNav",
-  "mParticle",
   "mPendingTransactions",
   "mPositionalRatings",
   "mPositionalRatingsStats",
   "mProjectedPlayoffMatchups",
-  "mProp",
-  "mProps",
-  "mPzO",
   "mRoster",
   "mRosterPreGame",
   "mRosterRecommends",

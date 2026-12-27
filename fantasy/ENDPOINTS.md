@@ -6,11 +6,11 @@ ESPN publishes no documentation. Thus each list comes from an ESPN artifact, and
 | Surface | Source of the list | In the catalog | Used by this repo |
 | --- | --- | --- | --- |
 | Fantasy league views | the web app's scripts (build `39d8c12d1154-1.538`, 83 football pages), each name sent to ESPN | 44 | 15 |
-| Fantasy path templates | the same scripts | 55 | 16 |
-| X-Fantasy-Filter keys | the same scripts | 85 | 12 |
+| Fantasy path templates | the same scripts | 42 | 8 |
+| X-Fantasy-Filter keys | the same scripts | 56 | 12 |
 | Core API v2 | `https://sports.core.api.espn.com/v2/application.wadl` | 409 GET routes | 2 |
-| Core API v3 | `https://sports.core.api.espn.com/v3/application.wadl` | 94 GET routes | 1 |
-| Site, CDN, news and partner hosts | no list exists: 56 candidates, one GET each | 49 answer | 4 |
+| Core API v3 | `https://sports.core.api.espn.com/v3/application.wadl` | 94 GET routes | 0 |
+| Site, CDN, news and partner hosts | no list exists: 56 candidates, one GET each | 51 answer | 7 |
 
 ## Fantasy league views
 
@@ -65,113 +65,90 @@ The sizes are one read of the league in the credential file on 2026-12-26, plain
 | `modular` | 1.5 kB | 0.7 kB | draftDetail |  |
 | `kona_sharer_league` | 0.4 kB | 0.3 kB | invited |  |
 
-Names in the scripts that the league root ignores (they belong to a different path, or they are not views): `kona_nflFanLeaderboardPreview`, `mEp0`, `mHelper`, `mParticle`, `mProp`, `mProps`, `mPzO`.
+An empty `Adds` cell, or a cell with `teams[].name` only, shows a view that gave no data at the league root
+in this read. Such a view needs a filter, a different path, or a league state that did not occur
+(for example a pending trade).
+
+Names that the league root ignores: `kona_nflFanLeaderboardPreview`.
 
 ## Fantasy path templates
 
 Paths are relative to `{reads}`. The web app sends reads to `lm-api-reads`, writes to `lm-api-writes` and chat
 to `lm-api-communication`. The scripts do not give the HTTP method of a path.
 
-| Path | Used by |
-| --- | --- |
-| `/` |  |
-| `/leagueHistory/{}` |  |
-| `/member/confirmToken` |  |
-| `/nflmigration/league/{}/activate` |  |
-| `/nflmigration/league/{}/notifyLm` |  |
-| `/nflmigration/member` |  |
-| `/nflmigration/member/confirmEmail?email=` |  |
-| `/nflmigration/member/linkEmail?email=&token=` |  |
-| `/seasons/{}` |  |
-| `/seasons/{}/` |  |
-| `/seasons/{}/leaguedirectory/{}` |  |
-| `/seasons/{}/players` |  |
-| `/seasons/{}/players/` |  |
-| `/seasons/{}/players?scoringPeriodId=0` |  |
-| `/seasons/{}/segments/0/leagues/{}` |  |
-| `/seasons/{}/segments/0/leagues/{}/communication/` | chat.py, cli.py, client.py, league_log.py (+2) |
-| `/seasons/{}/segments/0/leagues/{}/communication/topics` | chat.py, tx.py, scorebug/worker.js |
-| `/seasons/{}/segments/0/leagues/{}/communication/topics/?source=` | chat.py, tx.py, scorebug/worker.js |
-| `/seasons/{}/segments/0/leagues/{}/communication/topics/{}` | chat.py, tx.py, scorebug/worker.js |
-| `/seasons/{}/segments/0/leagues/{}/communication/topics/{}/lastRead` |  |
-| `/seasons/{}/segments/0/leagues/{}/communication/topics/{}/messages?source=` | chat.py, tx.py, scorebug/worker.js |
-| `/seasons/{}/segments/0/leagues/{}/communication/topics/{}/poll` |  |
-| `/seasons/{}/segments/0/leagues/{}/communication/topics/{}?source=` | chat.py, tx.py, scorebug/worker.js |
-| `/seasons/{}/segments/0/leagues/{}/communication/topics?source=` | chat.py, tx.py, scorebug/worker.js |
-| `/seasons/{}/segments/0/leagues/{}/communication/topics{}?source=` | chat.py, tx.py, scorebug/worker.js |
-| `/seasons/{}/segments/0/leagues/{}/draftDetail` |  |
-| `/seasons/{}/segments/0/leagues/{}/invites` |  |
-| `/seasons/{}/segments/0/leagues/{}/invites/{}` |  |
-| `/seasons/{}/segments/0/leagues/{}/invites/{}?memberId=&join=true` |  |
-| `/seasons/{}/segments/0/leagues/{}/invites?copyLMOnInvite=&notifyUnjoined=` |  |
-| `/seasons/{}/segments/0/leagues/{}/invites?memberId=&join=true` |  |
-| `/seasons/{}/segments/0/leagues/{}/members/{}` |  |
-| `/seasons/{}/segments/0/leagues/{}/members/{}/notificationSettings` |  |
-| `/seasons/{}/segments/0/leagues/{}/members/{}/notificationSettings/{}` |  |
-| `/seasons/{}/segments/0/leagues/{}/players` | swap-scan, consensus.py, cli.py, client.py (+2) |
-| `/seasons/{}/segments/0/leagues/{}/players/{}` | swap-scan, consensus.py, ffmodel/injury.py |
-| `/seasons/{}/segments/0/leagues/{}/schedule` |  |
-| `/seasons/{}/segments/0/leagues/{}/settings?scoringPeriodId=0` |  |
-| `/seasons/{}/segments/0/leagues/{}/teams` | consensus.py, forecast.py |
-| `/seasons/{}/segments/0/leagues/{}/teams/{}` | consensus.py, forecast.py |
-| `/seasons/{}/segments/0/leagues/{}/teams/{}/draftSecurity` |  |
-| `/seasons/{}/segments/0/leagues/{}/teams/{}/pendingTransactions` |  |
-| `/seasons/{}/segments/0/leagues/{}/teams/{}/pendingTransactions/{}` |  |
-| `/seasons/{}/segments/0/leagues/{}/teams/{}/recommendations` |  |
-| `/seasons/{}/segments/0/leagues/{}/teams/{}/recommendations?lineupScoringPeriodId=&recommendationTypeId=LINEUP&restOfWeek=` |  |
-| `/seasons/{}/segments/0/leagues/{}/teams/{}?switchTeam=true` | consensus.py, forecast.py |
-| `/seasons/{}/segments/0/leagues/{}/teams?scoringPeriodId=0` | consensus.py, forecast.py |
-| `/seasons/{}/segments/0/leagues/{}/transactions/` | tx.py |
-| `/seasons/{}/segments/0/leagues?createAsTypeId=` |  |
-| `/seasons/{}/segments/0/mock` |  |
-| `/seasons/{}/segments/0/{}/{}` |  |
-| `/seasons/{}/segments/{}/leaguedefaults/{}/leaderboard` |  |
-| `/seasons/{}/segments/{}/leaguedefaults/{}/leaderboards/PROTEAMS/{}` |  |
-| `/seasons/{}/segments/{}/leagues/{}/draftDetail` |  |
-| `/seasons/{}/segments/{}/leagues/{}/status` | cloud/worker.js, dashboard/server.py, scorebug/worker.js |
+| Path | Query names in the app | Used by |
+| --- | --- | --- |
+| `/` |  |  |
+| `/leagueHistory/{}` |  |  |
+| `/member/confirmToken` |  |  |
+| `/nflmigration/league/{}/activate` |  |  |
+| `/nflmigration/league/{}/notifyLm` |  |  |
+| `/nflmigration/member` |  |  |
+| `/nflmigration/member/confirmEmail` | email |  |
+| `/nflmigration/member/linkEmail` | email, token |  |
+| `/seasons/{}` |  | client.py, vor.py |
+| `/seasons/{}/leaguedirectory/{}` |  |  |
+| `/seasons/{}/players` | scoringPeriodId | client.py |
+| `/seasons/{}/segments/0/leagues` | createAsTypeId |  |
+| `/seasons/{}/segments/0/leagues/{}` |  | ff, client.py, ledger.py, scorebug/worker.js |
+| `/seasons/{}/segments/0/leagues/{}/communication` |  | cli.py, client.py, league_log.py, scorebug/worker.js |
+| `/seasons/{}/segments/0/leagues/{}/communication/topics` | source | chat.py, tx.py, scorebug/worker.js |
+| `/seasons/{}/segments/0/leagues/{}/communication/topics/{}` | source |  |
+| `/seasons/{}/segments/0/leagues/{}/communication/topics/{}/lastRead` |  |  |
+| `/seasons/{}/segments/0/leagues/{}/communication/topics/{}/messages` | source | tx.py, scorebug/worker.js |
+| `/seasons/{}/segments/0/leagues/{}/communication/topics/{}/poll` |  |  |
+| `/seasons/{}/segments/0/leagues/{}/draftDetail` |  |  |
+| `/seasons/{}/segments/0/leagues/{}/invites` | copyLMOnInvite, join, memberId, notifyUnjoined |  |
+| `/seasons/{}/segments/0/leagues/{}/invites/{}` | join, memberId |  |
+| `/seasons/{}/segments/0/leagues/{}/members/{}` |  |  |
+| `/seasons/{}/segments/0/leagues/{}/members/{}/notificationSettings` |  |  |
+| `/seasons/{}/segments/0/leagues/{}/members/{}/notificationSettings/{}` |  |  |
+| `/seasons/{}/segments/0/leagues/{}/players` |  | vor.py |
+| `/seasons/{}/segments/0/leagues/{}/players/{}` |  |  |
+| `/seasons/{}/segments/0/leagues/{}/schedule` |  |  |
+| `/seasons/{}/segments/0/leagues/{}/settings` | scoringPeriodId |  |
+| `/seasons/{}/segments/0/leagues/{}/teams` | scoringPeriodId |  |
+| `/seasons/{}/segments/0/leagues/{}/teams/{}` | switchTeam |  |
+| `/seasons/{}/segments/0/leagues/{}/teams/{}/draftSecurity` |  |  |
+| `/seasons/{}/segments/0/leagues/{}/teams/{}/pendingTransactions` |  |  |
+| `/seasons/{}/segments/0/leagues/{}/teams/{}/pendingTransactions/{}` |  |  |
+| `/seasons/{}/segments/0/leagues/{}/teams/{}/recommendations` | lineupScoringPeriodId, recommendationTypeId, restOfWeek |  |
+| `/seasons/{}/segments/0/leagues/{}/transactions` |  | tx.py |
+| `/seasons/{}/segments/0/mock` |  |  |
+| `/seasons/{}/segments/0/{}/{}` |  |  |
+| `/seasons/{}/segments/{}/leaguedefaults/{}/leaderboard` |  |  |
+| `/seasons/{}/segments/{}/leaguedefaults/{}/leaderboards/PROTEAMS/{}` |  |  |
+| `/seasons/{}/segments/{}/leagues/{}/draftDetail` |  |  |
+| `/seasons/{}/segments/{}/leagues/{}/status` |  |  |
 
 ## X-Fantasy-Filter keys
 
-Keys that the web app puts in the `X-Fantasy-Filter` header. ESPN applies a key only on some paths: the
-`players` keys trim `kona_player_info` and do nothing on `mRoster`.
+Keys that the web app puts in an `X-Fantasy-Filter` object, and each key that this repo sends. The app builds
+some keys in forms that the tool does not read, so the list is not complete. ESPN applies a key only on some
+paths: the `players` keys trim `kona_player_info` and do nothing on `mRoster`.
 
 | Key | Used by |
 | --- | --- |
 | `filterActive` | client.py |
-| `filterCommunication` |  |
 | `filterCurrentMatchupPeriod` |  |
 | `filterDateRange` |  |
 | `filterDroppable` |  |
-| `filterDroppedByEliminatedTeam` |  |
-| `filterElem` |  |
-| `filterExcludeIds` |  |
 | `filterExcludeMessageTypeIds` |  |
 | `filterExternalIds` |  |
-| `filterId` |  |
 | `filterIds` | client.py, scorebug/worker.js |
 | `filterIncludeMessageTypeIds` | cli.py, league_log.py, scorebug/wire.js |
-| `filterInjured` |  |
-| `filterManager` |  |
 | `filterMatchupPeriodIds` |  |
 | `filterMessageToAndFromIds` |  |
 | `filterName` |  |
-| `filterOptions` |  |
-| `filterPlayer` |  |
-| `filterPlaying` |  |
 | `filterPositionIds` |  |
 | `filterProTeamIds` |  |
-| `filterProps` |  |
 | `filterRanksForRankTypes` |  |
 | `filterRanksForScoringPeriodIds` |  |
 | `filterRanksForSlotIds` |  |
 | `filterRanksForSourceIds` |  |
 | `filterRanksForSplitTypeIds` |  |
-| `filterScoringType` |  |
 | `filterSlotIds` | cli.py |
-| `filterStat` |  |
 | `filterStatCorrectionsForScoringPeriodId` |  |
-| `filterStatMaximum` |  |
-| `filterStatMinimum` |  |
 | `filterStatsForContainerIds` |  |
 | `filterStatsForCurrentSeasonScoringPeriodId` |  |
 | `filterStatsForExternalIds` |  |
@@ -182,13 +159,9 @@ Keys that the web app puts in the `X-Fantasy-Filter` header. ESPN applies a key 
 | `filterStatus` | cli.py |
 | `filterTargetIds` |  |
 | `filterType` | cli.py, league_log.py, scorebug/wire.js |
-| `filterUniqueShapes` |  |
-| `filterWeeklyProjectedStats` |  |
-| `filterWithNewerThan` |  |
 | `limitPerMessageSet` | cli.py, league_log.py, scorebug/wire.js |
 | `sortAdp` |  |
 | `sortAdpPerc` |  |
-| `sortAndAddSlots` |  |
 | `sortAppliedStatAverage` |  |
 | `sortAppliedStatTotal` |  |
 | `sortAppliedStatTotalForLastScoringPeriodId` |  |
@@ -197,19 +170,12 @@ Keys that the web app puts in the `X-Fantasy-Filter` header. ESPN applies a key 
 | `sortAverageAuction` |  |
 | `sortAverageAuctionPerc` |  |
 | `sortAverageStatId` |  |
-| `sortAverageValue` |  |
-| `sortBye` |  |
-| `sortColumn` |  |
 | `sortDate` |  |
-| `sortDefault` |  |
 | `sortDraftRanks` | vor.py |
 | `sortFor` | cli.py, league_log.py, scorebug/wire.js |
-| `sortLabel` |  |
-| `sortMaximumBid` |  |
 | `sortMessageDate` | cli.py, league_log.py, scorebug/wire.js |
 | `sortName` |  |
 | `sortOpponentVsPositionRank` |  |
-| `sortOptions` |  |
 | `sortPercChanged` |  |
 | `sortPercOwned` | cli.py, ledger.py |
 | `sortPercStarted` |  |
@@ -217,22 +183,19 @@ Keys that the web app puts in the `X-Fantasy-Filter` header. ESPN applies a key 
 | `sortRanks` |  |
 | `sortRating` |  |
 | `sortRatingPositional` |  |
-| `sortRemainingBudget` |  |
-| `sortSettings` |  |
 | `sortStatId` |  |
 | `sortStatIdForScoringPeriodId` |  |
-| `sortValue` |  |
 
 ## Site, CDN, news and partner hosts
 
 `{web}` is `https://site.web.api.espn.com/apis`. These hosts publish no route list, so this table holds only
-the candidates that the tool sent. A status other than 200 is recorded, not hidden.
+the candidates that the tool sent. A candidate with a status other than 200 stays in the table.
 
 | Route | Status | Plain | Gzip | Top-level keys | Used by |
 | --- | ---: | ---: | ---: | --- | --- |
-| `{web}/site/v2/sports/football/nfl/scoreboard` | 200 | 279.8 kB | 25.0 kB | events, leagues, provider, season, week | cli.py, promo_data.py, scorebug/worker.js |
+| `{web}/site/v2/sports/football/nfl/scoreboard` | 200 | 279.8 kB | 25.0 kB | events, leagues, provider, season, week | cli.py, ffmodel/props.py, promo_data.py, scorebug/worker.js |
 | `{web}/site/v2/sports/football/nfl/scoreboard/{event}` | 200 | 17.7 kB | 3.4 kB | competitions, date, id, links, name, season |  |
-| `{web}/site/v2/sports/football/nfl/summary?event={event}` | 200 | 119.7 kB | 17.9 kB | againstTheSpread, article, boxscore, broadcasts, format, gameInfo |  |
+| `{web}/site/v2/sports/football/nfl/summary?event={event}` | 200 | 119.7 kB | 17.8 kB | againstTheSpread, article, boxscore, broadcasts, format, gameInfo |  |
 | `{web}/site/v2/sports/football/nfl/teams` | 200 | 148.8 kB | 7.5 kB | sports |  |
 | `{web}/site/v2/sports/football/nfl/teams/12` | 200 | 21.5 kB | 2.7 kB | team |  |
 | `{web}/site/v2/sports/football/nfl/teams/12/roster` | 200 | 375.4 kB | 28.2 kB | athletes, coach, season, status, team, timestamp |  |
@@ -240,7 +203,7 @@ the candidates that the tool sent. A status other than 200 is recorded, not hidd
 | `{web}/site/v2/sports/football/nfl/teams/12/statistics` | 200 | 88.4 kB | 12.6 kB | requestedSeason, results, season, status, team |  |
 | `{web}/site/v2/sports/football/nfl/teams/12/depthcharts` | 200 | 239.6 kB | 14.3 kB | depthchart, season, status, team, timestamp |  |
 | `{web}/site/v2/sports/football/nfl/news` | 200 | 26.9 kB | 4.4 kB | articles, header, link |  |
-| `{web}/site/v2/sports/football/nfl/injuries` | 200 | 8.79 MB | 359.5 kB | injuries, season, status, timestamp | client.py |
+| `{web}/site/v2/sports/football/nfl/injuries` | 200 | 8.78 MB | 359.2 kB | injuries, season, status, timestamp | client.py |
 | `{web}/site/v2/sports/football/nfl/transactions` | 200 | 102.5 kB | 6.1 kB | count, pageCount, pageIndex, pageSize, requestedYear, season |  |
 | `{web}/site/v2/sports/football/nfl/draft` | 200 | 16.3 kB | 2.6 kB | displayName, picks, positions, rounds, shortDisplayName, status |  |
 | `{web}/site/v2/sports/football/nfl/groups` | 200 | 215.3 kB | 8.8 kB | groups, status |  |
@@ -254,7 +217,7 @@ the candidates that the tool sent. A status other than 200 is recorded, not hidd
 | `{web}/v2/scoreboard/header?sport=football&league=nfl` | 200 | 299.6 kB | 24.8 kB | sports |  |
 | `{web}/site/v3/sports/football/nfl/leaders` | 200 | 2.46 MB | 82.5 kB | currentSeason, leaders, league, requestedSeason |  |
 | `{web}/site/v3/sports/football/nfl/teamleaders` | 200 | 368.0 kB | 16.4 kB | currentSeason, requestedSeason, teamLeaders |  |
-| `{web}/common/v3/sports/football/nfl/athletes/{athlete}` | 200 | 118.8 kB | 11.2 kB | athlete, league, links, playerSwitcher, quicklinks, season |  |
+| `{web}/common/v3/sports/football/nfl/athletes/{athlete}` | 200 | 118.8 kB | 11.2 kB | athlete, league, links, playerSwitcher, quicklinks, season | scorebug/snapshot.py |
 | `{web}/common/v3/sports/football/nfl/athletes/{athlete}/gamelog` | 200 | 136.2 kB | 5.9 kB | categories, displayNames, events, filters, glossary, labels |  |
 | `{web}/common/v3/sports/football/nfl/athletes/{athlete}/overview` | 200 | 189.0 kB | 19.9 kB | fantasy, gameLog, news, nextGame, rotowire, statistics |  |
 | `{web}/common/v3/sports/football/nfl/athletes/{athlete}/splits` | 200 | 9.4 kB | 2.0 kB | categories, descriptions, displayName, displayNames, filters, labels |  |
@@ -272,19 +235,19 @@ the candidates that the tool sent. A status other than 200 is recorded, not hidd
 | `{web}/site/v2/sundaynightfootball` | 200 | 176.0 kB | 16.9 kB | events, leagues, provider, season |  |
 | `{web}/site/v2/thursdaynightfootball` | 200 | 144.5 kB | 14.8 kB | events, leagues, provider, season |  |
 | `https://cdn.espn.com/core/nfl/scoreboard?xhr=1` | 200 | 507.6 kB | 51.9 kB | ads, analytics, content, meta, news, nowFeed |  |
-| `https://cdn.espn.com/core/nfl/schedule?xhr=1` | 202 | 0.0 kB | 0.0 kB |  |  |
-| `https://cdn.espn.com/core/nfl/standings?xhr=1` | 202 | 0.0 kB | 0.0 kB |  |  |
+| `https://cdn.espn.com/core/nfl/schedule?xhr=1` | 200 | 314.7 kB | 29.9 kB | ads, analytics, content, meta, nowFeedSupported, sport |  |
+| `https://cdn.espn.com/core/nfl/standings?xhr=1` | 200 | 2.75 MB | 473.6 kB | ads, analytics, content, meta, nowFeedSupported, sport |  |
 | `https://cdn.espn.com/core/nfl/playbyplay?xhr=1&gameId={event}` | 200 | 103.9 kB | 15.4 kB | __gamepackage__, ads, analytics, content, customNav, customStyleSheet |  |
 | `https://cdn.espn.com/core/nfl/boxscore?xhr=1&gameId={event}` | 202 | 0.0 kB | 0.0 kB |  |  |
-| `https://now.core.api.espn.com/v1/sports/news?limit=3&sport=football&league=nfl` | 200 | 88.4 kB | 21.0 kB | breakingNews, headlines, resultsCount, resultsLimit, resultsOffset, status |  |
+| `https://now.core.api.espn.com/v1/sports/news?limit=3&sport=football&league=nfl` | 200 | 88.3 kB | 20.9 kB | breakingNews, headlines, resultsCount, resultsLimit, resultsOffset, status |  |
 | `https://partners.api.espn.com/v2/sports/football/nfl/events?limit=3` | 200 | 5.2 kB | 1.0 kB | count, events, pageCount, pageIndex, pageSize |  |
 | `https://partners.api.espn.com/v2/sports/football/nfl/athletes?limit=3` | 200 | 1.2 kB | 0.5 kB | athletes, count, pageCount, pageIndex, pageSize |  |
 | `https://sportscenter.api.espn.com/apis/v1/events?sport=football&league=nfl` | 200 | 46.2 kB | 5.7 kB | content, productAPIURL |  |
 | `https://lm-api-reads.fantasy.espn.com/apis/v3/games` | 200 | 2.0 kB | 0.4 kB | list of 5 |  |
-| `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl` | 200 | 0.4 kB | 0.2 kB | abbrev, active, currentSeason, currentSeasonId, display, displayOrder | ff, client.py, tx.py, ledger.py (+2) |
-| `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}` | 200 | 0.2 kB | 0.2 kB | abbrev, active, currentScoringPeriod, display, displayOrder, endDate |  |
-| `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}?view=kona_game_state` | 200 | 9.3 kB | 2.8 kB | currentScoringPeriod, settings |  |
-| `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}?view=proTeamSchedules_wl` | 200 | 108.8 kB | 10.6 kB | display, settings |  |
+| `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl` | 200 | 0.4 kB | 0.2 kB | abbrev, active, currentSeason, currentSeasonId, display, displayOrder |  |
+| `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}` | 200 | 0.2 kB | 0.2 kB | abbrev, active, currentScoringPeriod, display, displayOrder, endDate | client.py, vor.py |
+| `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}?view=kona_game_state` | 200 | 9.3 kB | 2.8 kB | currentScoringPeriod, settings | client.py, vor.py |
+| `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}?view=proTeamSchedules_wl` | 200 | 108.8 kB | 10.6 kB | display, settings | client.py, vor.py |
 | `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}/segments/0/leaguedefaults/3?view=mSettings` | 200 | 8.2 kB | 1.7 kB | gameId, id, scoringPeriodId, seasonId, segmentId, settings |  |
 
 ## Core API v2
@@ -757,7 +720,7 @@ Each GET route in `https://sports.core.api.espn.com/v3/application.wadl`. `L` is
 | `L/injuries` |  |
 | `L/marquee-athletes/{product}` |  |
 | `L/media` |  |
-| `L/odds` | ffmodel/props.py |
+| `L/odds` |  |
 | `L/powerindex` |  |
 | `L/predictions` |  |
 | `L/qbr` |  |

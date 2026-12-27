@@ -40,6 +40,7 @@ import argparse
 import gzip
 import json
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -60,19 +61,44 @@ CORE = "https://sports.core.api.espn.com"
 WEB = "https://site.web.api.espn.com/apis"
 APP = "https://fantasy.espn.com/football/league?leagueId=1"  # any league id serves the same app shell
 NS = "{http://wadl.dev.java.net/2009/02}"
-VIEW_NAME = re.compile(r"\b(kona_[A-Za-z_0-9]+|m[A-Z][a-z][A-Za-z0-9]+|[A-Za-z]+_wl|modular)\b")
-FILTER_KEY = re.compile(r"\b(filter[A-Z][A-Za-z0-9]+|sort[A-Z][A-Za-z0-9]+|limitPerMessageSet)\b")
-# Views that ESPN answers but the web app does not name (the phone app and
-# older clients use them). Found with --probe on 2026-12-26.
+# A view name in the scripts is a quoted string or a `view=` value. A bare
+# word of the same shape (`e.mProps`) is a minified identifier.
+_VIEW = r"(kona_[A-Za-z_0-9]+|m[A-Z][a-z][A-Za-z0-9]+|[A-Za-z]+_wl|modular)"
+VIEW_NAME = re.compile(rf"""["'`]{_VIEW}["'`]|[?&]view={_VIEW}\b""")
+# Names from community clients (cwendt94/espn-api and others) that the web
+# app's scripts can lack. The probe confirms each one.
 EXTRA_VIEWS = ("mTopPerformers", "mMembers", "mBoxscore", "mLiveScoring", "mSchedule", "mStandings",
                "kona_league_communication", "kona_league_messageboard")
-# UI words that the app passes to X-Fantasy-Filter helpers but ESPN does not read.
-NOT_FILTERS = {"filterAndGroupItems", "filterBy", "filterDisplay", "filterDrms", "filterDropdowns", "filterFavoritesByType",
-               "filterFavs", "filterFormatItem", "filterItem", "filterLabel", "filterLeague", "filterNot", "filterNull",
-               "filterParams", "filterRes", "filterSize", "filterUnits", "filterFantasyTeams", "sortActions", "sortAsc",
-               "sortAscending", "sortBy", "sortChecked", "sortContributors", "sortDirection", "sortEnabled", "sortFantasy",
-               "sortGlobal", "sortId", "sortIndex", "sortLeagues", "sortPlayers", "sortPriority", "sortProviders",
-               "sortSubscriptions", "sortTeams", "sortToggle", "sortValues"}
+# The forms in which the scripts build an X-Fantasy-Filter object. A name of
+# the same shape in none of these forms is a UI word (`sortColumn`, `filterElem`).
+_KEY = r"((?:filter|sort)[A-Z][A-Za-z0-9]*|limitPerMessageSet)"
+_SUB = r"(?:value|sortPriority|sortAsc|additionalValue)\b"
+FILTER_FORMS = tuple(re.compile(p) for p in (
+    rf"\b{_KEY}\s*:\s*\{{\s*{_SUB}",                        # key:{value:...}
+    rf"\b{_KEY}\s*:\s*[^,{{}}]{{0,60}}\?\s*\{{\s*{_SUB}",    # key:test?{value:...}:null
+    rf"[.\[]\"?{_KEY}\"?\]?\s*=\s*\{{\s*{_SUB}",             # x.key={value:...}
+    rf"case\s*\"{_KEY}\"",                                   # the switch that builds a sort
+    rf"typeSort\s*:\s*\"{_KEY}\"",                           # the sort key of a table column
+))
+KEY_LIST = re.compile(r"\[((?:\"(?:filter|sort)[A-Z][A-Za-z0-9]*\",?){3,})\]")   # the app's own lists of key names
+FILTER_WORD = re.compile(rf"\b{_KEY}\b")
+SUB_KEYS = {"sortAsc", "sortPriority"}
+
+# ---- how our code writes an ESPN URL ----------------------------------------
+FFL_HOSTS = re.compile(r"https://(?:lm-api-(?:reads|writes|communication)\.)?fantasy\.espn\.com/apis/v3/games/ffl")
+LEAGUE = "FFL:/seasons/{}/segments/0/leagues/{}"
+CONST = re.compile(r"""^[ \t]*(?:const\s+|let\s+|var\s+)?([A-Za-z_]\w*)\s*=\s*(["'])(https://[^"'\s]+)\2;?[ \t]*(?:#.*|//.*)?$""", re.M)
+# The forms in which our code gives a path to a helper that adds the rest of
+# the URL. A new helper needs a row here, or the catalog does not see its calls.
+HELPER_FORMS = (
+    (re.compile(r"""\.public\(\s*[fF]?(["'])/?"""), r"(\1" + WEB + "/"),                             # Espn.public("site/v2/...")
+    (re.compile(r"""\bpath\s*(?::\s*str\s*)?=\s*[fF]?(["'`])(?=/|\1)"""), r"=\1" + LEAGUE),            # league(path="/..."), _post(path=...)
+    (re.compile(r"""\b[A-Z_]*_PATH\s*=\s*[fF]?(["'])(?=/)"""), r"=\1" + LEAGUE),                     # TOPICS_PATH = "/..."
+    (re.compile(r"""\bespn(?:Get|Post)\(\s*\w+\s*,\s*\w+\s*,\s*(["'`])(?=/)"""), r"(\1" + LEAGUE),    # the Workers' helpers
+)
+FIELD = r"\$?\{[^{}]*\}"                          # an f-string field or a `${}` field
+HOLE = rf"(?:{FIELD}|[A-Za-z0-9_.\-]+)"             # a core or site parameter can also be a literal word (`football`)
+HOLE_ID = rf"(?:{FIELD}|\d+)"                       # a fantasy parameter is an id
 
 N = "site/v2/sports/football/nfl"
 A = "common/v3/sports/football/nfl"
@@ -209,14 +235,30 @@ def web_app() -> dict:
         texts.append(script(f"{base}{build_dir}/page/{p}", p.replace("/", "_")))
         print(f"\r  fantasy app build {build}: page script {i}/{len(pages)}", end="", file=sys.stderr, flush=True)
     print(file=sys.stderr)
-    views, filters, paths = set(), set(), set()
-    for t in texts:
-        views.update(VIEW_NAME.findall(t))
-        filters.update(FILTER_KEY.findall(t))
-        paths.update(path_templates(t))
+    found = read_scripts(texts)
     hosts = sorted(set(re.findall(r'"https://(lm-api-[a-z]+)\."', texts[0])))
-    return {"build": build, "pages": [p[len("football/"):-3] for p in pages], "views": sorted(views),
-            "filters": sorted(filters - NOT_FILTERS), "paths": sorted(paths), "hosts": hosts}
+    return {"build": build, "pages": [p[len("football/"):-3] for p in pages], "hosts": hosts, **found}
+
+
+def read_scripts(texts: list[str]) -> dict:
+    """The view names, the filter keys and the path templates in the app's scripts.
+    `filter_words` holds each name of a filter key's shape that is in no filter form."""
+    views, keys, words = set(), set(), set()
+    paths: dict[str, set[str]] = {}
+    for t in texts:
+        views.update(a or b for a, b in VIEW_NAME.findall(t))
+        for rx in FILTER_FORMS:
+            keys.update(rx.findall(t))
+        for names in KEY_LIST.findall(t):
+            keys.update(re.findall(r'"([A-Za-z0-9]+)"', names))
+        words.update(FILTER_WORD.findall(t))
+        for raw in path_templates(t):
+            path, _, query = raw.partition("?")
+            path = re.sub(r"(?<!/)\{\}", "", path).rstrip("/") or "/"     # `topics{}` is an optional suffix on a segment
+            paths.setdefault(path, set()).update(re.findall(r"([A-Za-z_]\w*)=", query))
+    keys -= SUB_KEYS
+    return {"views": sorted(views), "filters": sorted(keys), "filter_words": sorted(words - keys - SUB_KEYS),
+            "paths": {p: sorted(q) for p, q in sorted(paths.items())}}
 
 
 # ---- site and the other hosts with no route list ----------------------------
@@ -296,66 +338,82 @@ def probe(names: list[str]) -> dict[str, dict]:
 
 # ---- our code ---------------------------------------------------------------
 
+def resolved(text: str) -> str:
+    """Source text with each ESPN URL written in full, so that one rule finds
+    a route. Adjacent string literals become one, the value of a URL constant
+    replaces its name, a path that goes to a helper gets the helper's prefix,
+    and each fantasy host becomes `FFL:`. The line that defines a constant is
+    removed: a definition is not a request."""
+    text = re.sub(r"""(["'])\s*\n\s*[fFrR]{0,2}\1""", "", text)
+    consts = {m.group(1): m.group(3) for m in CONST.finditer(text)}
+    text = CONST.sub("", text)
+    for name, url in consts.items():
+        text = re.sub(r"\$?\{" + re.escape(name) + r"\}", lambda _m, u=url: u, text)
+        if name.isupper():
+            text = re.sub(r"\b" + re.escape(name) + r"\b(?=\.format\(|\s*\+)", lambda _m, u=url: f'"{u}"', text)
+    text = re.sub(r"""(["'])\s*\+\s*[fF]?\1""", "", text)
+    for rx, prefix in HELPER_FORMS:
+        text = rx.sub(prefix, text)
+    return FFL_HOSTS.sub("FFL:", text.replace("https://site.api.espn.com/apis", WEB))
+
+
+def route_rx(url: str) -> re.Pattern[str]:
+    """A regex that finds one route in resolved source text. A `{name}` or a
+    number in the route matches one template field, or one literal segment
+    (an id in a fantasy route, a word in a core or site route). The route
+    must end where the URL ends: `/communication` does not match
+    `/communication/topics`. The league root can also end at a field, which is
+    how a helper adds a path to it (`.../leagues/{id}{path}`)."""
+    head = FFL_HOSTS.sub("FFL:", url.replace("{web}", WEB)).partition("?")[0]
+    m = re.match(r"(https://[^/]+|FFL:)(.*)", head)
+    if not m:
+        raise ValueError(f"not an ESPN route: {url}")
+    parts = [p for p in m.group(2).split("/") if p]
+    hole = HOLE_ID if m.group(1) == "FFL:" else HOLE
+    body = "".join("/" + (hole if ("{" in p or p.isdigit()) else re.escape(p)) for p in parts)
+    end = r"(?=[?\"'`]|\$?\{)" if head.endswith("/leagues/{}") else r"/?(?=[?\"'`#\s]|$)"
+    return re.compile(re.escape(m.group(1)) + body + end)
+
+
 def sources() -> dict[str, str]:
-    """The text of each program file under fantasy/, without this tool, tests, research and caches."""
+    """The resolved text of each program file under fantasy/ that git tracks
+    or can add, without this tool, the tests and the research folder."""
+    listed = subprocess.run(["git", "-C", str(FANTASY), "ls-files", "-co", "--exclude-standard", "-z"],
+                            capture_output=True, text=True, timeout=60, check=False).stdout.split("\0")
     out = {}
-    for f in sorted(FANTASY.rglob("*")):
-        rel = f.relative_to(FANTASY).as_posix()
-        if (not f.is_file() or rel.startswith((".cache/", "research/", "forecasts/", "__pycache__/")) or "/__pycache__/" in rel
-                or f.name in ("espn-endpoints", "espn-trace") or "test_" in f.name):
+    for rel in sorted(filter(None, listed)):
+        f = FANTASY / rel
+        if (rel.startswith(("research/", "forecasts/")) or f.name in ("espn-endpoints", "espn-trace")
+                or "test_" in f.name or not f.is_file()):
             continue
         if f.suffix in (".py", ".js") or (rel.startswith("bin/") and not f.suffix):
-            out[rel] = f.read_text("utf-8", "replace")
+            out[rel] = resolved(f.read_text("utf-8", "replace"))
     return out
 
 
-def users(pattern: str, src: dict[str, str]) -> list[str]:
-    rx = re.compile(pattern)
-    return [rel for rel, text in src.items() if rx.search(text)]
+def usage(snap: dict, src: dict[str, str] | None = None) -> dict:
+    """The files that use each view, filter key and route. A view and a
+    filter key are found by name. A route is found as a full URL in the
+    resolved text, so the word `/status` in a server of ours is not a match."""
+    src = sources() if src is None else src
 
+    def hits(rx: re.Pattern[str], among: dict[str, str] | None = None) -> list[str]:
+        return [rel for rel, text in (src if among is None else among).items() if rx.search(text)]
 
-def route_regex(path: str, lead: str = "") -> str | None:
-    """A regex for a route template in source text, where a parameter is an
-    f-string field, a `${}` field or a literal id. None for a route that ends
-    in a parameter: its text is the same as the text of its parent. `lead` is
-    the text that must come before the route ("/" for a short route, so the
-    word `teams` in code is not read as the route `/teams`)."""
-    path = path.split("?")[0].strip("/")
-    parts = [p for p in path.split("/") if p]
-    if not parts or parts[-1].startswith("{"):
-        return None
-    hole = r"(?:\$?\{[^}]*\}|[^/\"'?\s{}]+)"
-    return re.escape(lead) + "/".join(hole if "{" in p else re.escape(p) for p in parts) + r"(?![A-Za-z0-9_\-/{$])"
-
-
-def usage(snap: dict) -> dict:
-    src = sources()
-    views = {v: users(rf"\b{re.escape(v)}\b", src) for v in snap["views"]}
-    filters = {k: users(rf"\b{re.escape(k)}\b", src) for k in snap["fantasy"]["filters"]}
-    paths = {}
-    for p in snap["fantasy"]["paths"]:
-        tail = p.split("leagues/{}")[-1] if "leagues/{}" in p else p
-        tail = tail.split("?")[0]
-        lit = [s for s in tail.strip("/").split("/") if s and "{" not in s]
-        if "leagues/{}" in p and lit:
-            rx = "/".join(r"(?:\$?\{[^}]*\}|[^/\"'?\s]+)" if "{" in s else re.escape(s) for s in tail.strip("/").split("/"))
-            paths[p] = users(r"/" + rx + r"(?![A-Za-z0-9_\-])", src)
-        else:
-            paths[p] = []
+    fan = snap["fantasy"]
+    views = {v: hits(re.compile(rf"\b{re.escape(v)}\b")) for v in snap["views"]}
+    # A key that this repo sends is a real key, also when the scripts build it in a form the tool does not read.
+    ours = [k for k in fan.get("filter_words", []) if hits(re.compile(rf"""\b{k}\b["']?\s*:"""))]
+    filters = {k: hits(re.compile(rf"\b{k}\b")) for k in sorted(set(fan["filters"]) | set(ours))}
+    paths = {p: hits(route_rx("FFL:" + ("" if p == "/" else p))) for p in fan["paths"]}
+    core_src = {k: t for k, t in src.items() if "sports.core.api" in t}
     core_used = {}
     for v in ("v2", "v3"):
         for r in snap["core"][v]:
-            league = re.sub(r"^/sports/\{sport\}/(?:leagues/)?\{league\}", "", r["path"])
-            rx = route_regex(league, lead="/") if league != r["path"] else None
-            hits = users(rx, {k: t for k, t in src.items() if "sports.core.api" in t}) if rx else []
-            if hits:
-                core_used[f"{v}{r['path']}"] = hits
-    site_used = {}
-    for r in snap["site"]:
-        tail = r["route"].replace("{web}/", "").split("?")[0]
-        tail = re.sub(r"^https://[^/]+/", "", tail)
-        rx = route_regex(tail)
-        site_used[r["route"]] = users(rx, src) if rx else []
+            found = hits(route_rx(f"{CORE}/{v}{r['path']}"), core_src)
+            if found:
+                core_used[f"{v}{r['path']}"] = found
+    site_used = {r["route"]: hits(route_rx(r["route"])) for r in snap["site"]}
     return {"views": views, "filters": filters, "paths": paths, "core": core_used, "site": site_used}
 
 
@@ -391,7 +449,7 @@ def render(snap: dict) -> str:
         f"| Fantasy league views | the web app's scripts (build `{fan['build']}`, {len(fan['pages'])} football pages)"
         f"{', each name sent to ESPN' if pr else ''} | {len(real)} | {len(used_views)} |",
         f"| Fantasy path templates | the same scripts | {len(fan['paths'])} | {sum(1 for p in fan['paths'] if use['paths'].get(p))} |",
-        f"| X-Fantasy-Filter keys | the same scripts | {len(fan['filters'])} | {sum(1 for k in fan['filters'] if use['filters'].get(k))} |",
+        f"| X-Fantasy-Filter keys | the same scripts | {len(use['filters'])} | {sum(1 for k in use['filters'] if use['filters'][k])} |",
         f"| Core API v2 | `{CORE}/v2/application.wadl` | {core_n['v2']} GET routes | {sum(1 for k in use['core'] if k.startswith('v2'))} |",
         f"| Core API v3 | `{CORE}/v3/application.wadl` | {core_n['v3']} GET routes | {sum(1 for k in use['core'] if k.startswith('v3'))} |",
         f"| Site, CDN, news and partner hosts | no list exists: {len(snap['site'])} candidates, one GET each | {len(live)} answer | "
@@ -409,25 +467,29 @@ def render(snap: dict) -> str:
             p = pr.get(v, {})
             adds = ", ".join(p.get("adds", []) + [f"teams[].{k}" for k in p.get("team_adds", [])][:5])
             L.append(f"| `{v}` | {kb(p.get('plain'))} | {kb(p.get('gzip'))} | {adds} | {files(use['views'].get(v, []))} |")
+        L += ["", "An empty `Adds` cell, or a cell with `teams[].name` only, shows a view that gave no data at the league root",
+              "in this read. Such a view needs a filter, a different path, or a league state that did not occur",
+              "(for example a pending trade)."]
         dead = sorted(v for v in snap["views"] if v in pr and not pr[v]["real"])
         if dead:
-            L += ["", "Names in the scripts that the league root ignores (they belong to a different path, or they are not views): "
-                  + ", ".join(f"`{v}`" for v in dead) + "."]
+            L += ["", "Names that the league root ignores: " + ", ".join(f"`{v}`" for v in dead) + "."]
     else:
         L += ["", "| View | Used by |", "| --- | --- |"] + [f"| `{v}` | {files(use['views'].get(v, []))} |" for v in real]
     L += ["", "## Fantasy path templates", "",
           "Paths are relative to `{reads}`. The web app sends reads to `lm-api-reads`, writes to `lm-api-writes` and chat",
           "to `lm-api-communication`. The scripts do not give the HTTP method of a path.", "",
-          "| Path | Used by |", "| --- | --- |"]
-    L += [f"| `{p}` | {files(use['paths'].get(p, []))} |" for p in fan["paths"]]
+          "| Path | Query names in the app | Used by |", "| --- | --- | --- |"]
+    L += [f"| `{p}` | {', '.join(fan['paths'][p]) if isinstance(fan['paths'], dict) else ''} | {files(use['paths'].get(p, []))} |"
+          for p in fan["paths"]]
     L += ["", "## X-Fantasy-Filter keys", "",
-          "Keys that the web app puts in the `X-Fantasy-Filter` header. ESPN applies a key only on some paths: the",
-          "`players` keys trim `kona_player_info` and do nothing on `mRoster`.", "",
+          "Keys that the web app puts in an `X-Fantasy-Filter` object, and each key that this repo sends. The app builds",
+          "some keys in forms that the tool does not read, so the list is not complete. ESPN applies a key only on some",
+          "paths: the `players` keys trim `kona_player_info` and do nothing on `mRoster`.", "",
           "| Key | Used by |", "| --- | --- |"]
-    L += [f"| `{k}` | {files(use['filters'].get(k, []))} |" for k in fan["filters"]]
+    L += [f"| `{k}` | {files(names)} |" for k, names in use["filters"].items()]
     L += ["", "## Site, CDN, news and partner hosts", "",
           "`{web}` is `https://site.web.api.espn.com/apis`. These hosts publish no route list, so this table holds only",
-          "the candidates that the tool sent. A status other than 200 is recorded, not hidden.", "",
+          "the candidates that the tool sent. A candidate with a status other than 200 stays in the table.", "",
           "| Route | Status | Plain | Gzip | Top-level keys | Used by |", "| --- | ---: | ---: | ---: | --- | --- |"]
     for r in snap["site"]:
         L.append(f"| `{r['route']}` | {r['status']} | {kb(r['plain'])} | {kb(r['gzip'])} | {', '.join(r['keys'][:6])} | "
@@ -460,7 +522,7 @@ def changes(old: dict | None, new: dict) -> list[str]:
         out.append(f"fantasy app build {old['fantasy']['build']} -> {new['fantasy']['build']}")
     diff("views", set(old["views"]), set(new["views"]))
     diff("fantasy paths", set(old["fantasy"]["paths"]), set(new["fantasy"]["paths"]))
-    diff("filter keys", set(old["fantasy"]["filters"]), set(new["fantasy"]["filters"]))
+    diff("filter keys", set(old["usage"]["filters"]), set(new["usage"]["filters"]))
     for v in ("v2", "v3"):
         diff(f"core {v} routes", {r["path"] for r in old["core"][v]}, {r["path"] for r in new["core"][v]})
     was = {r["route"]: r["status"] for r in old["site"]}

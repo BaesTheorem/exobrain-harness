@@ -437,6 +437,8 @@ credential file.
   past week's matchup shows the lineup that actually played.
 - **The injury report is ~9 MB** and the edge cuts it off mid-body about one
   time in three; the client retries and caches it for 30 minutes.
+  From 2026-12-26 the client asks for gzip, and the transfer is 0.36 MB. The
+  cut rate with gzip is not measured.
 - **`X-Fantasy-Filter` stat trimming** (`filterStatsForTopScoringPeriodIds`)
   works and is what keeps the wire query small. Codes: `00S` season actual,
   `10S` season projection, `11SW` week projection, `01SW` week actual.
@@ -450,6 +452,75 @@ credential file.
   is really a URL parse failure. Encoded, it returns the account's My Teams
   record, which is where the fantasy team shows up on espn.com and in the app.
   Always run the bogus-SWID control before believing a "not found" here.
+
+## The endpoint catalog and the request trace (2026-12-26)
+
+ESPN publishes no documentation, and a list of endpoints that a person keeps
+by hand goes out of date. Two tools replace such a list.
+
+- `bin/espn-endpoints` writes [`ENDPOINTS.md`](ENDPOINTS.md) and
+  `endpoints.json` from ESPN's own artifacts. The core API serves a WADL file
+  for v2 and for v3
+  (`https://sports.core.api.espn.com/v2/application.wadl?detail=true`). The
+  scripts of the fantasy web app hold the view names and the path templates,
+  and also the keys of the `X-Fantasy-Filter` header. The site, CDN and news
+  hosts publish no route list. For these hosts the tool sends one GET to each
+  candidate in its `SITE_ROUTES` and records the status. Then the tool marks
+  each view, key and route that the code in `fantasy/` uses. Each run prints
+  the changes from the last catalog, for example a new view or a route that
+  ESPN removed. Run it before each season, and when an ESPN response changes.
+  With `--probe` it also sends each view name to the league with the league
+  cookies, and records sizes and key names only.
+- `bin/espn-trace -- <command>` runs one command with a recorder on
+  `PYTHONPATH` and prints each type of request that the command made: the
+  count, the number of bytes that came back, the time, and if the request had
+  `Accept-Encoding: gzip`. Run it before and after a change to a fetcher. The
+  recorder sees only urllib in a system Python. The command runs as given, so
+  give a watcher its own `--dry-run`.
+
+### What the audit measured (2026-12-26)
+
+- **ESPN compresses only on request.** urllib does not send
+  `Accept-Encoding`, so each fetcher sent plain requests until this date. The
+  five-view league read was 12.2 MB and is 1.6 MB with gzip, and the injury
+  report went from 8.8 MB to 0.36 MB. A page of prop lines from the core API
+  went from 413 kB to 8 kB, and Sleeper compresses in the same way.
+  `tests/test_espn_trace.py` fails when a new
+  file in `fantasy/` calls `urlopen` and does not send `Accept-Encoding`. The
+  test holds the list of the files that stay plain, and the cause for each.
+- **A compressed HTML page can be a different copy.** CBS keeps one cached
+  copy for plain requests and one for gzip requests. On 2026-12-26 the two
+  copies had a different player in row 100 of the WR table, where two
+  players had the same projection. Compare the parsed rows before you change
+  an HTML fetcher.
+- **An unknown `view` gives the default league document** and no error. A
+  known view with nothing to show gives a smaller document. Thus ESPN knows
+  a name when the answer is different from the default, and
+  `espn-endpoints --probe` uses that test.
+- **The `players` filter does not make `mRoster` smaller.** Each shape of
+  the filter returned the same 6.5 MB. `rosterForTeamId=<team>` returns the roster of
+  one team (501 kB, or 92 kB with gzip). `mRosterPreGame` returns each
+  roster with no rankings and no outlooks (53 kB).
+- **`/seasons/{year}/players` takes a flat filter.** On this path the keys
+  are at the top level of `X-Fantasy-Filter`, not in `players`. With the
+  keys in `players`, the path ignores the filter and returns the full pool
+  (56 MB for `kona_player_info`).
+- **Stat corrections are on that path**: `view=mStatCorrections` with
+  `filterStatCorrectionsForScoringPeriodId`,
+  `filterStatsForCurrentSeasonScoringPeriodId` and `filterStatsForSourceIds`.
+  Week 14 had 19 corrected players and week 15 had 4. Each row holds the
+  corrected stats and `updatedStatOriginalValues`. No tool reads them.
+- **`/communication/topics` ignores each filter** and returns each topic
+  (911 topics, 1.4 MB, of which 853 are transaction records).
+  `/communication/` with `view=kona_league_communication` and
+  `{"topics": {"filterType": {"value": ["CHAT", "CHAT_DIRECT_MESSAGE", "CHAT_ALL_MEMBERS"]}}}`
+  returned the same 14 chat topics and the same 148 messages in 160 kB. A
+  `limit` needs a sort key, or ESPN answers 400.
+- **ESPN sends a weak ETag.** A conditional GET returned 304 with no body for
+  `mSettings`, `mTeam` and `mStatus` when nothing changed.
+- **`mStandings` holds ESPN's own playoff simulation**
+  (`teams[].currentSimulationResults`, `playoffClinchType`). No tool reads
+  it. It is an external number to compare with `season_sim.py`.
 
 ## Which ESPN account owns the team
 
