@@ -95,6 +95,7 @@ check_heading "evening wind-down (21:00, yesterday)" "$YDAY_NOTE" '^###+ *evenin
 check_fresh "session-memory notes (compaction hook + 23:00 consolidator)" 36 "$(ls -t "$SESSION_NOTES_DIR"/*.md 2>/dev/null | head -1)"
 check_fresh "job scan (09:00)" 26 "$EXOBRAIN_LOG_DIR"/job-scan-*.out
 check_fresh "backup (daily)" 30 "$EXOBRAIN_LOG_DIR/backup.log"
+check_fresh "city meetings for Common Lot and Switchboard (3 times a day)" 36 "$HOME/Library/Application Support/exobrain/common-lot/meetings-ok"
 
 # A repair ticket that no attended session reviewed in 3 days. The ticket is a
 # broken tool that a routine reported or tried to repair (bin/repair-queue).
