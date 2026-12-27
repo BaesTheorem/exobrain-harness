@@ -28,6 +28,19 @@ def test_keys_merge_sources_by_name_and_position():
     assert fc.key_for("Josh Allen", "QB") != fc.key_for("Josh Allen", "WR")
 
 
+def test_a_source_with_no_rows_is_a_failed_source(monkeypatch, capsys):
+    """An empty table and an exception are the same to the dossier: the source did not answer."""
+    def dead(*_a):
+        raise OSError("timed out")
+    monkeypatch.setattr(fc, "sleeper_proj", lambda season, week: {"QB:a": 21.5})
+    monkeypatch.setattr(fc, "cbs_proj", dead)
+    monkeypatch.setattr(fc, "fantasypros_proj", lambda week: {})        # the page changed and the parser found no row
+    monkeypatch.setattr(fc, "fftoday_proj", lambda season, week: {"QB:a": 19.0})
+    got, failed = fc.pull_sources(2026, 16)
+    assert (sorted(got), failed) == (["fftoday", "sleeper"], ["cbs", "fantasypros"])
+    assert "source fantasypros gave no rows" in capsys.readouterr().err
+
+
 def test_rank_teams_is_win_pct_then_points_for():
     teams = [
         {"team": "a", "w": 1, "l": 1, "pf": 300.0},

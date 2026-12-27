@@ -335,7 +335,11 @@ def normalize_units(sources: dict[str, dict[str, float]], espn: dict[str, float]
 
 
 def pull_sources(season: int, week: int) -> tuple[dict[str, dict[str, float]], list[str]]:
-    """Every non-ESPN source that answered, plus the names of those that did not."""
+    """Every non-ESPN source that answered, plus the names of those that did not.
+    A source with no rows did not answer. A page that changes its markup parses
+    to an empty table and raises nothing: on 2026-12-26 FantasyPros had moved
+    its table into a script with 10 rows for each position, and the dossier
+    recorded the source as ok."""
     pulls = {
         "sleeper": lambda: sleeper_proj(season, week),
         "cbs": lambda: cbs_proj(season, week),
@@ -346,9 +350,15 @@ def pull_sources(season: int, week: int) -> tuple[dict[str, dict[str, float]], l
     failed: list[str] = []
     for name, fn in pulls.items():
         try:
-            got[name] = fn()
+            table = fn()
         except Exception as e:  # noqa: BLE001 - a dead source must not kill the dossier
             print(f"forecast: source {name} failed: {e}", file=sys.stderr)
+            failed.append(name)
+            continue
+        if table:
+            got[name] = table
+        else:
+            print(f"forecast: source {name} gave no rows", file=sys.stderr)
             failed.append(name)
     return got, failed
 
