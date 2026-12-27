@@ -16,9 +16,15 @@ INVARIANTS:
 - Player lookups by id use the kona_playercard view. kona_player_info ignores
   filterIds and returns 400 for it (checked 2026-09-07), and the /players
   path ignores the filter and returns the whole pool.
+- Every request asks for gzip and `_decode` reads both forms. ESPN compresses
+  only on request: the five-view league read is 12.2 MB plain and 1.6 MB
+  gzipped, and the injury report is 8.8 MB plain and 0.36 MB gzipped
+  (measured 2026-12-26). A body cut short inside the gzip stream is retried
+  the same way as a cut plain body.
 """
 from __future__ import annotations
 
+import gzip
 import http.client
 import json
 import os
@@ -30,6 +36,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -164,6 +171,20 @@ def initials(member: dict | None) -> str:
     return out or (member.get("displayName") or "?")[:1].upper() + "."
 
 
+def _gunzip(raw: bytes, headers: Any) -> bytes:
+    """The body as sent, or unpacked when the response says it is gzip. A
+    response with no header object (a test double) is taken as plain."""
+    if headers is not None and (headers.get("Content-Encoding") or "").lower() == "gzip":
+        return gzip.decompress(raw)
+    return raw
+
+
+def _decode(r: Any) -> Any:
+    """The JSON of one response. ESPN compresses only when the request asks,
+    so `_get` asks every time and this reads both forms."""
+    return json.loads(_gunzip(r.read(), getattr(r, "headers", None)))
+
+
 class Espn:
     """One league, one season, read-only."""
 
@@ -179,21 +200,26 @@ class Espn:
 
     def _get(self, url: str, headers: dict[str, str] | None = None, timeout: int = 60,
              retries: int = 1, net_waits: int = 4) -> Any:
-        h = {"User-Agent": UA, "Accept": "application/json"}
+        h = {"User-Agent": UA, "Accept": "application/json", "Accept-Encoding": "gzip"}
         if headers:
             h.update(headers)
         req = urllib.request.Request(url, headers=h, method="GET")
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
-                return json.load(r)
-        except (http.client.IncompleteRead, ConnectionResetError, TimeoutError, socket.timeout) as e:
+                return _decode(r)
+        except (http.client.IncompleteRead, ConnectionResetError, TimeoutError, socket.timeout,
+                EOFError, zlib.error, gzip.BadGzipFile) as e:
             # The public injury report is ~9 MB and ESPN's edge sometimes cuts
-            # it off mid-body; one retry recovers it (2026-09-07).
+            # it off mid-body; one retry recovers it (2026-09-07). A gzip
+            # stream that stops early raises EOFError or zlib.error instead.
             if retries > 0:
                 return self._get(url, headers, timeout, retries - 1, net_waits)
             raise EspnError(f"ESPN cut the response short for {url.split('?')[0]}: {e}") from None
         except urllib.error.HTTPError as e:
-            body = e.read()[:300].decode(errors="replace")
+            try:
+                body = _gunzip(e.read(), e.headers)[:300].decode(errors="replace")
+            except (OSError, EOFError, zlib.error):
+                body = ""
             if e.code in (401, 403) and "fantasy.espn.com" in url and "lm-api" in url:
                 # Rule inventory R163 (2026-10-15): the routines' "run ff refresh
                 # once and retry" now happens here, once per process, so a

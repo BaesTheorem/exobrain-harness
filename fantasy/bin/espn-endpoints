@@ -1,0 +1,508 @@
+#!/usr/bin/env python3
+"""espn-endpoints: the catalog of ESPN's API, read from ESPN's own sources,
+and the part of it that this repo uses.
+
+ESPN publishes no documentation, and a hand-kept list of endpoints goes stale
+each season. Three of ESPN's own artifacts do describe the API, so this tool
+reads them and writes fantasy/ENDPOINTS.md and fantasy/endpoints.json:
+
+  core      sports.core.api.espn.com serves a WADL file (a machine-readable
+            route list) for v2 and v3. Each GET route in it is recorded.
+  fantasy   the fantasy web app is a set of JavaScript files. Its page list,
+            the path templates, the `view` names and the X-Fantasy-Filter
+            keys are read out of the text. Nothing in a file is run.
+  site      site.web.api.espn.com, cdn.espn.com and now.core.api.espn.com
+            publish no list. SITE_ROUTES below holds the candidates, and each
+            one is sent one GET so the catalog records what answers today.
+
+Then the tool searches fantasy/ for each view, route and filter key, and the
+catalog shows which ones our code calls.
+
+    espn-endpoints            build the catalog and print what changed
+    espn-endpoints --probe    also send each league view to ESPN with the
+                              league cookies: a name that changes the answer
+                              is a real view, and its size is recorded
+    espn-endpoints --offline  render again from fantasy/endpoints.json
+
+INVARIANTS
+- Read-only: each request is a GET. The cookies go only to lm-api-reads, and
+  only with --probe.
+- A probe records key names and byte counts, never a value: the league data
+  holds other people's names.
+- Downloads go to the gitignored fantasy/.cache/endpoints/ and are parsed as
+  text or XML. A downloaded file is never imported or executed.
+- The last good endpoints.json stays in place when a source cannot be read:
+  the new file is written to a temporary name and renamed.
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import date
+from pathlib import Path
+
+FANTASY = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(FANTASY))
+
+from espncli.client import UA, Espn  # noqa: E402
+
+CACHE = FANTASY / ".cache" / "endpoints"
+SNAPSHOT = FANTASY / "endpoints.json"
+DOC = FANTASY / "ENDPOINTS.md"
+CORE = "https://sports.core.api.espn.com"
+WEB = "https://site.web.api.espn.com/apis"
+APP = "https://fantasy.espn.com/football/league?leagueId=1"  # any league id serves the same app shell
+NS = "{http://wadl.dev.java.net/2009/02}"
+VIEW_NAME = re.compile(r"\b(kona_[A-Za-z_0-9]+|m[A-Z][a-z][A-Za-z0-9]+|[A-Za-z]+_wl|modular)\b")
+FILTER_KEY = re.compile(r"\b(filter[A-Z][A-Za-z0-9]+|sort[A-Z][A-Za-z0-9]+|limitPerMessageSet)\b")
+# Views that ESPN answers but the web app does not name (the phone app and
+# older clients use them). Found with --probe on 2026-12-26.
+EXTRA_VIEWS = ("mTopPerformers", "mMembers", "mBoxscore", "mLiveScoring", "mSchedule", "mStandings",
+               "kona_league_communication", "kona_league_messageboard")
+# UI words that the app passes to X-Fantasy-Filter helpers but ESPN does not read.
+NOT_FILTERS = {"filterAndGroupItems", "filterBy", "filterDisplay", "filterDrms", "filterDropdowns", "filterFavoritesByType",
+               "filterFavs", "filterFormatItem", "filterItem", "filterLabel", "filterLeague", "filterNot", "filterNull",
+               "filterParams", "filterRes", "filterSize", "filterUnits", "filterFantasyTeams", "sortActions", "sortAsc",
+               "sortAscending", "sortBy", "sortChecked", "sortContributors", "sortDirection", "sortEnabled", "sortFantasy",
+               "sortGlobal", "sortId", "sortIndex", "sortLeagues", "sortPlayers", "sortPriority", "sortProviders",
+               "sortSubscriptions", "sortTeams", "sortToggle", "sortValues"}
+
+N = "site/v2/sports/football/nfl"
+A = "common/v3/sports/football/nfl"
+# Candidates for the hosts with no route list. {event} and {athlete} take a
+# sample id from the scoreboard and the roster at run time.
+SITE_ROUTES = (
+    f"{WEB}/{N}/scoreboard", f"{WEB}/{N}/scoreboard/{{event}}", f"{WEB}/{N}/summary?event={{event}}",
+    f"{WEB}/{N}/teams", f"{WEB}/{N}/teams/12", f"{WEB}/{N}/teams/12/roster", f"{WEB}/{N}/teams/12/schedule",
+    f"{WEB}/{N}/teams/12/statistics", f"{WEB}/{N}/teams/12/depthcharts", f"{WEB}/{N}/news", f"{WEB}/{N}/injuries",
+    f"{WEB}/{N}/transactions", f"{WEB}/{N}/draft", f"{WEB}/{N}/groups", f"{WEB}/{N}/freeagents", f"{WEB}/{N}/statistics",
+    f"{WEB}/{N}/athletes/{{athlete}}/news", f"{WEB}/{N}/calendar", f"{WEB}/{N}/standings", f"{WEB}/{N}/odds",
+    f"{WEB}/v2/sports/football/nfl/standings", f"{WEB}/v2/scoreboard/header?sport=football&league=nfl",
+    f"{WEB}/site/v3/sports/football/nfl/leaders", f"{WEB}/site/v3/sports/football/nfl/teamleaders",
+    f"{WEB}/{A}/athletes/{{athlete}}", f"{WEB}/{A}/athletes/{{athlete}}/gamelog", f"{WEB}/{A}/athletes/{{athlete}}/overview",
+    f"{WEB}/{A}/athletes/{{athlete}}/splits", f"{WEB}/{A}/athletes/{{athlete}}/stats", f"{WEB}/{A}/athletes/{{athlete}}/bio",
+    f"{WEB}/{A}/statistics/byathlete", f"{WEB}/{A}/statistics/byteam", f"{WEB}/{A}/season",
+    f"{WEB}/common/v3/search?query=chiefs&limit=3", f"{WEB}/search/v2?query=chiefs&limit=3",
+    f"{WEB}/fantasy/v2/games/ffl/games", f"{WEB}/fantasy/v2/games/ffl/news/players?playerId={{athlete}}&limit=3",
+    f"{WEB}/fitt/v3/sports/football/nfl/powerindex",
+    f"{WEB}/site/v2/mondaynightfootball", f"{WEB}/site/v2/sundaynightfootball", f"{WEB}/site/v2/thursdaynightfootball",
+    "https://cdn.espn.com/core/nfl/scoreboard?xhr=1", "https://cdn.espn.com/core/nfl/schedule?xhr=1",
+    "https://cdn.espn.com/core/nfl/standings?xhr=1", "https://cdn.espn.com/core/nfl/playbyplay?xhr=1&gameId={event}",
+    "https://cdn.espn.com/core/nfl/boxscore?xhr=1&gameId={event}",
+    "https://now.core.api.espn.com/v1/sports/news?limit=3&sport=football&league=nfl",
+    "https://partners.api.espn.com/v2/sports/football/nfl/events?limit=3",
+    "https://partners.api.espn.com/v2/sports/football/nfl/athletes?limit=3",
+    "https://sportscenter.api.espn.com/apis/v1/events?sport=football&league=nfl",
+    "https://lm-api-reads.fantasy.espn.com/apis/v3/games", "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl",
+    "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}",
+    "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}?view=kona_game_state",
+    "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}?view=proTeamSchedules_wl",
+    "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}/segments/0/leaguedefaults/3?view=mSettings",
+)
+
+
+def fetch(url: str, headers: dict[str, str] | None = None, timeout: int = 90) -> tuple[int, bytes, int]:
+    """(status, body, bytes on the wire) for one GET. Never raises on an HTTP status."""
+    h = {"User-Agent": UA, "Accept": "*/*", "Accept-Encoding": "gzip", **(headers or {})}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout) as r:
+            raw, status, enc = r.read(), r.status, r.headers.get("Content-Encoding") or ""
+    except urllib.error.HTTPError as e:
+        raw, status, enc = e.read(), e.code, e.headers.get("Content-Encoding") or ""
+    body = gzip.decompress(raw) if enc.lower() == "gzip" and raw else raw
+    return status, body, len(raw)
+
+
+def must(url: str) -> bytes:
+    status, body, _ = fetch(url)
+    if status != 200 or not body:
+        raise SystemExit(f"espn-endpoints: {url.split('?')[0]} answered {status}; the last catalog stays in place")
+    return body
+
+
+# ---- core: the WADL ---------------------------------------------------------
+
+def wadl_routes(xml: bytes) -> list[dict]:
+    """Each GET or POST route in a Jersey WADL, with the names of its query parameters."""
+    out: dict[tuple[str, str], set[str]] = {}
+
+    def walk(node: ET.Element, prefix: str, inherited: dict[str, str]) -> None:
+        path = node.get("path") or ""
+        full = (prefix.rstrip("/") + "/" + path.lstrip("/")) if path else prefix
+        params = dict(inherited)
+        for p in node.findall(f"{NS}param"):
+            params[p.get("name") or ""] = p.get("style") or ""
+        for m in node.findall(f"{NS}method"):
+            q = dict(params)
+            req = m.find(f"{NS}request")
+            for p in (req.findall(f"{NS}param") if req is not None else []):
+                q[p.get("name") or ""] = p.get("style") or ""
+            if m.get("name") in ("GET", "POST"):
+                out.setdefault((m.get("name") or "", full), set()).update(k for k, v in q.items() if v == "query")
+        for child in node.findall(f"{NS}resource"):
+            walk(child, full, params)
+
+    for res in ET.fromstring(xml).findall(f"{NS}resources"):
+        for r in res.findall(f"{NS}resource"):
+            walk(r, "", {})
+    return [{"method": m, "path": p, "query": sorted(q)} for (m, p), q in sorted(out.items(), key=lambda kv: kv[0][1])]
+
+
+def core() -> dict:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    out = {}
+    for v in ("v2", "v3"):
+        xml = must(f"{CORE}/{v}/application.wadl?detail=true")
+        (CACHE / f"core-{v}.wadl").write_bytes(xml)
+        out[v] = [r for r in wadl_routes(xml) if not r["path"].startswith(("/application.wadl", "/api-docs"))]
+    return out
+
+
+# ---- fantasy: the web app's scripts -----------------------------------------
+
+def path_templates(js: str) -> set[str]:
+    """`"games/".concat(a, "/seasons/").concat(b, ...)` chains as path templates."""
+    found = set()
+    chain = re.compile(r'"(games/[^"]*)"((?:\.concat\((?:[^()]|\([^()]*\))*\))+)')
+    for m in chain.finditer(js):
+        out = m.group(1)
+        for call in re.findall(r"\.concat\(((?:[^()]|\([^()]*\))*)\)", m.group(2)):
+            for lit, var in re.findall(r'"([^"]*)"|([A-Za-z_$][\w$.\[\]"]*)', call):
+                out += lit if lit or not var else "{}"
+        out = re.sub(r"^games/\{\}", "", out)                                  # the game (ffl) prefix
+        out = re.sub(r"\{\}(\{\})+", "{}", out)                                # encodeURIComponent(x) reads as two names
+        out = re.sub(r"=\{\}", "=", out)
+        found.add(out or "/")
+    return found
+
+
+def web_app() -> dict:
+    """The build id, the football pages, and each view, path and filter key in the app's scripts."""
+    html = must(APP).decode("utf-8", "replace")
+    m = re.search(r'src="(//[^"]+/_next/)([0-9a-f\-]+)/page/_app\.js"', html)
+    main = re.search(r'src="(//[^"]+/_next/static/commons/main-[0-9a-f]+\.js)"', html)
+    if not m or not main:
+        raise SystemExit("espn-endpoints: the fantasy app shell no longer names its scripts this way; the last catalog stays in place")
+    base, build_dir = "https:" + m.group(1), m.group(2)
+    build = base.rstrip("/").split("/")[-2]
+    folder = CACHE / build
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def script(url: str, name: str) -> str:
+        f = folder / name
+        if not f.exists():                       # a build id never changes its files
+            tmp = f.with_suffix(".tmp")
+            tmp.write_bytes(must(url))
+            tmp.replace(f)
+        return f.read_text("utf-8", "replace")
+
+    texts = [script("https:" + main.group(1), "main.js")]
+    pages = sorted(set(re.findall(r'"bundles/pages/(football/[A-Za-z_\-/]+\.js)"', texts[0])))
+    for i, p in enumerate(pages, 1):
+        texts.append(script(f"{base}{build_dir}/page/{p}", p.replace("/", "_")))
+        print(f"\r  fantasy app build {build}: page script {i}/{len(pages)}", end="", file=sys.stderr, flush=True)
+    print(file=sys.stderr)
+    views, filters, paths = set(), set(), set()
+    for t in texts:
+        views.update(VIEW_NAME.findall(t))
+        filters.update(FILTER_KEY.findall(t))
+        paths.update(path_templates(t))
+    hosts = sorted(set(re.findall(r'"https://(lm-api-[a-z]+)\."', texts[0])))
+    return {"build": build, "pages": [p[len("football/"):-3] for p in pages], "views": sorted(views),
+            "filters": sorted(filters - NOT_FILTERS), "paths": sorted(paths), "hosts": hosts}
+
+
+# ---- site and the other hosts with no route list ----------------------------
+
+def site() -> list[dict]:
+    status, body, _ = fetch(f"{WEB}/{N}/scoreboard")
+    board = json.loads(body) if status == 200 else {}
+    event = (board.get("events") or [{}])[0].get("id") or "0"
+    season = str((board.get("season") or {}).get("year") or date.today().year)
+    status, body, _ = fetch(f"{WEB}/{N}/teams/12/roster")
+    groups = (json.loads(body).get("athletes") or [{}]) if status == 200 else [{}]
+    athlete = ((groups[0].get("items") or [{}])[0]).get("id") or "0"
+    out = []
+    for i, route in enumerate(SITE_ROUTES, 1):
+        url = route.format(event=event, athlete=athlete, season=season)
+        t0 = time.perf_counter()
+        status, body, wire = fetch(url)
+        try:
+            d = json.loads(body) if body else None
+            keys = sorted(d)[:8] if isinstance(d, dict) else ([f"list of {len(d)}"] if isinstance(d, list) else [])
+        except ValueError:
+            keys = []
+        out.append({"route": route.replace(WEB, "{web}"), "status": status, "plain": len(body), "gzip": wire,
+                    "ms": round((time.perf_counter() - t0) * 1000), "keys": keys})
+        print(f"\r  site routes {i}/{len(SITE_ROUTES)}", end="", file=sys.stderr, flush=True)
+        time.sleep(0.15)
+    print(file=sys.stderr)
+    return out
+
+
+# ---- the league views, asked of ESPN ----------------------------------------
+
+def probe(names: list[str]) -> dict[str, dict]:
+    """Send each name as `view=` to the league root. ESPN ignores a name it
+    does not know and returns the base document, so a different answer marks
+    a real view. Records sizes and key names only."""
+    api = Espn(fresh=True)
+    auth = api._auth()  # noqa: SLF001 - this tool is the client's sibling
+    url = api.league_url()
+
+    def shape(body: bytes) -> tuple[list[str], list[str]]:
+        try:
+            d = json.loads(body)
+        except ValueError:
+            return [], []
+        if not isinstance(d, dict):
+            return [], []
+        team = (d.get("teams") or [{}])[0]
+        return sorted(d), sorted(team) if isinstance(team, dict) else []
+
+    status, base, _ = fetch(url, auth)
+    if status != 200:
+        raise SystemExit(f"espn-endpoints: the league read answered {status}; run `ff refresh`")
+    base_keys, base_team = shape(base)
+    out, same_shape = {}, []
+    for i, v in enumerate(names, 1):
+        t0 = time.perf_counter()
+        status, body, wire = fetch(f"{url}?view={v}", auth)
+        keys, team = shape(body)
+        if status == 200 and keys == base_keys and team == base_team:
+            same_shape.append(v)
+        out[v] = {"real": status == 200, "status": status, "plain": len(body), "gzip": wire,
+                  "ms": round((time.perf_counter() - t0) * 1000),
+                  "adds": sorted(set(keys) - set(base_keys)), "team_adds": sorted(set(team) - set(base_team))[:12]}
+        print(f"\r  league views {i}/{len(names)}", end="", file=sys.stderr, flush=True)
+        time.sleep(0.25)
+    print(file=sys.stderr)
+    # The base document can change size while the probe runs (a score, a
+    # transaction), so the base is read again at the end. A name with the base
+    # shape and one of the two base sizes is a name that ESPN ignored.
+    _, again, _ = fetch(url, auth)
+    base_sizes = {len(base), len(again)}
+    for v in same_shape:
+        out[v]["real"] = out[v]["plain"] not in base_sizes
+    return out
+
+
+# ---- our code ---------------------------------------------------------------
+
+def sources() -> dict[str, str]:
+    """The text of each program file under fantasy/, without this tool, tests, research and caches."""
+    out = {}
+    for f in sorted(FANTASY.rglob("*")):
+        rel = f.relative_to(FANTASY).as_posix()
+        if (not f.is_file() or rel.startswith((".cache/", "research/", "forecasts/", "__pycache__/")) or "/__pycache__/" in rel
+                or f.name in ("espn-endpoints", "espn-trace") or "test_" in f.name):
+            continue
+        if f.suffix in (".py", ".js") or (rel.startswith("bin/") and not f.suffix):
+            out[rel] = f.read_text("utf-8", "replace")
+    return out
+
+
+def users(pattern: str, src: dict[str, str]) -> list[str]:
+    rx = re.compile(pattern)
+    return [rel for rel, text in src.items() if rx.search(text)]
+
+
+def route_regex(path: str, lead: str = "") -> str | None:
+    """A regex for a route template in source text, where a parameter is an
+    f-string field, a `${}` field or a literal id. None for a route that ends
+    in a parameter: its text is the same as the text of its parent. `lead` is
+    the text that must come before the route ("/" for a short route, so the
+    word `teams` in code is not read as the route `/teams`)."""
+    path = path.split("?")[0].strip("/")
+    parts = [p for p in path.split("/") if p]
+    if not parts or parts[-1].startswith("{"):
+        return None
+    hole = r"(?:\$?\{[^}]*\}|[^/\"'?\s{}]+)"
+    return re.escape(lead) + "/".join(hole if "{" in p else re.escape(p) for p in parts) + r"(?![A-Za-z0-9_\-/{$])"
+
+
+def usage(snap: dict) -> dict:
+    src = sources()
+    views = {v: users(rf"\b{re.escape(v)}\b", src) for v in snap["views"]}
+    filters = {k: users(rf"\b{re.escape(k)}\b", src) for k in snap["fantasy"]["filters"]}
+    paths = {}
+    for p in snap["fantasy"]["paths"]:
+        tail = p.split("leagues/{}")[-1] if "leagues/{}" in p else p
+        tail = tail.split("?")[0]
+        lit = [s for s in tail.strip("/").split("/") if s and "{" not in s]
+        if "leagues/{}" in p and lit:
+            rx = "/".join(r"(?:\$?\{[^}]*\}|[^/\"'?\s]+)" if "{" in s else re.escape(s) for s in tail.strip("/").split("/"))
+            paths[p] = users(r"/" + rx + r"(?![A-Za-z0-9_\-])", src)
+        else:
+            paths[p] = []
+    core_used = {}
+    for v in ("v2", "v3"):
+        for r in snap["core"][v]:
+            league = re.sub(r"^/sports/\{sport\}/(?:leagues/)?\{league\}", "", r["path"])
+            rx = route_regex(league, lead="/") if league != r["path"] else None
+            hits = users(rx, {k: t for k, t in src.items() if "sports.core.api" in t}) if rx else []
+            if hits:
+                core_used[f"{v}{r['path']}"] = hits
+    site_used = {}
+    for r in snap["site"]:
+        tail = r["route"].replace("{web}/", "").split("?")[0]
+        tail = re.sub(r"^https://[^/]+/", "", tail)
+        rx = route_regex(tail)
+        site_used[r["route"]] = users(rx, src) if rx else []
+    return {"views": views, "filters": filters, "paths": paths, "core": core_used, "site": site_used}
+
+
+# ---- the document -----------------------------------------------------------
+
+def kb(n: int | None) -> str:
+    if n is None:
+        return ""
+    return f"{n / 1_000_000:.2f} MB" if n >= 1_000_000 else f"{n / 1000:.1f} kB"
+
+
+def files(names: list[str], limit: int = 4) -> str:
+    if not names:
+        return ""
+    short = [n.replace("espncli/", "").replace("bin/", "") for n in names]
+    return ", ".join(short[:limit]) + (f" (+{len(short) - limit})" if len(short) > limit else "")
+
+
+def render(snap: dict) -> str:
+    use, fan, pr = snap["usage"], snap["fantasy"], snap.get("probe") or {}
+    real = [v for v in snap["views"] if pr.get(v, {}).get("real", True)] if pr else snap["views"]
+    used_views = [v for v in real if use["views"].get(v)]
+    core_n = {v: sum(1 for r in snap["core"][v] if r["method"] == "GET") for v in ("v2", "v3")}
+    live = [r for r in snap["site"] if r["status"] == 200 and r["plain"] > 2]
+    L = [
+        "# ESPN endpoints",
+        "",
+        f"`fantasy/bin/espn-endpoints` wrote this file on {snap['date']}. Do not edit it by hand: run the tool again.",
+        "ESPN publishes no documentation. Thus each list comes from an ESPN artifact, and the tool names the source.",
+        "",
+        "| Surface | Source of the list | In the catalog | Used by this repo |",
+        "| --- | --- | --- | --- |",
+        f"| Fantasy league views | the web app's scripts (build `{fan['build']}`, {len(fan['pages'])} football pages)"
+        f"{', each name sent to ESPN' if pr else ''} | {len(real)} | {len(used_views)} |",
+        f"| Fantasy path templates | the same scripts | {len(fan['paths'])} | {sum(1 for p in fan['paths'] if use['paths'].get(p))} |",
+        f"| X-Fantasy-Filter keys | the same scripts | {len(fan['filters'])} | {sum(1 for k in fan['filters'] if use['filters'].get(k))} |",
+        f"| Core API v2 | `{CORE}/v2/application.wadl` | {core_n['v2']} GET routes | {sum(1 for k in use['core'] if k.startswith('v2'))} |",
+        f"| Core API v3 | `{CORE}/v3/application.wadl` | {core_n['v3']} GET routes | {sum(1 for k in use['core'] if k.startswith('v3'))} |",
+        f"| Site, CDN, news and partner hosts | no list exists: {len(snap['site'])} candidates, one GET each | {len(live)} answer | "
+        f"{sum(1 for r in live if use['site'].get(r['route']))} |",
+        "",
+        "## Fantasy league views",
+        "",
+        "A view is a `view=` value on `{reads}/seasons/{year}/segments/0/leagues/{id}`, where `{reads}` is",
+        "`https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl`. ESPN ignores a name that it does not know.",
+    ]
+    if pr:
+        L += [f"The sizes are one read of the league in the credential file on {snap.get('probe_date', snap['date'])}, plain and with `Accept-Encoding: gzip`.", "",
+              "| View | Plain | Gzip | Adds to the league document | Used by |", "| --- | ---: | ---: | --- | --- |"]
+        for v in sorted(real, key=lambda v: -pr.get(v, {}).get("plain", 0)):
+            p = pr.get(v, {})
+            adds = ", ".join(p.get("adds", []) + [f"teams[].{k}" for k in p.get("team_adds", [])][:5])
+            L.append(f"| `{v}` | {kb(p.get('plain'))} | {kb(p.get('gzip'))} | {adds} | {files(use['views'].get(v, []))} |")
+        dead = sorted(v for v in snap["views"] if v in pr and not pr[v]["real"])
+        if dead:
+            L += ["", "Names in the scripts that the league root ignores (they belong to a different path, or they are not views): "
+                  + ", ".join(f"`{v}`" for v in dead) + "."]
+    else:
+        L += ["", "| View | Used by |", "| --- | --- |"] + [f"| `{v}` | {files(use['views'].get(v, []))} |" for v in real]
+    L += ["", "## Fantasy path templates", "",
+          "Paths are relative to `{reads}`. The web app sends reads to `lm-api-reads`, writes to `lm-api-writes` and chat",
+          "to `lm-api-communication`. The scripts do not give the HTTP method of a path.", "",
+          "| Path | Used by |", "| --- | --- |"]
+    L += [f"| `{p}` | {files(use['paths'].get(p, []))} |" for p in fan["paths"]]
+    L += ["", "## X-Fantasy-Filter keys", "",
+          "Keys that the web app puts in the `X-Fantasy-Filter` header. ESPN applies a key only on some paths: the",
+          "`players` keys trim `kona_player_info` and do nothing on `mRoster`.", "",
+          "| Key | Used by |", "| --- | --- |"]
+    L += [f"| `{k}` | {files(use['filters'].get(k, []))} |" for k in fan["filters"]]
+    L += ["", "## Site, CDN, news and partner hosts", "",
+          "`{web}` is `https://site.web.api.espn.com/apis`. These hosts publish no route list, so this table holds only",
+          "the candidates that the tool sent. A status other than 200 is recorded, not hidden.", "",
+          "| Route | Status | Plain | Gzip | Top-level keys | Used by |", "| --- | ---: | ---: | ---: | --- | --- |"]
+    for r in snap["site"]:
+        L.append(f"| `{r['route']}` | {r['status']} | {kb(r['plain'])} | {kb(r['gzip'])} | {', '.join(r['keys'][:6])} | "
+                 f"{files(use['site'].get(r['route'], []))} |")
+    for v in ("v2", "v3"):
+        L += ["", f"## Core API {v}", "",
+              f"Each GET route in `{CORE}/{v}/application.wadl`. `L` is `/sports/{{sport}}/"
+              + ("leagues/" if v == "v2" else "") + "{league}`, for example `/sports/football/"
+              + ("leagues/" if v == "v2" else "") + "nfl`.", "", "| Route | Used by |", "| --- | --- |"]
+        prefix = "/sports/{sport}/leagues/{league}" if v == "v2" else "/sports/{sport}/{league}"
+        for r in snap["core"][v]:
+            shown = ("L" + r["path"][len(prefix):]) if r["path"].startswith(prefix) else r["path"]
+            mark = "" if r["method"] == "GET" else f" ({r['method']})"
+            L.append(f"| `{shown}`{mark} | {files(use['core'].get(v + r['path'], []))} |")
+    return "\n".join(L) + "\n"
+
+
+def changes(old: dict | None, new: dict) -> list[str]:
+    if not old:
+        return ["first catalog: nothing to compare"]
+    out = []
+
+    def diff(label: str, a: set[str], b: set[str]) -> None:
+        if b - a:
+            out.append(f"new {label}: " + ", ".join(sorted(b - a)[:30]))
+        if a - b:
+            out.append(f"gone {label}: " + ", ".join(sorted(a - b)[:30]))
+
+    if old["fantasy"]["build"] != new["fantasy"]["build"]:
+        out.append(f"fantasy app build {old['fantasy']['build']} -> {new['fantasy']['build']}")
+    diff("views", set(old["views"]), set(new["views"]))
+    diff("fantasy paths", set(old["fantasy"]["paths"]), set(new["fantasy"]["paths"]))
+    diff("filter keys", set(old["fantasy"]["filters"]), set(new["fantasy"]["filters"]))
+    for v in ("v2", "v3"):
+        diff(f"core {v} routes", {r["path"] for r in old["core"][v]}, {r["path"] for r in new["core"][v]})
+    was = {r["route"]: r["status"] for r in old["site"]}
+    for r in new["site"]:
+        if r["route"] in was and was[r["route"]] != r["status"]:
+            out.append(f"site route {r['route']}: {was[r['route']]} -> {r['status']}")
+    return out or ["no change in views, paths, filter keys, core routes or site statuses"]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    ap.add_argument("--probe", action="store_true", help="send each league view to ESPN with the league cookies and record its size")
+    ap.add_argument("--offline", action="store_true", help="render again from endpoints.json, no network")
+    args = ap.parse_args()
+    old = json.loads(SNAPSHOT.read_text()) if SNAPSHOT.exists() else None
+    if args.offline:
+        if not old:
+            raise SystemExit("espn-endpoints: no endpoints.json to render")
+        snap = old
+    else:
+        fan = web_app()
+        snap = {"date": date.today().isoformat(), "fantasy": fan, "views": sorted(set(fan["views"]) | set(EXTRA_VIEWS)),
+                "core": core(), "site": site(), "probe": (old or {}).get("probe") or {}}
+        if args.probe:
+            snap["probe"] = probe(snap["views"])
+            snap["probe_date"] = snap["date"]
+        elif old and old.get("probe_date"):
+            snap["probe_date"] = old["probe_date"]
+    snap["usage"] = usage(snap)
+    for line in changes(old, snap) if not args.offline else []:
+        print(line)
+    for path, text in ((SNAPSHOT, json.dumps(snap, indent=1, sort_keys=True) + "\n"), (DOC, render(snap))):
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(text)
+        tmp.replace(path)
+    pr = snap.get("probe") or {}
+    real = [v for v in snap["views"] if pr.get(v, {}).get("real", True)]
+    print(f"{len(real)} league views ({sum(1 for v in real if snap['usage']['views'].get(v))} used), "
+          f"{len(snap['fantasy']['paths'])} fantasy paths, {len(snap['core']['v2'])} core v2 and {len(snap['core']['v3'])} core v3 routes, "
+          f"{sum(1 for r in snap['site'] if r['status'] == 200)} of {len(snap['site'])} site candidates answer. Wrote {DOC.relative_to(FANTASY.parent)}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

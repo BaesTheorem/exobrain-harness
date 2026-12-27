@@ -42,6 +42,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import zlib
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -68,14 +69,20 @@ PAUSE = 0.25                        # seconds between requests: about 4 a second
 def get(url: str, tries: int = 4) -> dict:
     for i in range(tries):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=40) as r:
-                return json.load(r)
+            # A page of 1000 prop rows is 413 kB plain and 8 kB gzipped, and the
+            # API compresses only on request (measured 2026-12-26).
+            req = urllib.request.Request(url, headers={**UA, "Accept-Encoding": "gzip"})
+            with urllib.request.urlopen(req, timeout=40) as r:
+                raw = r.read()
+                if (r.headers.get("Content-Encoding") or "").lower() == "gzip":
+                    raw = gzip.decompress(raw)
+                return json.loads(raw)
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return {}
             if i == tries - 1:
                 raise
-        except (urllib.error.URLError, TimeoutError, ConnectionError):
+        except (urllib.error.URLError, TimeoutError, ConnectionError, EOFError, zlib.error):
             if i == tries - 1:
                 raise
         time.sleep(2 ** i)

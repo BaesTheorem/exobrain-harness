@@ -69,6 +69,7 @@ INVARIANTS:
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import math
 import random
@@ -77,6 +78,7 @@ import statistics
 import sys
 import urllib.error
 import urllib.request
+import zlib
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -125,10 +127,15 @@ def fetch(url: str, tries: int = 3) -> str:
     last: Exception | None = None
     for _ in range(tries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            # Sleeper's week of projections is 2.0 MB plain and 0.2 MB gzipped,
+            # and it compresses only on request (measured 2026-12-26).
+            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip"})
             with urllib.request.urlopen(req, timeout=30) as r:
-                return r.read().decode("utf-8", "replace")
-        except (urllib.error.URLError, TimeoutError) as e:  # pragma: no cover - network
+                raw = r.read()
+                if (r.headers.get("Content-Encoding") or "").lower() == "gzip":
+                    raw = gzip.decompress(raw)
+                return raw.decode("utf-8", "replace")
+        except (urllib.error.URLError, TimeoutError, EOFError, zlib.error) as e:  # pragma: no cover - network
             last = e
     raise RuntimeError(f"could not fetch {url}: {last}")
 

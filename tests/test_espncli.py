@@ -371,6 +371,100 @@ def test_a_rejected_cookie_is_refreshed_once_and_retried(monkeypatch):
     client.Espn._refreshed = False
 
 
+class _Resp:
+    """A urlopen result: a body, headers, and the context-manager protocol."""
+
+    def __init__(self, body: bytes, headers: dict | None = None):
+        self._body, self.headers = body, headers or {}
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _bare_client():
+    api = client.Espn.__new__(client.Espn)
+    api.creds = {"espn_s2": "x", "SWID": "{S}", "season": 2026, "league_id": 1}
+    return api
+
+
+def test_get_asks_for_gzip_and_reads_both_forms(monkeypatch):
+    """ESPN compresses only on request (12.2 MB against 1.6 MB on the lineup
+    read, 2026-12-26). The request must ask, and the read must take a gzip
+    body and a plain body alike, because a proxy can drop the encoding."""
+    import gzip
+    import urllib.request
+
+    payload = {"teams": [{"id": 12}], "note": "x" * 5000}
+    packed = gzip.compress(json.dumps(payload).encode())
+    assert len(packed) < 200, "the fixture must be a body that gzip changes"
+    seen = []
+
+    def gz(req, timeout=60):
+        seen.append(req.get_header("Accept-encoding"))
+        return _Resp(packed, {"Content-Encoding": "gzip"})
+
+    api = _bare_client()
+    monkeypatch.setattr(urllib.request, "urlopen", gz)
+    assert api._get("https://example.invalid/a") == payload
+    assert seen == ["gzip"]
+
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        lambda req, timeout=60: _Resp(json.dumps(payload).encode(), {"Content-Type": "application/json"}))
+    assert api._get("https://example.invalid/a") == payload
+
+    # A plain body that is labelled gzip is a fault, not data: it must not parse.
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        lambda req, timeout=60: _Resp(json.dumps(payload).encode(), {"Content-Encoding": "gzip"}))
+    with pytest.raises(client.EspnError, match="cut the response short"):
+        api._get("https://example.invalid/a", retries=0)
+
+
+def test_a_cut_gzip_body_is_retried_then_reported(monkeypatch):
+    """The 9 MB injury report was cut mid-body one time in three. Compressed,
+    the same cut ends the gzip stream early, and that must take the retry
+    path too and never reach the caller as half a document."""
+    import gzip
+    import urllib.request
+
+    packed = gzip.compress(json.dumps({"injuries": list(range(4000))}).encode())
+    calls = {"n": 0}
+
+    def cut_once(req, timeout=60):
+        calls["n"] += 1
+        return _Resp(packed[: len(packed) // 2] if calls["n"] == 1 else packed, {"Content-Encoding": "gzip"})
+
+    api = _bare_client()
+    monkeypatch.setattr(urllib.request, "urlopen", cut_once)
+    assert len(api._get("https://example.invalid/injuries")["injuries"]) == 4000
+    assert calls["n"] == 2
+
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        lambda req, timeout=60: _Resp(packed[: len(packed) // 2], {"Content-Encoding": "gzip"}))
+    with pytest.raises(client.EspnError, match="cut the response short"):
+        api._get("https://example.invalid/injuries", retries=2)
+
+
+def test_a_gzip_error_body_is_readable_in_the_message(monkeypatch):
+    import gzip
+    import io
+    import urllib.error
+    import urllib.request
+
+    def refuse(req, timeout=60):
+        raise urllib.error.HTTPError(req.full_url, 404, "no", {"Content-Encoding": "gzip"},
+                                     io.BytesIO(gzip.compress(b'{"messages":["Resource not found."]}')))
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    with pytest.raises(client.EspnError, match="Resource not found"):
+        _bare_client()._get("https://example.invalid/missing")
+
+
 def test_bye_holes_are_last_weeks_starters_whose_team_is_off():
     """The fix rate's raw count (rule inventory R5), shared by league-scan and
     the win probability since 2026-10-15."""

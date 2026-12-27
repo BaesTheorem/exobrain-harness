@@ -79,6 +79,7 @@ INVARIANTS
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import sys
 import urllib.request
@@ -122,8 +123,12 @@ SLEEPER_PROJ = "https://api.sleeper.app/projections/nfl/{season}/{week}?season_t
 
 
 def fetch_json(url: str) -> object:
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=20) as r:
-        return json.load(r)
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "gzip"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        raw = r.read()
+        if (r.headers.get("Content-Encoding") or "").lower() == "gzip":
+            raw = gzip.decompress(raw)
+        return json.loads(raw)
 
 
 def sleeper_heat(season: int, week: int) -> dict[str, int]:

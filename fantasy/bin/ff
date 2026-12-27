@@ -20,6 +20,7 @@ Refreshing credentials when they expire (ESPN cookies last ~1 year but rotate on
 password change / logout): run `ff refresh` to re-pull from Chrome, or paste new
 values into fantasy/espn-credentials.json by hand.
 """
+import gzip
 import json
 import os
 import sys
@@ -62,11 +63,17 @@ def api(creds, path="", views=()):
             "Cookie": f"espn_s2={creds['espn_s2']}; SWID={creds['SWID']}",
             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
             "Accept": "application/json",
+            # ESPN compresses only on request: mMatchup is 7.0 MB plain and
+            # 0.3 MB gzipped (measured 2026-12-26).
+            "Accept-Encoding": "gzip",
         },
     )
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            return json.load(r)
+            raw = r.read()
+            if (r.headers.get("Content-Encoding") or "").lower() == "gzip":
+                raw = gzip.decompress(raw)
+            return json.loads(raw)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
             sys.exit(
