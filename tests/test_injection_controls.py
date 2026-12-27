@@ -362,6 +362,40 @@ def test_guard_denies_persistence_and_exfiltration_shells():
         assert _run_guard("Bash", {"command": cmd}) is None, cmd
 
 
+def test_guard_recursive_delete_reads_every_operand_and_spares_mktemp_folders():
+    temp = "/var/folders/ab/c1_d2/T"
+    denied = [
+        "rm -rf foo ~/Exobrain",
+        'rm -rf "$HOME"',
+        f'rm -rf "{HOME}/Exobrain"',
+        "rm -rf '/Applications'",
+        "rm -rf ~; echo done",
+        "rm -rf /var/log",
+        f"rm -rf {temp}",
+        f"rm -rf {temp}/",
+        f"rm -rf {temp}/*",
+        f"rm -rf {temp}/tmp.x/../../..",
+        f"rm -rf {temp}/../C",
+        f"rm -rf {temp}/tmp.x ~/Exobrain",
+        f"rm -rf {temp}/tmp.x /var/log",
+        f"rm -rf {temp}/tmp.x$HOME",
+        "rm -rf /var/folders",
+    ]
+    for cmd in denied:
+        assert _run_guard("Bash", {"command": cmd}) == "deny", cmd
+    allowed = [
+        # The fantasy lineup routine, 2026-12-27.
+        f"git log -1 --stat | tail -6\nrm -r {temp}/tmp.6romPV3fTc",
+        f'rm -rf "{temp}/tmp.x"; echo done',
+        f"rm -rf /private{temp}/tmp.x/sub {temp}/tmp.y",
+        "rm -r tmp/x && ls ~",
+        "rm -rf /tmp/jobscan 2>/dev/null",
+        f"rm -rf '{HARNESS}/tmp/x'",
+    ]
+    for cmd in allowed:
+        assert _run_guard("Bash", {"command": cmd}) is None, cmd
+
+
 def test_guard_allows_scripts_directly_in_harness_tmp_only():
     # The morning briefing's own write step, denied 2026-12-25.
     body = "open('/tmp/x.md','w').write('x')"

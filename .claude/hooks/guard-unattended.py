@@ -198,9 +198,15 @@ BASH_DENY: list[tuple[str, str]] = [
     (r"\bchmod\s+(\+x|[0-7]*[1357][0-7]{0,2}\b)", "makes something executable"),
     # Recursive delete of root, home, anything one level under home (the vault,
     # Documents, Library), any user directory, or a system directory. Deeper
-    # paths are a routine's own scratch and stay allowed.
-    (r"\brm\s+(-[a-zA-Z]*[rR][a-zA-Z]*\s+)+(?:(?:/|~|\$HOME)(?:/[^/\s]+)?|/Users(?:/[^/\s]+){0,2}|"
-     r"/(?:Applications|Library|System|private|etc|opt|usr|var|bin)\b\S*)/?(?:\s|$)",
+    # paths are a routine's own scratch and stay allowed, and so is a named
+    # entry inside the per-user temp directory, where mktemp puts its folders
+    # (denied 2026-12-27); the temp directory itself, a glob, and `..` are not.
+    # Every operand counts, quoted or not: until 2026-12-27 only the first
+    # unquoted one did, so `rm -rf foo ~/Exobrain` and `rm -rf "$HOME"` passed.
+    (r"\brm\s+(-[a-zA-Z]*[rR][a-zA-Z]*\s+)+(?:[^\s;|&]+[ \t]+)*[\"']?"
+     r"(?!(?:/private)?/var/folders/\w+/\w+/T/(?!\S*\.\.)\w[\w.-]*(?:/[\w./-]*)?[\"']?(?:[\s;|&)]|$))"
+     r"(?:(?:/|~|\$HOME)(?:/[^/\s]+)?|/Users(?:/[^/\s]+){0,2}|"
+     r"/(?:Applications|Library|System|private|etc|opt|usr|var|bin)\b\S*)/?[\"']?(?:[\s;|&)]|$)",
      "recursive delete of a home, vault, user or system directory"),
     (r"\bgit\s+push\b[^\n]*(\s-f\b|--force)", "force push"),
     (r"\bgit\s+remote\s+(add|set-url|remove)\b", "changes where code is pushed"),
