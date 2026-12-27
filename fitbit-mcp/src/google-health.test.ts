@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
 
@@ -58,6 +58,38 @@ describe('dates and filters', () => {
 
 describe('token handling', () => {
   beforeEach(() => auth._resetForTests());
+
+  it('shares one refresh between parallel callers', async () => {
+    writeToken(-1000);
+    const fetchMock = vi.fn(async () => json(200, { access_token: 'new-access', expires_in: 3599 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const got = await Promise.all(Array.from({ length: 8 }, () => auth.getAccessToken()));
+    expect(got).toEqual(Array(8).fill('new-access'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('survives parallel refreshes from separate processes', async () => {
+    // Separate module instances share the token file but no memory, like two servers.
+    writeToken(-1000);
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, { access_token: 'new-access', expires_in: 3599 })));
+    const copies: (typeof auth)[] = [];
+    for (let i = 0; i < 8; i++) {
+      vi.resetModules();
+      copies.push(await import('./google-auth.js'));
+    }
+    const got = await Promise.all(copies.map((c) => c.getAccessToken()));
+    expect(got).toEqual(Array(8).fill('new-access'));
+    expect(JSON.parse(readFileSync(TOKEN, 'utf8')).refresh_token).toBe('refresh-1');
+    expect(readdirSync(dir)).toEqual(['token.json']);
+  });
+
+  it('refreshes again after a failed refresh', async () => {
+    writeToken(-1000);
+    vi.stubGlobal('fetch', vi.fn(async () => json(503, {})));
+    expect(await auth.getAccessToken()).toBeNull();
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, { access_token: 'new-access', expires_in: 3599 })));
+    expect(await auth.getAccessToken()).toBe('new-access');
+  });
   afterEach(() => vi.unstubAllGlobals());
 
   it('uses a fresh token from disk without a network call', async () => {

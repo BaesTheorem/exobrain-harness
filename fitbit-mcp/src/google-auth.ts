@@ -14,10 +14,13 @@
  * - A refresh response usually omits refresh_token. Keep the stored one.
  * - Every refresh asks for SCOPES only, because the Health API refuses a token
  *   that carries any other scope.
+ * - Parallel callers in one process share one refresh. Separate processes can
+ *   still refresh at the same time, so each write has its own temporary file.
  * - invalid_grant is the only answer that means "re-consent". Network errors
  *   and 5xx leave the token file alone and report a transient failure.
  */
 import fs from 'fs/promises';
+import { randomUUID } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -50,6 +53,7 @@ export interface GoogleToken {
 const SKEW_MS = 5 * 60 * 1000;
 
 let cached: GoogleToken | null = null;
+let inFlight: Promise<string | null> | null = null;
 let lastFailure: 'none' | 'transient' | 'revoked' | 'missing' = 'none';
 
 /** Why the last getAccessToken() returned null. */
@@ -76,9 +80,14 @@ function readTokenFile(): GoogleToken | null {
 }
 
 async function writeTokenFile(tok: GoogleToken): Promise<void> {
-  const tmp = `${TOKEN_FILE}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(tok, null, 2), { encoding: 'utf8', mode: 0o600 });
-  await fs.rename(tmp, TOKEN_FILE);
+  const tmp = `${TOKEN_FILE}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(tmp, JSON.stringify(tok, null, 2), { encoding: 'utf8', mode: 0o600 });
+    await fs.rename(tmp, TOKEN_FILE);
+  } catch (err) {
+    await fs.rm(tmp, { force: true });
+    throw err;
+  }
 }
 
 function fresh(tok: GoogleToken | null): boolean {
@@ -120,7 +129,13 @@ function toToken(body: TokenResponse, previousRefresh?: string): GoogleToken {
 /** Returns a valid access token, refreshing it when it is inside the skew window. */
 export async function getAccessToken(): Promise<string | null> {
   if (cached && fresh(cached)) return cached.access_token;
+  inFlight ??= loadOrRefresh().finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
 
+async function loadOrRefresh(): Promise<string | null> {
   // Another instance, or a re-consent, can have written a newer token.
   const onDisk = readTokenFile();
   if (onDisk && fresh(onDisk)) {
