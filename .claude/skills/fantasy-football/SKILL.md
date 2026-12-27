@@ -327,7 +327,7 @@ sends through the app; drafts and replies still go through `chat-draft` and
 never bolt writing onto `ff` or `espn`.
 
 **Every week is forecast and then reviewed (Alex's instruction, 2026-09-17).**
-`fantasy/bin/forecast dossier` assembles the evidence (five projection
+`fantasy/bin/forecast dossier` assembles the evidence (four projection
 sources unit-normalized per position plus the market's prop-implied
 points, consensus and spread, season logs,
 injuries, Vegas totals, historical actual/projection quantiles by position

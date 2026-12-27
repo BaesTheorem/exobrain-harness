@@ -13,7 +13,7 @@ hand (2026-12-14, see INVARIANTS). Everything else it leaves to MIST. It:
 
   dossier    assembles the evidence pack MIST reads before predicting: every
              source's weekly projection per player (ESPN, Sleeper, CBS,
-             FantasyPros, FFToday), the consensus mean and the spread across
+             FFToday), the consensus mean and the spread across
              sources, each player's season log against ESPN's own projections,
              injury status, kickoff, the Vegas line and implied total for his
              game, and the historical distribution of actual/projection by
@@ -199,6 +199,12 @@ def strip_tags(s: str) -> str:
 
 # ---- projection sources ---------------------------------------------------
 # Each returns {key_for(...): points} for one week in full-PPR scoring.
+#
+# Retired: FantasyPros (2026-12-27). Its projection pages hold 10 rows for
+# each position in the HTML and the rest behind a script. In weeks 3 to 7 of
+# 2026 the parser got those rows only (3 to 7 values a week for the two
+# rosters of our matchup). From week 9 it got none, and the dossier recorded
+# the source as ok. `history` still shows its error for weeks 3 to 7.
 
 SLEEPER_POS = {"DEF": "D/ST"}
 SLEEPER_ABBR = {"WAS": "WSH"}
@@ -260,24 +266,6 @@ def cbs_proj(season: int, week: int) -> dict[str, float]:
     return out
 
 
-FP_POS = {"QB": "qb", "RB": "rb", "WR": "wr", "TE": "te", "K": "k", "D/ST": "dst"}
-
-
-def fantasypros_proj(week: int) -> dict[str, float]:
-    out: dict[str, float] = {}
-    for pos, path in FP_POS.items():
-        html = fetch(f"https://www.fantasypros.com/nfl/projections/{path}.php?week={week}&scoring=PPR")
-        for row in re.findall(r'<tr class="mpb-player-\d+[^"]*">(.*?)</tr>', html, re.S):
-            m = re.search(r'fp-player-name="([^"]+)"', row)
-            pts = re.findall(r'data-sort-value="([\d.]+)"', row)
-            if not m or not pts:
-                continue
-            name = m.group(1)
-            k = key_for(name, pos, dst_nick=nick(name) if pos == "D/ST" else None)
-            out[k] = float(pts[-1])
-    return out
-
-
 FFT_POS = {"QB": 10, "RB": 20, "WR": 30, "TE": 40, "K": 80, "D/ST": 99}
 
 
@@ -298,7 +286,8 @@ def fftoday_proj(season: int, week: int) -> dict[str, float]:
     return out
 
 
-ANCHORS = ("espn", "sleeper", "fantasypros")   # share this league's 4-point passing TD scale
+ANCHORS = ("espn", "sleeper")                   # share this league's 4-point passing TD scale
+RETIRED = ("fantasypros",)                      # in the saved weeks' errors, no longer pulled
 NO_SCALE = ("market",)                          # built on league scoring from the lines; never rescaled
 
 
@@ -355,7 +344,6 @@ def pull_sources(season: int, week: int) -> tuple[dict[str, dict[str, float]], l
     pulls = {
         "sleeper": lambda: sleeper_proj(season, week),
         "cbs": lambda: cbs_proj(season, week),
-        "fantasypros": lambda: fantasypros_proj(week),
         "fftoday": lambda: fftoday_proj(season, week),
     }
     got: dict[str, dict[str, float]] = {}
@@ -747,7 +735,7 @@ def render_dossier(d: dict) -> None:
     print(f"  sources: {', '.join(d['sources_ok'])}" + (f"   FAILED: {', '.join(d['sources_failed'])}" if d['sources_failed'] else ""))
     for src_name, fs in d.get("unit_factors", {}).items():
         print(f"  unit-normalized {src_name}: " + ", ".join(f"{p} x{f}" for p, f in fs.items()) + "  (scoring-format difference, not opinion)")
-    src = ["espn", "sleeper", "cbs", "fantasypros", "fftoday", "market"]
+    src = ["espn", "sleeper", "cbs", "fftoday", "market"]
     hdr = f"  {'SLOT':5} {'PLAYER':24} {'POS':4} {'OPP':5} {'ST':3} " + " ".join(f"{s[:6]:>6}" for s in src) + f" {'CONS':>6} {'SPRD':>5}  {'season log (actual/espn)':30} {'implied':>7} {'line':10} {'wx'}"
     print(hdr)
     for section, rows in (("OURS", d["me"]), ("THEIRS (starters)", d["opp"])):
@@ -1071,6 +1059,21 @@ def source_error(players: list[dict], actual_by_id: dict[int, float]) -> dict:
     return {src: {"mae": round(statistics.fmean(xs), 2), "n": len(xs)} for src, xs in errs.items() if xs}
 
 
+def source_error_line(settled: list[dict]) -> str | None:
+    """Each source's mean absolute error, pooled over every settled week that
+    recorded it, best first. A retired source is marked: its rows are from
+    the weeks in which it answered, so its number is no comparison with the
+    others."""
+    pooled: dict[str, list[float]] = {}
+    for r in settled:
+        for src, e in (r["settled"].get("source_error") or {}).items():
+            pooled.setdefault(src, []).extend([e["mae"]] * e["n"])
+    if not pooled:
+        return None
+    return ", ".join(f"{src} {statistics.fmean(xs):.2f} (n={len(xs)}{', retired' if src in RETIRED else ''})"
+                     for src, xs in sorted(pooled.items(), key=lambda kv: statistics.fmean(kv[1])))
+
+
 def coverage(recs: list[dict]) -> dict:
     """Hit rates over every settled interval in the given records, for both forecasters."""
     tally = {"mist": {"n": 0, "in50": 0, "in90": 0, "abs_err": 0.0},
@@ -1211,14 +1214,8 @@ def render_history(recs: list[dict]) -> None:
         print(f"  season: MIST 50%={c['mist']['cov50']:.2f} 90%={c['mist']['cov90']:.2f} MAE={c['mist']['mae']} (n={c['mist']['n']})   "
               f"baseline 50%={c['baseline']['cov50']:.2f} 90%={c['baseline']['cov90']:.2f} MAE={c['baseline']['mae']}")
         print("  a well-calibrated forecaster lands near 0.50 and 0.90; far above means intervals are too wide, far below too narrow")
-        # per-source error, pooled over every settled week that recorded it
-        pooled: dict[str, list[float]] = {}
-        for r in settled:
-            for src, e in (r["settled"].get("source_error") or {}).items():
-                pooled.setdefault(src, []).extend([e["mae"]] * e["n"])
-        if pooled:
-            line = ", ".join(f"{src} {statistics.fmean(xs):.2f} (n={len(xs)})"
-                             for src, xs in sorted(pooled.items(), key=lambda kv: statistics.fmean(kv[1])))
+        line = source_error_line(settled)
+        if line:
             print(f"  source MAE, best first: {line}")
         render_proper(score.season(settled))
         render_margin(margin_check(settled))

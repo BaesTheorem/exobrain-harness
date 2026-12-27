@@ -7,8 +7,11 @@ Follow `fantasy/routines/COMMON.md` first. If today is not Tuesday, stop.
    section is the rule). `fantasy/bin/forecast settle` scores MIST's 50% and
    90% intervals and the mechanical baseline against the week's actuals;
    `fantasy/bin/forecast history` gives the season coverage and, from week 3,
-   the per-source error ranking (which of ESPN, Sleeper, CBS, FantasyPros,
-   FFToday, the market and the consensus ran hot, by MAE); note it. Do not
+   the per-source error ranking (which of ESPN, Sleeper, CBS, FFToday, the
+   market and the consensus ran hot, by MAE); note it. A source marked
+   `retired` is no longer pulled, and its rows are from the weeks it answered:
+   FantasyPros holds weeks 3 to 7 of 2026, the top 10 of each position only,
+   so its number is no comparison with the others. Do not
    reweight sources by hand: the consensus is an equal-weight mean, and hand
    moves off it are on probation (playbook, 2026-10-15). It also prints the weighted interval score (MIST against the
    baseline on the same lines), where results landed in six slices of each
@@ -222,7 +225,7 @@ Follow `fantasy/routines/COMMON.md` first. If today is not Tuesday, stop.
    intervals are MIST's judgment call, not a script's number. The win
    probability is the model's number, not MIST's (2026-12-14; playbook,
    *Weekly forecast and review*). `fantasy/bin/forecast
-   dossier --save /tmp/fc-dossier.json` assembles the evidence (five
+   dossier --save /tmp/fc-dossier.json` assembles the evidence (four
    projection sources unit-normalized per position plus the betting market's
    prop-implied points, consensus and spread,
    season logs, injuries, Vegas totals, the historical error distribution by
