@@ -386,13 +386,6 @@ def cmd_status(cfg: dict, args) -> int:
     return 0
 
 
-def cmd_push_site(cfg: dict, _args) -> int:
-    """Read the EDC boards and send them to the Common Lot site. No calendar, no notes, no saved state."""
-    ms = fetch_edc(cfg, {}, force=True)
-    print(f"{len(ms)} board meetings read")
-    return 0 if ms else 1
-
-
 def cmd_code(_cfg: dict, args) -> int:
     from . import municode
 
@@ -434,7 +427,6 @@ def main() -> int:
     sp.add_argument("--code")
     sp.set_defaults(fn=cmd_auth)
     sub.add_parser("status").set_defaults(fn=cmd_status)
-    sub.add_parser("push-site", help="send the EDC board meetings to the Common Lot site only").set_defaults(fn=cmd_push_site)
     sp = sub.add_parser("code", help="city code text from Municode, cached under data/code/")
     sp.add_argument("action", choices=["fetch", "toc", "grep", "show"])
     sp.add_argument("terms", nargs="*", help="fetch: node ids; toc: a node id; grep: a regex; show: a title prefix")

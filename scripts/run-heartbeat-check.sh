@@ -95,7 +95,19 @@ check_heading "evening wind-down (21:00, yesterday)" "$YDAY_NOTE" '^###+ *evenin
 check_fresh "session-memory notes (compaction hook + 23:00 consolidator)" 36 "$(ls -t "$SESSION_NOTES_DIR"/*.md 2>/dev/null | head -1)"
 check_fresh "job scan (09:00)" 26 "$EXOBRAIN_LOG_DIR"/job-scan-*.out
 check_fresh "backup (daily)" 30 "$EXOBRAIN_LOG_DIR/backup.log"
-check_fresh "city meetings for Common Lot and Switchboard (3 times a day)" 36 "$HOME/Library/Application Support/exobrain/common-lot/meetings-ok"
+
+# City meetings on Common Lot and Switchboard KC. GitHub Actions sends them three
+# times a day (common-lot/.github/workflows/meetings.yml), so this reads the age
+# of the live copy. No answer (this Mac is offline) is not a miss.
+MEETINGS_AGE=$(curl -sm 20 "https://common-lot.alex-hedtke.workers.dev/api/meetings?t=$NOW" 2>/dev/null \
+	| jq -r '[.fetched.legistar, .fetched.edc] | map(if . then (now - (sub("\\.[0-9]+Z$"; "Z") | fromdate)) / 3600 | floor else 9999 end) | max' 2>/dev/null)
+if [ -z "$MEETINGS_AGE" ]; then
+	ok "city meetings (no answer from the site, not checked)"
+elif [ "$MEETINGS_AGE" -ge 36 ]; then
+	miss "city meetings: the live copy is ${MEETINGS_AGE}h old (limit 36h), see the Actions tab of common-lot"
+else
+	ok "city meetings (${MEETINGS_AGE}h)"
+fi
 
 # A repair ticket that no attended session reviewed in 3 days. The ticket is a
 # broken tool that a routine reported or tried to repair (bin/repair-queue).
