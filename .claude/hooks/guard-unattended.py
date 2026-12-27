@@ -53,6 +53,9 @@ INVARIANTS
     judging a well-formed call denies that call, logs the traceback, and
     raises one banner per session. Exiting non-zero without a decision would
     let Claude Code run the call, which turns the guard off with no signal.
+  - Session text goes through Python's parser only in a child process
+    (`_read_only_literals`). A parser can die on a signal, which no `except`
+    catches, and the hook must live to give its decision.
   - Never deny on the basis of the model's stated intent, only on the
     concrete tool input. Reasons are matched against paths and command text.
   - Anything the guard denies must be reachable from an interactive session,
@@ -66,6 +69,7 @@ INVARIANTS
 
 from __future__ import annotations
 
+import ast
 import datetime
 import json
 import os
@@ -328,6 +332,15 @@ ROOTED_PATH = re.compile(r"(?:~|\$HOME|\.{1,2})?/[^\n\"'`]*")
 # has the same shape. A job scan did `cd job-search` and then patched
 # 'dedup-lookup.py' from a heredoc, and nothing saw the write (2026-10-09).
 BARE_FILENAME = re.compile(r"[\w][\w.-]*\.[A-Za-z0-9]+")
+# Modes with which the builtin `open` cannot change a file, and the keywords
+# that cannot turn a read into a write. `opener` can, so it is not here.
+READ_MODES = frozenset({"r", "rb", "rt"})
+READ_OPEN_KEYWORDS = frozenset({"mode", "encoding", "errors", "newline", "buffering"})
+# The argument with which the guard starts itself to parse one script body.
+PARSE_MODE = "--read-only-literals"
+# The transcript of a session. It is the only protected file that a script
+# body can read and then write somewhere else (`_read_only_literals`).
+SESSION_LOG = re.compile(r"/\.claude/projects/[^/]+/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jsonl$")
 
 
 def _log(line: str) -> None:
@@ -503,9 +516,10 @@ def _split_heredocs(command: str) -> tuple[list[tuple[str, str | None, bool]], l
     return cmd_lines, expanding
 
 
-def _script_paths(script: str) -> list[str]:
+def _script_paths(script: str, read_only: frozenset[str] = frozenset()) -> list[str]:
     """Paths a script body could open: string literals that are wholly a path,
-    plus path tokens in the code outside any literal.
+    plus path tokens in the code outside any literal. A literal in `read_only`
+    is one the body only reads (`_read_only_literals`), so it is left out.
 
     A path mentioned inside a sentence ("ran fantasy/bin/espn check") is prose
     headed for a note, not a file the script touches. Counting it denied every
@@ -516,11 +530,121 @@ def _script_paths(script: str) -> list[str]:
     for m in STRING_LITERAL.finditer(script):
         body = m.group(0)
         body = body[3:-3] if body[:3] in ('"""', "'''") else body[1:-1]
+        if body in read_only:
+            continue
         if ROOTED_PATH.fullmatch(body) or PATH_TOKEN.fullmatch(body) or BARE_FILENAME.fullmatch(body):
             paths.append(body)
     code = STRING_LITERAL.sub('""', script)
     paths.extend(m.group(0) for m in PATH_TOKEN.finditer(code))
     return paths
+
+
+def _is_read_open(call: ast.AST | None, arg: ast.AST) -> bool:
+    """True when `call` is the builtin `open`, `arg` is its file and the mode is a read."""
+    if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "open"):
+        return False
+    if not call.args or call.args[0] is not arg:
+        return False
+    if any(k.arg not in READ_OPEN_KEYWORDS for k in call.keywords):
+        return False
+    modes = call.args[1:] + [k.value for k in call.keywords if k.arg == "mode"]
+    return all(isinstance(m, ast.Constant) and m.value in READ_MODES for m in modes)
+
+
+def _word_in(name: str, texts: list[str]) -> bool:
+    word = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)")
+    return any(word.search(t) for t in texts)
+
+
+def _parse_read_only(script: str) -> frozenset[str]:
+    """The work of `_read_only_literals`. It runs in the child process only."""
+    try:
+        tree = ast.parse(script)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return frozenset()
+    parent: dict[ast.AST, ast.AST] = {}
+    loads: dict[str, list[ast.AST]] = {}
+    consts: dict[str, list[ast.AST]] = {}
+    texts: list[str] = []
+    attrs: set[str] = set()
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            parent[child] = node
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, str):
+                consts.setdefault(node.value, []).append(node)
+                texts.append(node.value)
+            elif isinstance(node.value, bytes):
+                texts.append(node.value.decode("latin-1"))
+            continue
+        loaded = isinstance(getattr(node, "ctx", None), ast.Load)
+        if isinstance(node, ast.Name) and loaded:
+            loads.setdefault(node.id, []).append(node)
+            continue
+        if isinstance(node, ast.Attribute):
+            # `__main__.T` reads the name T with no load of it.
+            attrs.add(node.attr)
+            if loaded:
+                continue
+        # Each other identifier binds a name: a target, a def, an argument, an
+        # import. With `open` bound to something else, `open(x)` can be a write.
+        for _, value in ast.iter_fields(node):
+            for name in value if isinstance(value, list) else [value]:
+                if name == "open" or (name == "*" and isinstance(node, ast.alias)):
+                    return frozenset()
+    if _word_in("open", texts):
+        return frozenset()
+
+    def only_read(name: str) -> bool:
+        if name in attrs or _word_in(name, texts):
+            return False
+        return all(_is_read_open(parent.get(use), use) for use in loads.get(name, []))
+
+    def read_use(const: ast.AST) -> bool:
+        holder = parent.get(const)
+        if _is_read_open(holder, const):
+            return True
+        if isinstance(holder, ast.Assign) and holder.value is const and len(holder.targets) == 1:
+            target = holder.targets[0]
+            return isinstance(target, ast.Name) and only_read(target.id)
+        return False
+
+    return frozenset(value for value, nodes in consts.items() if all(read_use(n) for n in nodes))
+
+
+def _read_only_literals(script: str) -> frozenset[str]:
+    """String literals that a Python script body opens only for a read.
+
+    A job scan read its own transcript and wrote job descriptions to /tmp
+    (2026-12-26). The body held a write and the path of the transcript, the
+    check could not tell which file the write was for, and the scan was
+    denied. A literal is in this set only in the plain shape: the builtin
+    `open` gets it with a read mode, directly or through a name that the body
+    uses for nothing else. An alias, a write mode, an `opener`, a bound
+    `open`, the name inside a string (`exec`, `globals()['T']`) or a body that
+    does not parse leaves the literal in the write check.
+
+    Limits. A path that the body builds at run time passes, as it did before
+    this rule. A body that finds the literal with no name for it (a loop on
+    `globals().values()`) passes also, and before this rule it did not. For
+    that reason `_script_reason` uses the set for a session transcript only,
+    the one file whose read was denied. A hook, a skill, a memory file or
+    source code in such a body is denied as before.
+
+    The parse runs in a child process. A body can stop the parser of an old
+    Python with a signal (3.9.6 dies on a lambda nested 100,000 deep), and a
+    dead hook lets the call run. A child that dies, hangs or prints anything
+    but a list gives no literal, and the write check then denies as before.
+    """
+    try:
+        r = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), PARSE_MODE], input=script,
+                           capture_output=True, text=True, encoding="utf-8", timeout=10, check=False)
+        found = json.loads(r.stdout) if r.returncode == 0 else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return frozenset()
+    if not isinstance(found, list):
+        return frozenset()
+    return frozenset(x for x in found if isinstance(x, str))
 
 
 def _script_reason(script: str, cwd: str | None = None) -> str | None:
@@ -534,6 +658,7 @@ def _script_reason(script: str, cwd: str | None = None) -> str | None:
     """
     if not SCRIPT_WRITES.search(script):
         return None
+    written = script
     argv_lists = list(SUBPROCESS_ARGV.finditer(script))
     for name in {m.group(1) for m in SUBPROCESS_VAR.finditer(script)}:
         argv_lists += re.finditer(ASSIGNED_LIST.format(name=re.escape(name)), script)
@@ -552,7 +677,13 @@ def _script_reason(script: str, cwd: str | None = None) -> str | None:
     for m in reversed(list(MODULE_LOADER.finditer(script))):
         if script.count(m.group(1)) == 1:
             script = script[:m.start(1)] + script[m.end(1):]
-    for path in _script_paths(script):
+    # A session transcript that the body only reads is not a write target. The
+    # parse costs a process, so it runs only when a transcript is in the body,
+    # and on the body as it was written: the cuts above can leave text that
+    # does not parse.
+    logs = {path for path in _script_paths(script) if SESSION_LOG.search(_expand(path, cwd))}
+    read_only = _read_only_literals(written) & logs if logs else frozenset()
+    for path in _script_paths(script, read_only):
         why = check_write_path(path, cwd)
         if why:
             return why
@@ -1028,6 +1159,10 @@ def _fail_closed(session_id: str, tb: str) -> int:
 
 
 def main() -> int:
+    if sys.argv[1:] == [PARSE_MODE]:
+        body = sys.stdin.buffer.read().decode("utf-8", "replace")
+        print(json.dumps(sorted(_parse_read_only(body))))
+        return 0
     if os.environ.get("MIST_GUARD", "").lower() in ("off", "0", "false"):
         return 0
     if os.environ.get("MIST_UNATTENDED") != "1":

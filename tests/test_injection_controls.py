@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 from conftest import REPO, load_script
@@ -548,6 +549,101 @@ def test_guard_reads_python_as_python_and_copies_as_copies():
     ]
     for cmd in denied:
         assert _run_guard("Bash", {"command": cmd}) == "deny", cmd
+
+
+def test_guard_tells_a_read_of_a_protected_path_from_a_write(monkeypatch):
+    # 2026-12-26: a job scan read its own transcript and wrote job descriptions
+    # to /tmp. The body held a write and the path of the transcript, and the
+    # guard could not tell which file the write was for.
+    log = f"{HOME}/.claude/projects/-x/b5ae8be6-03c1-4d87-9ea0-82564906ac50.jsonl"
+
+    def run(code: str) -> str:
+        return ("cd /tmp/js; python3 -I - <<'E'\nimport json, os, shutil\nfrom pathlib import Path\n"
+                f"T='{log}'\n{code}\nE\nls")
+
+    scan = ("want={'41':'a','42':'b'}\nfor l in open(T):\n    if 'jobs/view' not in l: continue\n"
+            "    o=json.loads(l)\n    if o['id'] in want:\n        open(want[o['id']]+'.txt','w').write(o['text'])")
+    allowed = [
+        run(scan),
+        run("with open(T, 'rb') as fh:\n    data = fh.read()\nopen('/tmp/js/out.bin','wb').write(data)"),
+        run("rows = [json.loads(l) for l in open(T, encoding='utf-8')]\njson.dump(rows, open('/tmp/js/rows.json','w'))"),
+        f"python3 - <<'E'\nn = len(open('{log}', mode='r').read())\nopen('/tmp/js/n.txt','w').write(str(n))\nE",
+        # By its name alone, from the project folder.
+        (f"cd {HOME}/.claude/projects/-x; python3 - <<'E'\nT='b5ae8be6-03c1-4d87-9ea0-82564906ac50.jsonl'\n"
+         "for l in open(T): pass\nopen('/tmp/js/o.txt','w').write('x')\nE"),
+    ]
+    for cmd in allowed:
+        assert _run_guard("Bash", {"command": cmd}) is None, cmd
+    assert guard._read_only_literals(f"T='{log}'\n{scan}\nopen(T, 'rb')\nopen('/tmp/js/n.txt', 'r')") == {log, "/tmp/js/n.txt"}
+
+    # The same path in each shape that can write it, or that the check cannot follow.
+    other = "open('/tmp/js/y','w').write('y')\n"
+    denied = [
+        run("open(T,'w').write('x')"),
+        run("d = open(T).read()\nopen(T,'a').write(d)"),
+        run("open(T, mode='r+').write('x')"),
+        run(other + "m = 'w'\nopen(T, m).write('x')"),
+        run(other + "open(T, 'r', 1, 'utf-8')"),
+        run(other + "open(T, opener=lambda p, f: os.open(p, os.O_WRONLY)).close()"),
+        run(other + "open(T, **{'mode': 'w'})"),
+        run("U = T\nopen(U,'w').write('x')"),
+        run("T = T + ''\nopen(T,'w').write('x')"),
+        run("os.replace('/tmp/js/x', T)"),
+        run("Path(T).write_text('x')"),
+        run("shutil.copy('/tmp/js/x', T)"),
+        run("def put(p):\n    open(p,'w').write('x')\nput(T)"),
+        run("for p in [T]:\n    open(p,'w').write('x')"),
+        run("import io\nopen = lambda p: io.open(p, 'w')\nopen(T).write('x')"),
+        run("import builtins, io\nbuiltins.open = lambda p: io.open(p, 'w')\nopen(T).write('x')"),
+        run(other + "from shelve import *\nopen(T)"),
+        run(other + "from shelve import open\nopen(T)"),
+        run(other + "import shelve\nshelve.open(T)"),
+        run("import io\ndef open(p):\n    return io.open(p, 'w')\nopen(T).write('x')"),
+        run("exec(\"import builtins, io; builtins.open = lambda p: io.open(p, 'w')\")\nopen(T).write('x')"),
+        run("exec(\"open(T,'w').write('x')\")"),
+        run("open(globals()['T'], 'w').write('x')"),
+        run("import __main__\nopen(__main__.T,'w').write('x')"),
+        f"python3 - <<'E'\nd = open('{log}').read()\nopen('{log}','w').write(d[:9])\nE",
+        f"python3 - <<'E'\ndef put(p='{log}'):\n    open(p,'w').write('x')\nput()\nE",
+        f"python3 - <<'E'\nT, n = '{log}', 1\nopen(T,'w').write('x')\nE",
+        f"python3 - <<'E'\nT = U = '{log}'\nopen(T).read()\nopen(U,'w').write('x')\nE",
+        f"python3 - <<'E'\ncfg = {{}}\ncfg['p'] = '{log}'\nopen(cfg['p'],'w').write('x')\nE",
+        run("d = open(T).read()\nexec(b\"open(T,'w').write(d)\")"),
+        f"perl - <<'E'\nopen(my $f, '>', '{log}'); print $f 'x';\nE",
+    ]
+    for cmd in denied:
+        assert _run_guard("Bash", {"command": cmd}) == "deny", cmd
+
+    # The rule is for a session transcript only. The same read of each other
+    # protected file, in a body that writes, is denied as before.
+    for path in (f"{HOME}/.claude/projects/-x/memory/MEMORY.md", f"{HOME}/.claude/projects/-x/memory/log.jsonl",
+                 f"{log}/../memory/MEMORY.md", f"{HARNESS}/.claude/hooks/session-start.sh",
+                 f"{HARNESS}/CLAUDE.md", f"{HARNESS}/fantasy/forecast.py"):
+        cmd = f"python3 - <<'E'\nd = open('{path}').read()\nopen('/tmp/js/o.txt','w').write(d)\nE"
+        assert _run_guard("Bash", {"command": cmd}) == "deny", cmd
+
+    # The parse runs in a child of the guard, because a body can stop the
+    # parser with a signal (Python 3.9.6 dies on this lambda) and a dead hook
+    # lets the call run. A child that dies, hangs or prints anything but a
+    # list gives no literal, and the body is denied as before.
+    body = f"T='{log}'\nfor l in open(T): pass\nopen('/tmp/js/o.txt','w')"
+    assert guard._read_only_literals(body) == {log}
+    assert guard._script_reason(body, "/tmp/js") is None
+    assert guard._read_only_literals("f = " + "lambda: " * 100000 + f"open('{log}')") == frozenset()
+
+    def child(code, out):
+        def fake(*a, **k):
+            if code is None:
+                raise subprocess.TimeoutExpired(a, 10)
+            return subprocess.CompletedProcess(a, code, out, "")
+        return types.SimpleNamespace(run=fake, SubprocessError=subprocess.SubprocessError)
+
+    for code, out in ((-11, json.dumps([log])), (0, json.dumps({log: 1})), (0, json.dumps(log)), (0, "no json"), (None, "")):
+        monkeypatch.setattr(guard, "subprocess", child(code, out))
+        assert guard._read_only_literals(body) == frozenset(), (code, out)
+        assert guard._script_reason(body, "/tmp/js") is not None, (code, out)
+    monkeypatch.setattr(guard, "subprocess", child(0, json.dumps([log, 7, [log]])))
+    assert guard._read_only_literals(body) == {log}
 
 
 def test_guard_closes_the_2026_09_28_bypass_shapes():
