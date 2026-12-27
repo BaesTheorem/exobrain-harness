@@ -88,8 +88,8 @@ week. It says if the league's own stat line holds the new values. For a
 decided matchup with a corrected starter it prints the two totals with the
 corrections and without them. It says when the winner is different. The
 default span is the current week and the two before it. `--new` prints only
-the corrections that no earlier `--new` run recorded. Then it records them
-in `forecasts/corrections-<season>.jsonl` (tracked, ids only). The Tuesday
+the corrections that are not in the log. Then it records them in the log,
+`forecasts/corrections-<season>.jsonl` (tracked, ids only). The Tuesday
 routine uses `--new`.
 
 What the 2026 data showed on 2026-12-27, weeks 1 to 16:

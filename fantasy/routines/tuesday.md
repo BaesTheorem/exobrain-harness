@@ -68,8 +68,7 @@ Follow `fantasy/routines/COMMON.md` first. If today is not Tuesday, stop.
    with its points. A line that says THE WINNER CHANGED moves a record, and
    in weeks 15 to 17 it moves the bracket. Put that line first in the
    notification of step 6. A line that says NOT in the score yet is a
-   correction that ESPN's list holds and its totals do not. Report that
-   line also. When the corrected player is in a settled forecast, write in
+   correction that ESPN's totals do not hold. Report that line also. When the corrected player is in a settled forecast, write in
    the review that `settle` scored the earlier number.
    Then the bye race, which is the season's actual objective (a top-2 seed
    skips a single-week round; for us it was worth 8.3 points of title
