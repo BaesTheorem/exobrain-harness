@@ -541,3 +541,26 @@ def test_pending_claims_unreadable_queue_counts_nothing(monkeypatch):
         raise client.EspnError("queue down")
     monkeypatch.setattr(api, "pending_transactions", boom)
     assert cli.pending_claims(api, 14) is None
+
+
+def test_a_player_who_changed_clubs_keeps_the_points_of_a_week_he_played():
+    """entry_row reads the kickoff from the club of today. A player who was
+    released after he played has no game on that club, so a week he started
+    read as no points: a false zero for his manager and a false bye hole.
+    Found 2026-12-29 by the control in research/season_retro.py."""
+    api = FakeEspn()
+    played = entry(40, "Released Kicker", 5, 0, 17, 8.0, actual=16.0)        # pro team 0: a free agent today
+    played["playerPoolEntry"]["player"]["stats"][-1]["stats"] = {"80": 1.0}   # ESPN holds stats: he was in a game
+    row = cli.entry_row(api, played, 1)
+    assert row["actual"] == 16.0
+    assert row["locked"] is True
+    assert row["opp"] != "BYE"
+    # Control 1: a club with no game and no stat entry is a bye, with no points.
+    bye = cli.entry_row(api, entry(41, "Bye Kicker", 5, 2, 17, 8.0), 1)
+    assert bye["actual"] is None and bye["opp"] == "BYE" and bye["locked"] is False
+    # Control 2: an entry with no stats is ESPN's mark for a player who was not in the game.
+    out = cli.entry_row(api, entry(42, "Inactive Kicker", 5, 0, 17, 8.0, actual=0.0), 1)
+    assert out["actual"] is None and out["opp"] == "BYE"
+    # Control 3: a game that has not started stays unread, whatever the entry holds.
+    early = cli.entry_row(api, entry(43, "Early Lion", 2, 8, 2, 12.0), 1)
+    assert early["actual"] is None and early["locked"] is False

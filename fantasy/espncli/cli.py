@@ -177,6 +177,14 @@ def entry_row(api: Espn, e: dict, week: int) -> dict:
     tid = p.get("proTeamId")
     kick = api.kickoff(tid, week)
     started = bool(kick and kick <= now())
+    # `tid` is the club of today. A player who changed clubs or was released
+    # after he played has no game in that week on today's club, or a later
+    # one, but ESPN's entry for the week holds his stats. Without this read,
+    # a week he started showed no points: 27 roster rows in 2026, which made
+    # 11 team-weeks up to 16 points short and gave one team four zeros for a
+    # kicker who scored each time (found 2026-12-29).
+    elsewhere = not started and bool(week_stats(p, api.season, week))
+    started = started or elsewhere
     actual = week_actual(p, api.season, week) if started else None
     slot_id = int(e.get("lineupSlotId", -1))
     return {
@@ -187,7 +195,8 @@ def entry_row(api: Espn, e: dict, week: int) -> dict:
         "pos": POS.get(p.get("defaultPositionId") or 0, "?"),
         "team": api.pro(tid)["abbrev"],
         "bye": api.pro(tid).get("bye") or 0,
-        "opp": api.opponent(tid, week),
+        # "?" and not "BYE": he played that week, for a club that the record does not name.
+        "opp": "?" if elsewhere else api.opponent(tid, week),
         "kickoff": kick,
         "kick": when(kick) + (" (locked)" if started else ""),
         "locked": started,
