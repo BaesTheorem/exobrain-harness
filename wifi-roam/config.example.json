@@ -1,0 +1,5 @@
+{
+  "_comment": "Copy to ~/Library/Application Support/exobrain/wifi-roam/config.json. Network names are personal data and stay out of the repository. Each key of DEFAULTS in roam.py can go here.",
+  "pinned_ssids": ["Your Home Network"],
+  "metered_ssids": ["Your Phone Hotspot"]
+}

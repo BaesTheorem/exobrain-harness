@@ -1,0 +1,14 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pyobjc-framework-CoreWLAN>=10"]
+# ///
+"""wifi-roam: move the Mac from a hotspot or a dead Wi-Fi network to the best known network. See ../README.md."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from roam import main  # noqa: E402 - the path line above must run first
+
+sys.exit(main())

@@ -102,6 +102,7 @@ Self-contained subsystems, each with its own README. Several are local-first int
 | `resume-builder/` | Reusable PDF builder for resumes and cover letters, so tailoring to a JD never means hand-rebuilding HTML/CSS. |
 | `shopping/` | `shop`: one CLI for retail price lookup (Target, Walmart, Flipp weekly ads, Amazon), promo-code harvest, live Shopify cart tests and net-cost ranking. Read-only toward money. |
 | `tools-registry/` | Rebuilds the vault's `Tools/` inventory notes from installed apps + LaunchAgents. launchd daily. |
+| `wifi-roam/` | Moves the Mac from a phone hotspot, or from a Wi-Fi network with no internet, to the best known network in range. A short launchd run, with no Location grant. |
 | `writing-style/` | Learns Alex's personal writing voice from his own correspondence and distills it into a `Writing Voice.md` reference. |
 
 ### Skills
