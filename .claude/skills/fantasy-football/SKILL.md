@@ -638,6 +638,12 @@ league setting, the note wins.
 The research report behind all of it is
 `~/Exobrain/Research/Fantasy Football Winning Strategy.md`.
 
+The 2026 season is measured in `2026 Season Retrospective.md`, next to the
+playbook: what the draft, the roster moves and the lineup calls were worth for
+all 13 teams, and 13 tests for 2027 (R1 to R13), each with a prediction that
+can fail. Read it before any rule change for 2027, and run R1 and R3 before
+the draft, because both change the board.
+
 ---
 
 ## 0. Alex's league: "Roll for First Down" (full settings, 2026-08-16)
