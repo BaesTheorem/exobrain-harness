@@ -77,5 +77,10 @@
   "name": "Cleanroom",
   "dir": "~/Documents/cleanroom/ios",
   "scheme": "Cleanroom"
+ },
+ {
+  "name": "Bedroom Lights",
+  "dir": "~/Documents/bedroom-lights/ios",
+  "scheme": "BedroomLights"
  }
 ]
