@@ -131,6 +131,7 @@ def test_the_recorder_loads_in_a_child_process(tmp_path):
 PLAIN = {
     "bin/chat-watch": "posts to the local Console",
     "bin/cloud-sync": "posts state to our own Worker",
+    "bin/season": "small Cloudflare API calls, only when the season starts or stops",
     "espncli/tx.py": "the write lane: small bodies",
     "consensus.py": "HTML pages: the gzip copy of a page can be a different cached render (CBS, 2026-12-26)",
     "examiner.py": "an HTML page, read one time each week",

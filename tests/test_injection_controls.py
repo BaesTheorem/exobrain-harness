@@ -819,6 +819,7 @@ UNATTENDED_RUNNERS = [
     "pokemon-go/pogocli.py",
     ".claude/hooks/pre-compact.sh",
     "fantasy/bin/chat-watch",
+    "fantasy/bin/season",
     "kcurbex/kcurbexcli/cli.py",
     "claude-bot/modules/chatter.py",
     "phone/server.py",

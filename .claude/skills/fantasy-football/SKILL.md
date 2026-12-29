@@ -355,6 +355,14 @@ rule; the Season log is grouped by week and each week's section opens
 with the generated Forecast table and Review scorecard (`forecast
 playbook` regenerates them; commentary goes in via `forecast note`).
 
+**One switch stops or starts all of it: `fantasy/bin/season` (2026-12-28).**
+If `season is-on` exits nonzero, the season is off and the next three
+paragraphs do not apply: no watcher, routine, cloud fallback or Scorebug
+operates. The CLIs read ESPN on request. Do not load one job by hand. Run
+`season on`, then set the four cloud routines on with the RemoteTrigger tool,
+because that change needs an approval. `season status` reads each part from
+its own source. Details: `fantasy/README.md`, *The switch*.
+
 **The season runs on autopilot (since 2026-09-07).** Two launchd watchers
 (`lineup-watch --fix`, `roster-watch`, the latter also bannering the waiver
 and streaming gates) and the Opus 5.6 routines (`fantasy-lineup` daily, Sunday

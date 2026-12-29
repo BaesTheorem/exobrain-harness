@@ -92,6 +92,9 @@ The only permitted degradation is a substantive one: if a gathering agent comes 
 *Superseded on 2026-12-11, the same day:* the first form of this step ran the pipeline inline when the state was still `RUNNING` after 480 seconds. The pipeline then got its second readers and a full run went from 5 minutes to approximately 10, so that rule started a second run next to a healthy first one. Now a `RUNNING` state never starts a run, and `news-gate deliver` brings the block.
 
 ### 11b. Fantasy roster (deterministic, ~20 seconds)
+First run `"/Users/alexhedtke/Documents/Exobrain harness/fantasy/bin/season" is-on`. When it exits nonzero, the fantasy
+season is over: leave the `#### Fantasy` section out, with no line about it, and go to 11c.
+
 Run `python3 "/Users/alexhedtke/Documents/Exobrain harness/fantasy/bin/roster-news" --hours 36 --watch` and paste its
 output under the `#### Fantasy` heading in the briefing. It prints the last 36 hours of player-specific news for every
 player on Chaos Legion's roster plus the watch list (league-wide roundups filtered out), or one italic line when there

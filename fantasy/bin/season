@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""season: stop or start every part of the fantasy system with one command.
+
+    fantasy/bin/season status    read each part from its own source
+    fantasy/bin/season off       stop all of it (the season is over)
+    fantasy/bin/season on        start all of it again
+    fantasy/bin/season is-on     exit 0 when the season is on, 1 when it is off
+
+The parts are the launchd jobs on the Mac, two Cloudflare Workers (the hub and
+Scorebug), two GitHub workflows and four cloud Claude routines. `off`, `on`
+and `status` exit 0 when every part is in the state that was asked for, 3 when
+only the cloud routines are not, and 1 for any other difference.
+
+The script reads the cloud routines and does not change them. Claude Code asks
+for an approval before it changes one, and a script has nobody to give it
+(tested 2026-12-28). An attended MIST chat sets them with its RemoteTrigger
+tool: action "update", body {"enabled": true} or {"enabled": false}, for each
+id in ROUTINES. While the Mac is on, a routine only reads the heartbeat and
+ends, so this step can come last.
+
+INVARIANTS
+- `off` stops the cloud before the Mac. The hub reads a silent Mac as an
+  outage: 35 minutes after the last heartbeat it sends a DM and starts the
+  cloud copies of the jobs that were just stopped.
+- `on` gets one heartbeat to the hub before the hub's cron starts, for the
+  same reason.
+- A launchd job is disabled, not only unloaded. A restart of the Mac or a new
+  copy of the plist then does not start it.
+- The jobs in KEEP_OFF were stopped by an earlier decision. `on` leaves them
+  alone.
+- `status` shows what launchd, Cloudflare, GitHub and claude.ai answer, never
+  the intent. A part that does not answer is "unknown", which is a failure.
+- Each step can run again. After a failure, run the same command again.
+"""
+from __future__ import annotations
+
+import json
+import os
+import plistlib
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import NamedTuple
+
+HERE = Path(__file__).resolve().parent
+FANTASY = HERE.parent
+HARNESS = FANTASY.parent
+OFF_FLAG = FANTASY / ".cache" / "season-off.json"   # the intent; bin/sunday-poweron reads it too
+AGENTS = Path.home() / "Library" / "LaunchAgents"
+DOMAIN = f"gui/{os.getuid()}"
+KEEP_OFF = {"com.exobrain.nudge-watch"}
+WORKERS = {"fantasy-hub": "*/15 * * * *", "scorebug": "* * * * *"}   # name -> cron, as in the two deploy scripts
+GH_REPO = "BaesTheorem/fantasy-cloud"
+WORKFLOWS = ("watch.yml", "scorebug.yml")
+ROUTINES = {   # the cloud fallback of each Mac routine (fantasy/cloud/README.md)
+    "trig_0116kivDyWF7q9rR7A7iF7SG": "fantasy-lineup",
+    "trig_01692PFDwGJRxhd4WxTNtxL1": "fantasy-lineup-sunday",
+    "trig_01VuUoEqcRYw5HXK1hkyJsP5": "fantasy-lineup-sunday-pm",
+    "trig_01T8FydTbPusto8rMZbfR48B": "fantasy-tuesday",
+}
+ROUTINE_MODEL = "claude-haiku-5-5"
+ON, OFF, MIXED, UNKNOWN = "on", "off", "partly on", "unknown"
+
+
+def run(cmd: list[str], timeout: int = 60, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL)
+
+
+def tool(name: str, fallback: str) -> str:
+    """launchd gives a job no Homebrew directory and no ~/.local/bin in PATH."""
+    return shutil.which(name) or fallback
+
+
+# ---- launchd ---------------------------------------------------------------
+
+def labels() -> list[str]:
+    """The jobs that belong to the season, from the plists in this folder. The
+    root daemon (sunday-poweron) is not one of them: it reads OFF_FLAG."""
+    files = [*FANTASY.glob("*.plist"), *(FANTASY / "launchd").glob("com.mist.routine.*.plist")]
+    return sorted({plistlib.loads(f.read_bytes())["Label"] for f in files} - KEEP_OFF)
+
+
+def source_plist(label: str) -> Path:
+    return next(p for p in (FANTASY / f"{label}.plist", FANTASY / "launchd" / f"{label}.plist") if p.exists())
+
+
+def loaded(label: str) -> bool:
+    return run(["launchctl", "print", f"{DOMAIN}/{label}"]).returncode == 0
+
+
+def wait_for(check: Callable[[], bool], seconds: int) -> bool:
+    for _ in range(seconds):
+        if check():
+            return True
+        time.sleep(1)
+    return check()
+
+
+def read_jobs() -> dict[str, str]:
+    dump = run(["launchctl", "print-disabled", DOMAIN]).stdout
+    out = {}
+    for lb in labels():
+        disabled = f'"{lb}" => disabled' in dump
+        up = loaded(lb)
+        out[lb] = ON if up and not disabled else OFF if disabled and not up else MIXED
+    return out
+
+
+def set_job(label: str, on: bool) -> None:
+    target = f"{DOMAIN}/{label}"
+    run(["launchctl", "enable" if on else "disable", target])
+    if not on:
+        if loaded(label):
+            run(["launchctl", "bootout", target])
+            wait_for(lambda: not loaded(label), 25)
+        return
+    plist = AGENTS / f"{label}.plist"
+    if not plist.exists():   # a real copy, never a symlink
+        tmp = plist.with_suffix(".tmp")
+        tmp.write_bytes(source_plist(label).read_bytes())
+        tmp.replace(plist)
+    for _ in range(3):   # a bootstrap right after a bootout can fail one time
+        if loaded(label):
+            return
+        run(["launchctl", "bootstrap", DOMAIN, str(plist)])
+        time.sleep(1)
+
+
+# ---- Cloudflare ------------------------------------------------------------
+
+def env_value(key: str) -> str:
+    for line in (HARNESS / ".env").read_text().splitlines():
+        k, _, v = line.strip().partition("=")
+        if k == key:
+            return v.strip().strip('"').strip("'")
+    raise RuntimeError(f"{key} is missing from the harness .env")
+
+
+def cf(method: str, path: str, body: object = None) -> dict:
+    url = f"https://api.cloudflare.com/client/v4/accounts/{env_value('CF_ACCOUNT_ID')}/workers/scripts/{path}"
+    req = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": f"Bearer {env_value('CF_SHARE_API_TOKEN')}",
+                                          "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r).get("result") or {}
+
+
+def read_worker(name: str) -> str:
+    cron = bool(cf("GET", f"{name}/schedules").get("schedules"))
+    route = bool(cf("GET", f"{name}/subdomain").get("enabled"))
+    return ON if cron and route else OFF if not cron and not route else MIXED
+
+
+def heartbeat() -> bool:
+    """One cloud-sync run that reaches the hub. A new route needs some seconds."""
+    for _ in range(12):
+        if "heartbeat ok" in run([sys.executable, str(HERE / "cloud-sync")], timeout=240).stdout:
+            return True
+        time.sleep(5)
+    return False
+
+
+def set_worker(name: str, on: bool) -> None:
+    if not on:
+        cf("PUT", f"{name}/schedules", [])
+        cf("POST", f"{name}/subdomain", {"enabled": False})
+        return
+    cf("POST", f"{name}/subdomain", {"enabled": True})
+    if name == "fantasy-hub" and not heartbeat():
+        raise RuntimeError("no heartbeat reached the hub, so its cron stays off")
+    cf("PUT", f"{name}/schedules", [{"cron": WORKERS[name]}])
+
+
+# ---- GitHub ----------------------------------------------------------------
+
+def gh(*args: str) -> str:
+    r = run([tool("gh", "/opt/homebrew/bin/gh"), *args, "-R", GH_REPO])
+    if r.returncode:
+        raise RuntimeError(r.stderr.strip()[-200:])
+    return r.stdout
+
+
+def read_workflows() -> dict[str, str]:
+    rows = json.loads(gh("workflow", "list", "--all", "--json", "path,state"))
+    state = {Path(w["path"]).name: ON if w["state"] == "active" else OFF for w in rows}
+    return {w: state.get(w, UNKNOWN) for w in WORKFLOWS}
+
+
+def set_workflow(name: str, on: bool) -> None:
+    if read_workflows()[name] != (ON if on else OFF):
+        gh("workflow", "enable" if on else "disable", name)
+
+
+# ---- cloud Claude routines -------------------------------------------------
+
+def routine_states(stream: str) -> dict[str, str]:
+    """The state of each routine from the raw tool results in a stream-json
+    transcript. What the model says about them is not read."""
+    out = dict.fromkeys(ROUTINES, UNKNOWN)
+    for line in stream.splitlines():
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        content = (msg.get("message") or {}).get("content")
+        for block in content if isinstance(content, list) else []:
+            if not isinstance(block, dict) or block.get("type") != "tool_result":
+                continue
+            c = block.get("content") or ""
+            text = c if isinstance(c, str) else "".join(x.get("text", "") for x in c if isinstance(x, dict))
+            try:
+                obj, _ = json.JSONDecoder().raw_decode(text[text.index("{"):])
+            except ValueError:
+                continue
+            trig = obj.get("trigger") or obj
+            if trig.get("id") in ROUTINES and isinstance(trig.get("enabled"), bool):
+                out[trig["id"]] = ON if trig["enabled"] else OFF
+    return out
+
+
+def read_routines() -> dict[str, str]:
+    """There is no API key for the routines, so a headless Claude session with
+    only that tool makes the four reads."""
+    prompt = (f"Call the RemoteTrigger tool {len(ROUTINES)} times, one call for each trigger_id below, with action "
+              '"get". Make no other call. Then reply DONE.\n' + "\n".join(ROUTINES))
+    path = os.pathsep.join([os.environ.get("PATH", ""), str(Path.home() / ".local" / "bin")])
+    claude = shutil.which("claude", path=path)
+    if not claude:
+        raise RuntimeError("the claude CLI was not found")
+    r = run([claude, "-p", prompt, "--model", ROUTINE_MODEL, "--tools", "RemoteTrigger,ToolSearch",
+             "--allowedTools", "RemoteTrigger,ToolSearch", "--permission-prompts", "none", "--strict-mcp-config",
+             "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--output-format", "stream-json",
+             "--verbose", "--no-session-persistence"], timeout=120, env={**os.environ, "MIST_UNATTENDED": "1"})
+    return routine_states(r.stdout)
+
+
+# ---- the whole system ------------------------------------------------------
+
+class Step(NamedTuple):
+    kind: str
+    name: str
+    act: Callable[[bool], None]
+
+
+def steps(on: bool) -> list[Step]:
+    """Each change, in the sequence that the invariants ask for."""
+    cloud = [*[Step("Cloudflare", w, lambda v, w=w: set_worker(w, v)) for w in WORKERS],
+             *[Step("GitHub", w, lambda v, w=w: set_workflow(w, v)) for w in WORKFLOWS]]
+    mac = [Step("launchd", lb, lambda v, lb=lb: set_job(lb, v)) for lb in labels()]
+    return mac + cloud[::-1] if on else cloud + mac
+
+
+def read_all() -> list[tuple[str, str, str]]:
+    """(kind, name, state) for each part, read from its own source."""
+    def attempt(fn: Callable[[], dict[str, str]], names: list[str]) -> dict[str, str]:
+        try:
+            return fn()
+        except Exception as e:  # noqa: BLE001 -- one source that does not answer must not hide the others
+            print(f"season: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
+            return dict.fromkeys(names, UNKNOWN)
+    rows = [("claude.ai", ROUTINES[i], s) for i, s in attempt(read_routines, list(ROUTINES)).items()]
+    for w in WORKERS:
+        rows += [("Cloudflare", n, s) for n, s in attempt(lambda w=w: {w: read_worker(w)}, [w]).items()]
+    rows += [("GitHub", n, s) for n, s in attempt(read_workflows, list(WORKFLOWS)).items()]
+    rows += [("launchd", n, s) for n, s in attempt(read_jobs, labels()).items()]
+    return rows
+
+
+def is_on() -> bool:
+    return not OFF_FLAG.exists()
+
+
+def write_intent(on: bool) -> None:
+    if on:
+        OFF_FLAG.unlink(missing_ok=True)
+        return
+    OFF_FLAG.parent.mkdir(parents=True, exist_ok=True)
+    tmp = OFF_FLAG.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"off_since": datetime.now().astimezone().isoformat(timespec="minutes")}) + "\n")
+    tmp.replace(OFF_FLAG)
+
+
+def report() -> int:
+    want = ON if is_on() else OFF
+    rows = read_all()
+    print(f"fantasy season: {want.upper()} (the intent)")
+    for kind, name, state in rows:
+        print(f"  {kind:11}{name:42}{state}{'' if state == want else '   <- not ' + want}")
+    wrong = [r[0] for r in rows if r[2] != want]
+    print(f"{len(rows) - len(wrong)} of {len(rows)} parts are {want}")
+    if wrong and set(wrong) == {"claude.ai"}:
+        print(f"Left: set the cloud routines {want} from an attended MIST chat (see the top of this script).")
+        return 3
+    return 1 if wrong else 0
+
+
+def change(on: bool) -> int:
+    write_intent(on)
+    for s in steps(on):
+        try:
+            s.act(on)
+            print(f"{s.kind}: {s.name} {'started' if on else 'stopped'}", flush=True)
+        except Exception as e:  # noqa: BLE001 -- go on with the other parts; report() shows what is left
+            print(f"{s.kind}: {s.name} FAILED, {type(e).__name__}: {str(e)[:200]}", flush=True)
+    return report()
+
+
+def main(argv: list[str]) -> int:
+    cmd = argv[0] if len(argv) == 1 else ""
+    if cmd == "is-on":
+        return 0 if is_on() else 1
+    if cmd == "status":
+        return report()
+    if cmd in (ON, OFF):
+        return change(cmd == ON)
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

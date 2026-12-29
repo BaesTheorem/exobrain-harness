@@ -102,7 +102,8 @@ CATEGORY B, INTEREST AREAS (3 or 4 stories not in Category A):
 3. Effective altruism, existential risk
 4. Life extension research
 5. Technology industry and its labor market
-6. The fantasy football roster. The players change each week, so get the names from
+6. The fantasy football roster, only while "/Users/alexhedtke/Documents/Exobrain harness/fantasy/bin/season" is-on
+   exits 0 (nonzero = the season is over, skip this item). The players change each week, so get the names from
    python3 "/Users/alexhedtke/Documents/Exobrain harness/fantasy/bin/espn" team --json
    Then look for them in the bank: news/bin/news-feeds find "<player name>"
    A story counts only when an outlet published an article about the player (a suspension, a charge, a trade, a

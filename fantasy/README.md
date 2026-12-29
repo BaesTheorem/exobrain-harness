@@ -411,6 +411,35 @@ the second-TE rule), the opponent-hole case in `tests/test_espncli.py`, and
 slot-and-team id overlap, the `auto` rollover rows, dedupe, pending order, the
 claim-rate math, and the Worker's `wire.js` on the same fixture).
 
+## The switch: `bin/season` (2026-12-28)
+
+`bin/season off` stops all parts of this system, and `bin/season on` starts
+them again. `status` reads each part from its own source and compares it with
+the last command. `is-on` gives other scripts an exit code.
+
+| Part | Count | What `off` does |
+|---|---|---|
+| launchd jobs | 9 | unloads and disables them, so they stay off when the Mac starts again |
+| Cloudflare Workers | 2 | removes the cron and closes the route |
+| GitHub workflows | 2 | disables them |
+| cloud Claude routines | 4 | nothing, but it tells you which ones are on |
+
+Do not stop the Mac jobs by hand. The hub reads a silent Mac as an outage:
+after 35 minutes it sends a DM and starts the cloud copies. Thus `off` stops
+the cloud first, and `on` gets a heartbeat to the hub before it starts the
+hub's cron.
+
+Claude Code asks for an approval before it changes a routine, and a script has
+nobody to give it. An attended session sets the four routines with its
+RemoteTrigger tool. Exit code 3 means that only this step remains. While the
+Mac is on, a routine only reads the heartbeat and ends, so this step can come
+last.
+
+`bin/sunday-poweron` and the fantasy steps of the two briefing skills read the
+same switch. If the root daemon armed a power-on before the stop, only root
+can cancel it. Alex stopped `nudge-watch` in November, and `on` does not start
+it.
+
 ## The season on autopilot: `routines/`
 
 `routines/COMMON.md` plus `lineup.md`, `tuesday.md`, and `incident.md` are

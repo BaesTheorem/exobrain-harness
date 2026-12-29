@@ -42,6 +42,12 @@ Exploration" (found in the first test). Routine cron is in UTC, so each one fire
 (CDT and CST). `cloud-run start --days --window` lets only the fire inside the
 local slot continue.
 
+## Stop it and start it
+
+Use `fantasy/bin/season off` and `fantasy/bin/season on`. If you stop only the
+Mac jobs, the heartbeat stops too, and this fallback starts. While the season
+is off, the hub's address gives HTTP 404.
+
 ## Limits
 
 - `ff refresh` reads the cookies from Chrome on the Mac. The cloud copy is a

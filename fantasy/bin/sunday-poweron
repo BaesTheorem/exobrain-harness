@@ -18,6 +18,10 @@
 # It fires Monday 3:15 AM and at boot; either way it (re)arms the coming
 # Sunday. `pmset -g sched` shows the event.
 set -e
+if [ -e "$(dirname "$0")/../.cache/season-off.json" ]; then   # written by `bin/season off`
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] the fantasy season is off, no power-on armed"
+  exit 0
+fi
 next_sunday=$(date -v+sun +%m/%d/%Y)          # today if Sunday; the 10:20 is past by 3 AM Monday anyway
 [ "$(date +%w)" = "0" ] && next_sunday=$(date -v+7d +%m/%d/%Y)
 /usr/bin/pmset schedule wakeorpoweron "$next_sunday 10:20:00"

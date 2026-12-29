@@ -4,6 +4,9 @@ The live fantasy dashboard, served from a Cloudflare Worker so that it runs
 with the Mac off. The page is `fantasy/dashboard/index.html` (design in
 `fantasy/dashboard/DESIGN.md`).
 
+`fantasy/bin/season off` removes the cron of this Worker and closes its route.
+The page, the two apps and the widget then get HTTP 404 until `season on`.
+
 ## How it works
 
 The win probability has two parts.
