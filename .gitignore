@@ -402,3 +402,7 @@ calnotes/secrets/*
 calnotes/data/*
 !calnotes/data/README.md
 calnotes/watch.log
+
+# otcap browser captures: a HAR file can hold session cookies and booking tokens
+opentable/captures/*
+!opentable/captures/README.md
