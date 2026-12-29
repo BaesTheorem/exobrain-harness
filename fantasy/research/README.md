@@ -17,6 +17,8 @@ notes in `~/Exobrain/Research/` cite these files. Built 2026-10-15.
 | `kickoff_clock.py` | Does the kickoff view hold at each stage of a week? It runs the live rosters at ten simulated moments from Tuesday 6 PM to Monday 10 PM, each rival as a stand-in opponent, and counts the errors. Run it after a change to `espncli.value.kickoff_view`. | the terminal only |
 | `playoff_absence.py` | How often is a starter of week 10 missing in weeks 15-17 (2021-2025), and what does that cost our live roster in title odds, slot by slot? | `out/playoff_absence.json` |
 | `horizon_backtest.py` | Is a win probability stated on Tuesday still right at kickoff? It measures how far a lineup moves between an hour of the week and its locks (our league and Sleeper), tests five ways to predict the move, and scores the kickoff view against the as-set model | `out/horizon_backtest.json` |
+| `season_retro.py` | What were a closed season's decisions worth, for every team? All-play luck; Points For split into the draft-only team, roster moves and lineup calls; moves by position with the dead slots of each draft-only lineup; each pick against its neighbors at the position; our adds, each with the drop that ESPN's transaction row names, the stay of each add and a count of adds that outscored the drop; failed claims and lineup calls | the terminal and `.cache/retro-<season>.json` (it names the league's teams, so it stays out of `out/`) |
+| `market_weight.py` | Does the lineup model's market weight hold out of sample? The market, ESPN and a grid of blends on one season, with a model fitted on the two seasons before it: split at a cut week and by position, a bootstrap interval, and the player-weeks where the two sources disagree by 3 points or more | `out/market_weight.json` |
 
 ## Rules
 
@@ -44,4 +46,6 @@ python3 research/playoff_absence.py tree         # our roster against it: failur
 python3 research/horizon_backtest.py lineups     # our league (control: the replay must give each lineup that played)
 python3 research/horizon_backtest.py sleeper     # the crawl in /tmp/ffvoi (control: rates of zero must equal the as-set model)
 python3 research/horizon_backtest.py hazard      # the hold-out cells of ffmodel/hazard_table.json
+python3 research/season_retro.py [--fresh] [--team NAME]   # end of season (controls: starters must sum to ESPN's official score; each add of ours must have a transaction row)
+python3 research/market_weight.py [--season 2026] [--after 5]   # control: the ends of the weight grid equal the two sources
 ```

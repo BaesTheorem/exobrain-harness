@@ -1201,6 +1201,14 @@
     "notes": "Recent All the Places runs often have near-zero lowes_us features (Lowe's blocks the scraper); pick a run whose stats/_results.json shows 1,000+ features. 2026-07-11-13-32-25 had 1,763. Refuses to write under 1,000 stores."
   },
   {
+    "name": "market_weight",
+    "command": "cd fantasy && python3 research/market_weight.py [--season 2026] [--after 5] [--weight 0.75]",
+    "repo_dir": "fantasy/research",
+    "source": "built",
+    "added": "2026-12-29",
+    "notes": "Needs the props store for the season and the two seasons before it (python3 -m ffmodel.props <season> --weeks A-B fills gaps) and one ESPN league read per week for the stored projections. Rows are the league's rostered players only, because ESPN keeps a past projection only for them. Writes aggregates to research/out/market_weight.json. Control: the ends of the weight grid must equal the two sources, or the run exits."
+  },
+  {
     "name": "matchup promo (promo.html)",
     "command": "bin/promo-fetch; node render.mjs --page=promo.html --fps=30 --frames --workers=2 --framesdir=out/frames_promo; python3 src/promo/sfx_sheet.py; bin/sfx-mix src/promo/promo.sfx.json --wav=out/check/mix.wav",
     "repo_dir": "/Users/alexhedtke/Documents/claude-animation",
@@ -1657,6 +1665,14 @@
     "source": "built",
     "added": "2026-10-05",
     "notes": "Fields are negative inside. mesh_from_field(field(j0,j1), xs, ys, zs) meshes in y slabs that share a row, so the result is closed. lattice() puts z = 0 between samples for clean mid-plane cuts. Always finish with ensure_closed after any transform: tidy() welds vertices within 2 um and snaps to a 0.1 um grid so an STL round trip keeps the topology. decimate() needs fast-simplification; local_thickness() costs about 2 s on a 1M-pixel map."
+  },
+  {
+    "name": "season_retro",
+    "command": "cd fantasy && python3 research/season_retro.py [--fresh] [--json] [--team NAME]",
+    "repo_dir": "fantasy/research",
+    "source": "built",
+    "added": "2026-12-29",
+    "notes": "Reads ESPN with the stored cookies; --fresh pulls every closed week again (about 1 minute), otherwise it reads .cache/retro-<season>-raw.json. The result goes to .cache/retro-<season>.json, which names the league's teams, so it never enters research/out/. Controls printed on every run: the starters must sum to ESPN's official score for each team-week (largest gap 0.0), draft + moves + calls must equal Points For, the count of roster rows that differ from the player cards must be 0, and each add of ours must have an ESPN transaction row (the row names the drop; a match by time gives a wrong drop in a waiver run with two claims). Test: tests/test_season_retro.py; planted faults: bin/plant-faults tests/faults/season_retro.py."
   },
   {
     "name": "session-memory recall",

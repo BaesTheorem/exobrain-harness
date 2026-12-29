@@ -60,7 +60,14 @@ player-weeks the error fell as the market's weight rose (ESPN alone 5.885,
 even 5.777, market alone 5.721). On players rostered in the league in
 2026, weeks 1-5 (n = 833), the market's MAE is 5.70, Sleeper's is 5.78 and
 ESPN's is 5.86. The market beats ESPN by 0.162 (95% CI 0.065 to 0.261) with
-closing lines and by 0.135 (0.032 to 0.237) with opening lines. The model
+closing lines and by 0.135 (0.032 to 0.237) with opening lines. The weight
+held on the weeks after it was set (`research/market_weight.py`,
+2026-12-29): on the 1,697 rostered player-weeks of weeks 6-16 the blend at
+0.75 has an MAE of 5.351 against 5.451 for ESPN alone (difference -0.101,
+95% CI -0.161 to -0.040) and 5.360 for the market alone. By position the
+best weight was 1.00 at QB and K, 0.75 at RB and WR and 0.25 at TE, for a
+gain of 0.008 over one weight, so one weight stays. The running-back value
+ran 0.76 low in those weeks (ESPN 0.45 high). The model
 reads only core lines, because books post different menus. A model that
 read "this line is missing" as information gave 2024 quarterbacks an error
 of 8.4, against 6.0 for Sleeper.

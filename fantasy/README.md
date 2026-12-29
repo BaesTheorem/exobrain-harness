@@ -528,6 +528,30 @@ credential file.
   is really a URL parse failure. Encoded, it returns the account's My Teams
   record, which is where the fantasy team shows up on espn.com and in the app.
   Always run the bogus-SWID control before believing a "not found" here.
+- **A player record holds the NFL club of today, for every week** (found
+  2026-12-29). A roster view of a past week gives each player's
+  `proTeamId` as it is now. A player who was released or changed clubs after
+  he played has no game in that week on that club, so a reader that takes
+  the kickoff from the club sees a bye. `entry_row` now reads the week's
+  points when ESPN's stat entry for the week holds stats, and shows the
+  opponent as "?". Before the repair, 27 roster rows of 2026 had no points
+  and 11 of 176 team-games were up to 16 points short in a late read. The
+  control that found it: the starters of each team-week must sum to ESPN's
+  official score (`research/season_retro.py`).
+- **A player card holds one week's projection**, whatever the stat filter
+  asks for, and every week's actual points. For the projections of a past
+  week, ask the player pool with `filterIds` for that period, 50 ids to a
+  request (`Espn.pool(..., period=w)`). The stored value is the pre-game
+  projection (its correlation with the result was 0.46 to 0.58 in three
+  weeks of 2026, where a live value would be near 1).
+- **The activity feed has an add and its drop as two rows** (found
+  2026-12-29). A waiver run executes all of its claims at one timestamp, so
+  a match by time gives each add of a run the first drop of that run. The
+  pair is in `mTransactions2`: an EXECUTED row of type WAIVER or FREEAGENT
+  holds the ADD item and its own DROP item. A FREEAGENT row has no
+  `processDate` (use `proposedDate`), and the row's time and the feed's time
+  differ by approximately one second. `research/season_retro.py` (`swaps`)
+  reads the pairs, and it counts the adds that have no row.
 
 ## The endpoint catalog and the request trace (2026-12-26)
 

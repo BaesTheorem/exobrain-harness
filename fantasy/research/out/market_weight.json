@@ -1,0 +1,264 @@
+{
+ "season": 2026,
+ "fit_on": [
+  2024,
+  2025
+ ],
+ "weeks": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16
+ ],
+ "cut_after_week": 5,
+ "weight": 0.75,
+ "all": {
+  "n": 2539,
+  "market": 5.48,
+  "espn": 5.595,
+  "bias_market": -0.14,
+  "bias_espn": 0.33,
+  "grid": {
+   "0.00": 5.595,
+   "0.25": 5.539,
+   "0.50": 5.501,
+   "0.75": 5.481,
+   "1.00": 5.48
+  },
+  "best_weight": "1.00"
+ },
+ "before_cut": {
+  "n": 842,
+  "market": 5.721,
+  "espn": 5.885,
+  "bias_market": -0.29,
+  "bias_espn": 0.15,
+  "grid": {
+   "0.00": 5.885,
+   "0.25": 5.824,
+   "0.50": 5.777,
+   "0.75": 5.743,
+   "1.00": 5.721
+  },
+  "best_weight": "1.00"
+ },
+ "after_cut": {
+  "n": 1697,
+  "market": 5.36,
+  "espn": 5.451,
+  "bias_market": -0.07,
+  "bias_espn": 0.41,
+  "grid": {
+   "0.00": 5.451,
+   "0.25": 5.397,
+   "0.50": 5.364,
+   "0.75": 5.351,
+   "1.00": 5.36
+  },
+  "best_weight": "0.75"
+ },
+ "after_cut_interval": {
+  "n": 1697,
+  "weight": 0.75,
+  "market_less_espn": -0.092,
+  "market_ci95": [
+   -0.171,
+   -0.011
+  ],
+  "blend_less_espn": -0.101,
+  "blend_ci95": [
+   -0.161,
+   -0.04
+  ]
+ },
+ "after_cut_by_pos": {
+  "QB": {
+   "n": 239,
+   "market": 6.078,
+   "espn": 6.228,
+   "bias_market": 0.43,
+   "bias_espn": 0.77,
+   "grid": {
+    "0.00": 6.228,
+    "0.25": 6.162,
+    "0.50": 6.114,
+    "0.75": 6.083,
+    "1.00": 6.078
+   },
+   "best_weight": "1.00"
+  },
+  "RB": {
+   "n": 482,
+   "market": 5.371,
+   "espn": 5.497,
+   "bias_market": -0.76,
+   "bias_espn": 0.45,
+   "grid": {
+    "0.00": 5.497,
+    "0.25": 5.408,
+    "0.50": 5.36,
+    "0.75": 5.349,
+    "1.00": 5.371
+   },
+   "best_weight": "0.75"
+  },
+  "WR": {
+   "n": 549,
+   "market": 5.887,
+   "espn": 5.941,
+   "bias_market": -0.01,
+   "bias_espn": 0.09,
+   "grid": {
+    "0.00": 5.941,
+    "0.25": 5.916,
+    "0.50": 5.899,
+    "0.75": 5.887,
+    "1.00": 5.887
+   },
+   "best_weight": "0.75"
+  },
+  "TE": {
+   "n": 251,
+   "market": 4.756,
+   "espn": 4.689,
+   "bias_market": 0.65,
+   "bias_espn": 0.43,
+   "grid": {
+    "0.00": 4.689,
+    "0.25": 4.685,
+    "0.50": 4.691,
+    "0.75": 4.714,
+    "1.00": 4.756
+   },
+   "best_weight": "0.25"
+  },
+  "K": {
+   "n": 176,
+   "market": 3.568,
+   "espn": 3.829,
+   "bias_market": -0.04,
+   "bias_espn": 0.8,
+   "grid": {
+    "0.00": 3.829,
+    "0.25": 3.725,
+    "0.50": 3.648,
+    "0.75": 3.596,
+    "1.00": 3.568
+   },
+   "best_weight": "1.00"
+  }
+ },
+ "disagreements": [
+  {
+   "pos": "QB",
+   "side": "espn_higher",
+   "n": 19,
+   "market": 16.0,
+   "espn": 19.4,
+   "actual": 16.0,
+   "mae_market": 5.63,
+   "mae_espn": 6.35,
+   "espn_nearer": 0.42
+  },
+  {
+   "pos": "QB",
+   "side": "market_higher",
+   "n": 4,
+   "market": 18.5,
+   "espn": 14.1,
+   "actual": 16.8,
+   "mae_market": 6.36,
+   "mae_espn": 6.81,
+   "espn_nearer": 0.5
+  },
+  {
+   "pos": "RB",
+   "side": "espn_higher",
+   "n": 107,
+   "market": 10.0,
+   "espn": 13.7,
+   "actual": 10.4,
+   "mae_market": 5.24,
+   "mae_espn": 6.29,
+   "espn_nearer": 0.37
+  },
+  {
+   "pos": "RB",
+   "side": "market_higher",
+   "n": 15,
+   "market": 11.9,
+   "espn": 7.1,
+   "actual": 9.0,
+   "mae_market": 5.48,
+   "mae_espn": 4.16,
+   "espn_nearer": 0.6
+  },
+  {
+   "pos": "WR",
+   "side": "espn_higher",
+   "n": 21,
+   "market": 8.5,
+   "espn": 12.2,
+   "actual": 9.8,
+   "mae_market": 4.76,
+   "mae_espn": 5.8,
+   "espn_nearer": 0.33
+  },
+  {
+   "pos": "WR",
+   "side": "market_higher",
+   "n": 5,
+   "market": 14.2,
+   "espn": 10.6,
+   "actual": 10.3,
+   "mae_market": 7.07,
+   "mae_espn": 6.39,
+   "espn_nearer": 0.6
+  },
+  {
+   "pos": "TE",
+   "side": "espn_higher",
+   "n": 2,
+   "market": 8.5,
+   "espn": 11.5,
+   "actual": 2.2,
+   "mae_market": 6.22,
+   "mae_espn": 9.3,
+   "espn_nearer": 0.0
+  },
+  {
+   "pos": "TE",
+   "side": "market_higher",
+   "n": 7,
+   "market": 13.3,
+   "espn": 9.6,
+   "actual": 8.7,
+   "mae_market": 9.07,
+   "mae_espn": 7.9,
+   "espn_nearer": 0.71
+  },
+  {
+   "pos": "K",
+   "side": "espn_higher",
+   "n": 7,
+   "market": 7.7,
+   "espn": 11.3,
+   "actual": 3.7,
+   "mae_market": 4.6,
+   "mae_espn": 7.6,
+   "espn_nearer": 0.0
+  }
+ ]
+}
