@@ -83,6 +83,10 @@ Altruism Kansas City) for the EA / nonprofit / AI-policy lane. This adds nothing
 reveals what the canonical data already holds, so the surgical-tailoring rules still hold.
 It costs about four lines, so trim bullets elsewhere to keep the two-page layout.
 
+`skills`, `skills_heading` and `education` replace those sections for an out-of-field role
+(a store or front desk job), where the canonical IT rows bury the relevant lines. Select and
+reword what the canonical data supports; do not add to it.
+
 Section order: summary (no heading), Experience, Projects, Education, Leadership, then Technical Skills
 last (it is ATS keyword coverage, not reading for a person).
 

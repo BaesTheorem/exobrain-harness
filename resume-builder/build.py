@@ -47,6 +47,11 @@ TAILORING SCHEMA (all keys optional):
     "projects_exclude": ["harness"],         # drop canonical Projects entries by id
     "projects": [                            # replace the Projects entries
         {"title": "Project | Context | Dates", "bullets": ["..."]}
+    ],
+    "skills": [{"label": "Row", "text": "..."}],   # replace the skill rows
+    "skills_heading": "Skills",              # rename "Technical Skills"
+    "education": [                           # replace the Education entries
+        {"title": "Program | School | Dates", "bullets": ["..."]}
     ]
   }
 Never add a skill/tool/cert the canonical data does not support. Surgical only.
@@ -65,6 +70,10 @@ Per that note, never use it to tie Guild of the Rose to security, IT, or technic
 "projects" holds personal technical work (apps, security research, agent tooling) that
 belongs next to the jobs rather than under community work. "projects_exclude" drops an
 entry by id when a JD gives it no weight and the page budget needs the lines back.
+
+"skills", "skills_heading" and "education" are for out-of-field roles (a store or front
+desk job), where the canonical IT rows bury the relevant lines. They select and reword
+what the canonical data supports; they do not add to it.
 
 title_suffix is for TRUTHFUL context only, never for retitling. Its one sanctioned
 use is noting why a role ended, and only on applications with no cover letter field
@@ -158,8 +167,8 @@ def resume_blocks(data, tailor):
 
     # Technical Skills goes last (Alex, 2026-12-13): it is keyword coverage for the
     # ATS parser, not reading for a person, so it must not push Experience down.
-    skills: list[tuple] = [("h2", "Technical Skills")]
-    for row in data["skills"]:
+    skills: list[tuple] = [("h2", tailor.get("skills_heading", "Technical Skills"))]
+    for row in tailor.get("skills", data["skills"]):
         text = row["text"]
         extra = skills_append.get(row["label"])
         if extra:
@@ -200,7 +209,7 @@ def resume_blocks(data, tailor):
     b.append(("h2", "Education and Certifications"))
     if data.get("education_inprogress"):
         b.append(("inprog", data["education_inprogress"]))
-    for ed in data["education"]:
+    for ed in tailor.get("education", data["education"]):
         b += [("role", ed["title"]), ("ul", ed["bullets"])]
 
     leadership = tailor.get("leadership") or _leadership(data, tailor.get("leadership_include", []))
