@@ -16,7 +16,9 @@ The channel id lives in the gitignored `fantasy/standings-post.json`
     standings-post --force    post the newest decided week again
 
 INVARIANTS
-- Read-only on ESPN: it only runs standings_history.py, which only calls `ff raw`.
+- Read-only on ESPN: it only runs standings_history.py, which only calls `espn raw`.
+- This job stays on when `bin/season off` stops the others (Alex, 2026-12-28),
+  so it must not need another fantasy job.
 - One post per week: a week goes into the state file only after Discord
   confirms the message.
 - A failed standings fetch exits 0 and waits for the next daily run. A banner
@@ -114,7 +116,7 @@ def main() -> int:
     args = ap.parse_args()
 
     OUT.mkdir(parents=True, exist_ok=True)
-    state = json.loads(STATE.read_text()) if STATE.exists() else {"posted": []}
+    state: dict = json.loads(STATE.read_text()) if STATE.exists() else {"posted": []}
     html = OUT / "standings.html"
     try:
         hist = history(html)

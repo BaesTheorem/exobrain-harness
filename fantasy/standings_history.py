@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Standings after every played week, rebuilt from the league schedule.
 
-Reads mMatchup + mTeam through `bin/ff raw`, replays each decided week, and
+Reads mMatchup + mTeam through `bin/espn raw`, replays each decided week, and
 ranks the table the way ESPN does: win percentage, then points for. A team on
 its idle week keeps its record and its points (the idle week's score never
 counts). `--html PATH` also writes an interactive bump chart.
@@ -11,7 +11,7 @@ week, and each playoff week then moves teams inside their own bracket (see
 `play_round`). The chart draws the two brackets as separate panels.
 
 INVARIANTS
-- Read-only: it only calls `ff raw`.
+- Read-only: it only calls `espn raw`, and `ff standings` for `--check`.
 - The last regular week's order must match `ff standings`; `--check` exits 1 if not.
 - A playoff game never changes a record or points for, and no team crosses
   between the championship bracket and the consolation ladder.
@@ -31,11 +31,14 @@ MY_TEAM_ID = 12
 
 
 def load_league() -> dict:
-    out = subprocess.run(
-        [str(HERE / "bin" / "ff"), "raw", "--views", "mMatchup,mTeam,mSettings", "--limit", "0"],
-        capture_output=True, text=True, check=True,
-    ).stdout
-    return json.loads(out)
+    """`bin/espn` and not `bin/ff`: when ESPN refuses the login, it takes the new
+    one from Chrome and tries again, so the chart needs no other job for that.
+    The pending banner is about our own roster, which the table does not use."""
+    p = subprocess.run([sys.executable, str(HERE / "bin" / "espn"), "raw", "--views", "mMatchup,mTeam,mSettings",
+                        "--json", "--no-pending"], capture_output=True, text=True, check=False, timeout=300)
+    if p.returncode:
+        sys.exit(p.stderr.strip()[-300:] or f"espn raw: exit {p.returncode}")
+    return json.loads(p.stdout)
 
 
 def play_round(slots: list[int], games: list[tuple[int, int]], n_title: int, final: bool) -> list[int]:

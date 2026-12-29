@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""season: stop or start every part of the fantasy system with one command.
+"""season: stop or start the fantasy system with one command.
 
     fantasy/bin/season status    read each part from its own source
-    fantasy/bin/season off       stop all of it (the season is over)
+    fantasy/bin/season off       stop it (the season is over); KEEP_ON stays on
     fantasy/bin/season on        start all of it again
     fantasy/bin/season is-on     exit 0 when the season is on, 1 when it is off
 
 The parts are the launchd jobs on the Mac, two Cloudflare Workers (the hub and
 Scorebug), two GitHub workflows and four cloud Claude routines. `off`, `on`
-and `status` exit 0 when every part is in the state that was asked for, 3 when
+and `status` exit 0 when every part is in the state that it must have, 3 when
 only the cloud routines are not, and 1 for any other difference.
 
 The script reads the cloud routines and does not change them. Claude Code asks
@@ -28,6 +28,8 @@ INVARIANTS
   copy of the plist then does not start it.
 - The jobs in KEEP_OFF were stopped by an earlier decision. `on` leaves them
   alone.
+- The jobs in KEEP_ON stay on when the season is off, and `off` starts one that
+  is stopped. Such a job must not need a part that `off` stops.
 - `status` shows what launchd, Cloudflare, GitHub and claude.ai answer, never
   the intent. A part that does not answer is "unknown", which is a failure.
 - Each step can run again. After a failure, run the same command again.
@@ -42,6 +44,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -54,6 +57,7 @@ OFF_FLAG = FANTASY / ".cache" / "season-off.json"   # the intent; bin/sunday-pow
 AGENTS = Path.home() / "Library" / "LaunchAgents"
 DOMAIN = f"gui/{os.getuid()}"
 KEEP_OFF = {"com.exobrain.nudge-watch"}
+KEEP_ON = {"com.exobrain.standings-post"}   # the league's Tuesday chart (Alex, 2026-12-28)
 WORKERS = {"fantasy-hub": "*/15 * * * *", "scorebug": "* * * * *"}   # name -> cron, as in the two deploy scripts
 GH_REPO = "BaesTheorem/fantasy-cloud"
 WORKFLOWS = ("watch.yml", "scorebug.yml")
@@ -255,6 +259,11 @@ def steps(on: bool) -> list[Step]:
     return mac + cloud[::-1] if on else cloud + mac
 
 
+def wanted(name: str, on: bool) -> str:
+    """The state that a part must have while the season is on or off."""
+    return ON if on or name in KEEP_ON else OFF
+
+
 def read_all() -> list[tuple[str, str, str]]:
     """(kind, name, state) for each part, read from its own source."""
     def attempt(fn: Callable[[], dict[str, str]], names: list[str]) -> dict[str, str]:
@@ -286,15 +295,24 @@ def write_intent(on: bool) -> None:
 
 
 def report() -> int:
-    want = ON if is_on() else OFF
+    on = is_on()
     rows = read_all()
-    print(f"fantasy season: {want.upper()} (the intent)")
+    print(f"fantasy season: {'ON' if on else 'OFF'} (the intent)")
+    wrong = set()
+    ok = 0
     for kind, name, state in rows:
-        print(f"  {kind:11}{name:42}{state}{'' if state == want else '   <- not ' + want}")
-    wrong = [r[0] for r in rows if r[2] != want]
-    print(f"{len(rows) - len(wrong)} of {len(rows)} parts are {want}")
-    if wrong and set(wrong) == {"claude.ai"}:
-        print(f"Left: set the cloud routines {want} from an attended MIST chat (see the top of this script).")
+        want = wanted(name, on)
+        note = "   (stays on)" if want == ON and not on else ""
+        if state == want:
+            ok += 1
+        else:
+            wrong.add(kind)
+            note = f"   <- not {want}"
+        print(f"  {kind:11}{name:42}{state}{note}")
+    count = ", ".join(f"{n} {state}" for state, n in Counter(r[2] for r in rows).most_common())
+    print(f"{ok} of {len(rows)} parts are as intended ({count})")
+    if wrong == {"claude.ai"}:
+        print(f"Left: set the cloud routines {ON if on else OFF} from an attended MIST chat (see the top of this script).")
         return 3
     return 1 if wrong else 0
 
@@ -302,9 +320,10 @@ def report() -> int:
 def change(on: bool) -> int:
     write_intent(on)
     for s in steps(on):
+        up = wanted(s.name, on) == ON
         try:
-            s.act(on)
-            print(f"{s.kind}: {s.name} {'started' if on else 'stopped'}", flush=True)
+            s.act(up)
+            print(f"{s.kind}: {s.name} {'stopped' if not up else 'started' if on else 'stays on'}", flush=True)
         except Exception as e:  # noqa: BLE001 -- go on with the other parts; report() shows what is left
             print(f"{s.kind}: {s.name} FAILED, {type(e).__name__}: {str(e)[:200]}", flush=True)
     return report()

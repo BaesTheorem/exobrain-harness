@@ -8,7 +8,11 @@ results and the week 16 pairings copy what ESPN built, by seed.
 
 import importlib.machinery
 import importlib.util
+import json
+import subprocess
+from pathlib import Path
 
+import pytest
 from conftest import REPO, load_script
 
 sh = load_script("fantasy/standings_history.py")
@@ -66,3 +70,34 @@ def test_captions_through_the_playoffs():
     text = sp.caption(h)
     assert f"Semifinals: {seeds[0]} vs {seeds[3]}, {seeds[1]} vs {seeds[2]}." in text
     assert f"this week: {seeds[4]}, {seeds[5]}." in text
+
+
+LOGIN = "espn: ESPN rejected the cookies (auth expired), and one `ff refresh` did not fix it. Log into espn.com in Chrome."
+
+
+def test_the_league_comes_from_the_client_that_refreshes_the_login(monkeypatch):
+    asked = []
+
+    def espn(cmd, **_kwargs):
+        asked.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, json.dumps({"teams": []}), "")
+    monkeypatch.setattr(sh.subprocess, "run", espn)
+    assert sh.load_league() == {"teams": []}
+    assert Path(asked[0][1]) == REPO / "fantasy" / "bin" / "espn" and asked[0][2] == "raw"
+
+    monkeypatch.setattr(sh.subprocess, "run", lambda cmd, **_kwargs: subprocess.CompletedProcess(cmd, 1, "", LOGIN + "\n"))
+    with pytest.raises(SystemExit, match="Log into espn.com"):
+        sh.load_league()
+
+
+def test_the_third_failed_run_sends_one_alert_with_espns_words(monkeypatch, tmp_path):
+    def fail(_html):
+        raise subprocess.CalledProcessError(1, ["standings_history.py"], stderr=LOGIN)
+    alerts: list[str] = []
+    monkeypatch.setattr(sp, "OUT", tmp_path)
+    monkeypatch.setattr(sp, "STATE", tmp_path / "state.json")
+    monkeypatch.setattr(sp, "history", fail)
+    monkeypatch.setattr(sp, "notify", alerts.append)
+    monkeypatch.setattr(sp.sys, "argv", ["standings-post"])
+    assert [sp.main() for _ in range(3)] == [0, 0, 0]
+    assert len(alerts) == 1 and "Log into espn.com in Chrome" in alerts[0]

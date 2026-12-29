@@ -413,16 +413,24 @@ claim-rate math, and the Worker's `wire.js` on the same fixture).
 
 ## The switch: `bin/season` (2026-12-28)
 
-`bin/season off` stops all parts of this system, and `bin/season on` starts
-them again. `status` reads each part from its own source and compares it with
-the last command. `is-on` gives other scripts an exit code.
+`bin/season off` stops this system, and `bin/season on` starts it again.
+`status` reads each part from its own source and compares it with the last
+command. `is-on` gives other scripts an exit code.
 
 | Part | Count | What `off` does |
 |---|---|---|
-| launchd jobs | 9 | unloads and disables them, so they stay off when the Mac starts again |
+| launchd jobs | 9 | unloads and disables 8 of them, so they stay off when the Mac starts again |
 | Cloudflare Workers | 2 | removes the cron and closes the route |
 | GitHub workflows | 2 | disables them |
 | cloud Claude routines | 4 | nothing, but it tells you which ones are on |
+
+One job stays on (`KEEP_ON` in the script): `bin/standings-post`, the chart in
+the league's Discord channel. It posts one time for each week that ESPN closed,
+on Tuesday or, if ESPN is late, on Wednesday. It needs the ESPN login,
+Playwright and the Discord bot token, and no other job. When ESPN refuses the
+login, it takes the new one from Chrome. If Chrome has none, the third failed
+run sends an alert. The channel id is in the gitignored `standings-post.json`:
+`{"channel_id": "..."}`.
 
 Do not stop the Mac jobs by hand. The hub reads a silent Mac as an outage:
 after 35 minutes it sends a DM and starts the cloud copies. Thus `off` stops

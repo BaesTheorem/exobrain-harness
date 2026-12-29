@@ -122,7 +122,26 @@ def test_the_exit_code_separates_the_cloud_routines_from_a_real_failure(season, 
     monkeypatch.setattr(season, "read_all", lambda: [(k, "x", "unknown" if k in wrong else "on")
                                                      for k in ("claude.ai", "Cloudflare", "GitHub", "launchd")])
     assert season.main(["status"]) == code
-    assert f"{4 - len(wrong)} of 4 parts are on" in capsys.readouterr().out
+    assert f"{4 - len(wrong)} of 4 parts are as intended" in capsys.readouterr().out
+
+
+def test_off_leaves_the_standings_chart_on(season, monkeypatch, capsys):
+    chart = "com.exobrain.standings-post"
+    assert season.KEEP_ON == {chart} and chart in season.labels()
+    state = {lb: "on" for lb in season.labels()}
+    monkeypatch.setattr(season, "set_job", lambda lb, on: state.update({lb: "on" if on else "off"}))
+    for name in ("set_worker", "set_workflow"):
+        monkeypatch.setattr(season, name, lambda _name, _on: None)
+    monkeypatch.setattr(season, "read_all", lambda: [("launchd", lb, s) for lb, s in state.items()])
+
+    assert season.main(["off"]) == 0
+    assert [lb for lb, s in state.items() if s == "on"] == [chart]
+    assert f"{chart} stays on" in capsys.readouterr().out
+
+    state[chart] = "off"
+    assert season.main(["status"]) == 1, "a chart that is stopped is a fault"
+    assert "<- not on" in capsys.readouterr().out
+    assert season.main(["off"]) == 0 and state[chart] == "on", "a second `off` starts it again"
 
 
 def test_one_failed_part_does_not_stop_the_others(season, monkeypatch, capsys):

@@ -358,7 +358,9 @@ playbook` regenerates them; commentary goes in via `forecast note`).
 **One switch stops or starts all of it: `fantasy/bin/season` (2026-12-28).**
 If `season is-on` exits nonzero, the season is off and the next three
 paragraphs do not apply: no watcher, routine, cloud fallback or Scorebug
-operates. The CLIs read ESPN on request. Do not load one job by hand. Run
+operates. Only `standings-post`, the Tuesday chart in the league's Discord
+channel, stays on (Alex, 2026-12-28). The CLIs read ESPN on request. Do not
+load one job by hand. Run
 `season on`, then set the four cloud routines on with the RemoteTrigger tool,
 because that change needs an approval. `season status` reads each part from
 its own source. Details: `fantasy/README.md`, *The switch*.
