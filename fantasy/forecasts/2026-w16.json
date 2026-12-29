@@ -810,6 +810,743 @@
    "pf": 1413.0
   }
  ],
- "settled": null,
- "forecast_note": "Four claims are pending (Wed 2:00 AM) and are not on the roster, so they have no player line: Saints D/ST then Jets D/ST for Colby Parkinson, Harrison Wallace III then Ted Hurst III for Malachi Fields. The filed win probability is the model's kickoff view (no fault in the last 7 days; kickoff_clock.py --week 16 priced 120 matchups with 0 errors). MIST's opponent total (115.5) is above the model's (112.1): the model has Joe Burrow at 0.48 to play, and Zac Taylor describes a week of limited practice for general soreness with props posted at 21.3. If Burrow plays, expect the number to move down a little; the filed number does not move. Lawrence at 0.60 to play is the one hand move (the table says 0.32)."
+ "settled": {
+  "settled_at": "2026-12-29T14:20-06:00",
+  "players": [
+   {
+    "name": "Spencer Rattler",
+    "pos": "QB",
+    "slot": "QB",
+    "mist": {
+     "actual": 24.5,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": 8.5,
+     "width50": 10.5,
+     "width90": 25.0
+    },
+    "baseline": {
+     "actual": 24.5,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": 8.3,
+     "width50": 10.4,
+     "width90": 25.1
+    }
+   },
+   {
+    "name": "Kenneth Walker III",
+    "pos": "RB",
+    "slot": "RB",
+    "mist": {
+     "actual": 17.1,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -0.4,
+     "width50": 12.0,
+     "width90": 30.5
+    },
+    "baseline": {
+     "actual": 17.1,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -0.4,
+     "width50": 12.2,
+     "width90": 30.5
+    }
+   },
+   {
+    "name": "Rhamondre Stevenson",
+    "pos": "RB",
+    "slot": "RB",
+    "mist": {
+     "actual": 8.4,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -6.6,
+     "width50": 10.0,
+     "width90": 25.5
+    },
+    "baseline": {
+     "actual": 8.4,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -6.6,
+     "width50": 10.1,
+     "width90": 25.7
+    }
+   },
+   {
+    "name": "Christian Watson",
+    "pos": "WR",
+    "slot": "WR",
+    "mist": {
+     "actual": 10.1,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -0.9,
+     "width50": 18.0,
+     "width90": 33.0
+    },
+    "baseline": {
+     "actual": 10.1,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -4.7,
+     "width50": 11.7,
+     "width90": 30.8
+    }
+   },
+   {
+    "name": "Pat Bryant",
+    "pos": "WR",
+    "slot": "WR",
+    "mist": {
+     "actual": 27.1,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": 16.6,
+     "width50": 13.0,
+     "width90": 29.5
+    },
+    "baseline": {
+     "actual": 27.1,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": 16.5,
+     "width50": 12.8,
+     "width90": 29.6
+    }
+   },
+   {
+    "name": "Trey McBride",
+    "pos": "TE",
+    "slot": "TE",
+    "mist": {
+     "actual": 4.2,
+     "where": "below",
+     "in50": false,
+     "in90": false,
+     "error": -10.3,
+     "width50": 11.5,
+     "width90": 25.5
+    },
+    "baseline": {
+     "actual": 4.2,
+     "where": "below",
+     "in50": false,
+     "in90": false,
+     "error": -10.1,
+     "width50": 11.6,
+     "width90": 25.7
+    }
+   },
+   {
+    "name": "Ja'Marr Chase",
+    "pos": "WR",
+    "slot": "FLEX",
+    "mist": {
+     "actual": 14.0,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -4.0,
+     "width50": 15.0,
+     "width90": 38.0
+    },
+    "baseline": {
+     "actual": 14.0,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -4.0,
+     "width50": 14.8,
+     "width90": 38.1
+    }
+   },
+   {
+    "name": "Rams D/ST",
+    "pos": "D/ST",
+    "slot": "D/ST",
+    "mist": {
+     "actual": 1.0,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -4.5,
+     "width50": 7.5,
+     "width90": 19.5
+    },
+    "baseline": {
+     "actual": 1.0,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": -4.3,
+     "width50": 7.3,
+     "width90": 19.6
+    }
+   },
+   {
+    "name": "Jason Sanders",
+    "unsettled": "not on the roster at week end"
+   },
+   {
+    "name": "Ollie Gordon II",
+    "pos": "RB",
+    "slot": "BE",
+    "mist": {
+     "actual": 15.8,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": 11.8,
+     "width50": 10.5,
+     "width90": 22.5
+    },
+    "baseline": {
+     "actual": 15.8,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": 7.7,
+     "width50": 9.2,
+     "width90": 22.5
+    }
+   },
+   {
+    "name": "Bo Nix",
+    "pos": "QB",
+    "slot": "BE",
+    "mist": {
+     "actual": 18.4,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": 3.9,
+     "width50": 9.5,
+     "width90": 22.5
+    },
+    "baseline": {
+     "actual": 18.4,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": 3.9,
+     "width50": 9.3,
+     "width90": 22.5
+    }
+   },
+   {
+    "name": "Samaje Perine",
+    "pos": "RB",
+    "slot": "BE",
+    "mist": {
+     "actual": 31.6,
+     "where": "above",
+     "in50": false,
+     "in90": false,
+     "error": 23.6,
+     "width50": 11.5,
+     "width90": 25.0
+    },
+    "baseline": {
+     "actual": 31.6,
+     "where": "above",
+     "in50": false,
+     "in90": false,
+     "error": 22.2,
+     "width50": 9.9,
+     "width90": 23.8
+    }
+   },
+   {
+    "name": "Malachi Fields",
+    "unsettled": "not on the roster at week end"
+   },
+   {
+    "name": "Colby Parkinson",
+    "unsettled": "not on the roster at week end"
+   },
+   {
+    "name": "Sean Tucker",
+    "pos": "RB",
+    "slot": "BE",
+    "mist": {
+     "actual": 21.9,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": 11.9,
+     "width50": 10.5,
+     "width90": 25.5
+    },
+    "baseline": {
+     "actual": 21.9,
+     "where": "in90",
+     "in50": false,
+     "in90": true,
+     "error": 12.1,
+     "width50": 10.6,
+     "width90": 25.5
+    }
+   },
+   {
+    "name": "Trevor Lawrence",
+    "pos": "QB",
+    "slot": "BE",
+    "mist": {
+     "actual": 13.6,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": 4.1,
+     "width50": 20.5,
+     "width90": 32.0
+    },
+    "baseline": {
+     "actual": 13.6,
+     "where": "in50",
+     "in50": true,
+     "in90": true,
+     "error": -4.9,
+     "width50": 11.5,
+     "width90": 28.8
+    }
+   }
+  ],
+  "team_total": {
+   "mist": {
+    "actual": 132.9,
+    "where": "in50",
+    "in50": true,
+    "in90": true,
+    "error": 0.9,
+    "width50": 33.0,
+    "width90": 80
+   },
+   "baseline": {
+    "actual": 132.9,
+    "where": "in50",
+    "in50": true,
+    "in90": true,
+    "error": 3.7,
+    "width50": 34.9,
+    "width90": 83.7
+   },
+   "model": {
+    "actual": 132.9,
+    "where": "in50",
+    "in50": true,
+    "in90": true,
+    "error": -0.8,
+    "width50": 32.8,
+    "width90": 80.0
+   }
+  },
+  "opp_total": {
+   "mist": {
+    "actual": 133.5,
+    "where": "in90",
+    "in50": false,
+    "in90": true,
+    "error": 18.0,
+    "width50": 33,
+    "width90": 80.0
+   },
+   "baseline": {
+    "actual": 133.5,
+    "where": "in50",
+    "in50": true,
+    "in90": true,
+    "error": 15.1,
+    "width50": 34.0,
+    "width90": 82.8
+   },
+   "model": {
+    "actual": 133.5,
+    "where": "in90",
+    "in50": false,
+    "in90": true,
+    "error": 21.4,
+    "width50": 32.8,
+    "width90": 80.0
+   }
+  },
+  "result": {
+   "won": false,
+   "us": 132.88,
+   "them": 133.48,
+   "win_prob_source": "model",
+   "mist_win_prob": 0.738,
+   "baseline_win_prob": 0.621,
+   "mist_brier": 0.5446,
+   "baseline_brier": 0.3856
+  },
+  "standing": {
+   "rank": 1,
+   "mist": {
+    "actual": 1,
+    "where": "in50",
+    "in50": true,
+    "in90": true,
+    "error": null,
+    "width50": 0,
+    "width90": 1
+   },
+   "baseline": {
+    "actual": 1,
+    "where": "in50",
+    "in50": true,
+    "in90": true,
+    "error": null,
+    "width50": 0,
+    "width90": 1
+   },
+   "mist_p_first": 0.99,
+   "baseline_p_first": 0.754,
+   "mist_p_top2": 0.99,
+   "baseline_p_top2": 0.99,
+   "first_brier_mist": 0.0001,
+   "first_brier_baseline": 0.0605
+  },
+  "standings_after": [
+   {
+    "team_id": 12,
+    "team": "Chaos Legion",
+    "w": 9,
+    "l": 4,
+    "pf": 1558.8
+   },
+   {
+    "team_id": 9,
+    "team": "Waiting for Gordon",
+    "w": 9,
+    "l": 4,
+    "pf": 1446.8
+   },
+   {
+    "team_id": 1,
+    "team": "The Oprah Winfreys",
+    "w": 8,
+    "l": 5,
+    "pf": 1528.9
+   },
+   {
+    "team_id": 5,
+    "team": "End-Zone Dancers",
+    "w": 8,
+    "l": 5,
+    "pf": 1489.8
+   },
+   {
+    "team_id": 11,
+    "team": "The Mighty Marmots",
+    "w": 8,
+    "l": 5,
+    "pf": 1351.9
+   },
+   {
+    "team_id": 7,
+    "team": "Namaslay",
+    "w": 6,
+    "l": 6,
+    "pf": 1442.1
+   },
+   {
+    "team_id": 10,
+    "team": "Cutie Mark Crusaders",
+    "w": 6,
+    "l": 7,
+    "pf": 1525.9
+   },
+   {
+    "team_id": 14,
+    "team": "Ayahuasca Rodgers",
+    "w": 6,
+    "l": 7,
+    "pf": 1456.9
+   },
+   {
+    "team_id": 13,
+    "team": "Goedel, Escher, Butkus",
+    "w": 6,
+    "l": 7,
+    "pf": 1448.0
+   },
+   {
+    "team_id": 4,
+    "team": "Njigba Please!",
+    "w": 5,
+    "l": 8,
+    "pf": 1531.9
+   },
+   {
+    "team_id": 3,
+    "team": "The Chefs",
+    "w": 5,
+    "l": 8,
+    "pf": 1355.4
+   },
+   {
+    "team_id": 6,
+    "team": "KC Breathmints",
+    "w": 5,
+    "l": 8,
+    "pf": 1299.6
+   },
+   {
+    "team_id": 2,
+    "team": "The Winners",
+    "w": 3,
+    "l": 10,
+    "pf": 1413.0
+   }
+  ],
+  "horizon": {
+   "filed": 0.738,
+   "at_lock": 0.712,
+   "at_lock_time": "2026-12-24T18:49-06:00",
+   "change": -0.026,
+   "as_set_at_lock": 0.694,
+   "days": {
+    "Tue": 0.762,
+    "Wed": 0.729,
+    "Thu": 0.712
+   },
+   "days_as_set": {
+    "Tue": 0.834,
+    "Wed": 0.728,
+    "Thu": 0.694
+   }
+  },
+  "source_error": {
+   "espn": {
+    "mae": 6.94,
+    "n": 13
+   },
+   "sleeper": {
+    "mae": 8.37,
+    "n": 13
+   },
+   "cbs": {
+    "mae": 9.0,
+    "n": 13
+   },
+   "consensus": {
+    "mae": 8.0,
+    "n": 13
+   },
+   "mist": {
+    "mae": 8.25,
+    "n": 13
+   },
+   "market": {
+    "mae": 5.59,
+    "n": 6
+   }
+  },
+  "coverage": {
+   "mist": {
+    "n": 15,
+    "cov50": 0.4,
+    "cov90": 0.867,
+    "mae": 8.4
+   },
+   "baseline": {
+    "n": 15,
+    "cov50": 0.467,
+    "cov90": 0.867,
+    "mae": 8.3
+   }
+  },
+  "market": {
+   "n": 12,
+   "mist": {
+    "n": 12,
+    "corr_lean_vs_move": 0.336,
+    "sign_agree_on_moves": 0.5,
+    "moves": 6,
+    "mae": 8.55,
+    "mae_market_close_same_rows": 7.052,
+    "mae_market_then_same_rows": 7.886
+   },
+   "consensus": {
+    "n": 12,
+    "corr_lean_vs_move": 0.704,
+    "sign_agree_on_moves": 1.0,
+    "moves": 6,
+    "mae": 8.2,
+    "mae_market_close_same_rows": 7.052,
+    "mae_market_then_same_rows": 7.886
+   },
+   "espn": {
+    "n": 12,
+    "corr_lean_vs_move": 0.801,
+    "sign_agree_on_moves": 0.833,
+    "moves": 6,
+    "mae": 7.017,
+    "mae_market_close_same_rows": 7.052,
+    "mae_market_then_same_rows": 7.886
+   },
+   "rows": [
+    {
+     "week": 16,
+     "name": "Spencer Rattler",
+     "pos": "QB",
+     "then_src": "open",
+     "market_then": 18.88,
+     "market_close": 18.35,
+     "mist": 16.0,
+     "consensus": 18.2,
+     "espn": 17.5,
+     "actual": 24.5
+    },
+    {
+     "week": 16,
+     "name": "Kenneth Walker III",
+     "pos": "RB",
+     "then_src": "forecast-time",
+     "market_then": 17.26,
+     "market_close": 16.83,
+     "mist": 17.5,
+     "consensus": 18.4,
+     "espn": 19.5,
+     "actual": 17.1
+    },
+    {
+     "week": 16,
+     "name": "Rhamondre Stevenson",
+     "pos": "RB",
+     "then_src": "open",
+     "market_then": 15.09,
+     "market_close": 15.83,
+     "mist": 15.0,
+     "consensus": 15.6,
+     "espn": 15.8,
+     "actual": 8.4
+    },
+    {
+     "week": 16,
+     "name": "Christian Watson",
+     "pos": "WR",
+     "then_src": "forecast-time",
+     "market_then": 14.99,
+     "market_close": 14.85,
+     "mist": 11.0,
+     "consensus": 16.1,
+     "espn": 16.3,
+     "actual": 10.1
+    },
+    {
+     "week": 16,
+     "name": "Pat Bryant",
+     "pos": "WR",
+     "then_src": "forecast-time",
+     "market_then": 13.42,
+     "market_close": 13.66,
+     "mist": 10.5,
+     "consensus": 12.8,
+     "espn": 12.7,
+     "actual": 27.1
+    },
+    {
+     "week": 16,
+     "name": "Trey McBride",
+     "pos": "TE",
+     "then_src": "open",
+     "market_then": 14.7,
+     "market_close": 14.51,
+     "mist": 14.5,
+     "consensus": 16.1,
+     "espn": 14.7,
+     "actual": 4.2
+    },
+    {
+     "week": 16,
+     "name": "Ja'Marr Chase",
+     "pos": "WR",
+     "then_src": "forecast-time",
+     "market_then": 21.24,
+     "market_close": 21.64,
+     "mist": 18.0,
+     "consensus": 20.1,
+     "espn": 20.2,
+     "actual": 14.0
+    },
+    {
+     "week": 16,
+     "name": "Ollie Gordon II",
+     "pos": "RB",
+     "then_src": "open",
+     "market_then": 11.87,
+     "market_close": 10.91,
+     "mist": 4.0,
+     "consensus": 10.1,
+     "espn": 13.3,
+     "actual": 15.8
+    },
+    {
+     "week": 16,
+     "name": "Bo Nix",
+     "pos": "QB",
+     "then_src": "forecast-time",
+     "market_then": 16.58,
+     "market_close": 16.98,
+     "mist": 14.5,
+     "consensus": 16.3,
+     "espn": 17.1,
+     "actual": 18.4
+    },
+    {
+     "week": 16,
+     "name": "Samaje Perine",
+     "pos": "RB",
+     "then_src": "open",
+     "market_then": 7.81,
+     "market_close": 17.24,
+     "mist": 8.0,
+     "consensus": 11.4,
+     "espn": 15.1,
+     "actual": 31.6
+    },
+    {
+     "week": 16,
+     "name": "Sean Tucker",
+     "pos": "RB",
+     "then_src": "open",
+     "market_then": 11.26,
+     "market_close": 14.39,
+     "mist": 10.0,
+     "consensus": 11.9,
+     "espn": 17.9,
+     "actual": 21.9
+    },
+    {
+     "week": 16,
+     "name": "Trevor Lawrence",
+     "pos": "QB",
+     "then_src": "forecast-time",
+     "market_then": 19.27,
+     "market_close": 20.05,
+     "mist": 9.5,
+     "consensus": 20.9,
+     "espn": 19.4,
+     "actual": 13.6
+    }
+   ]
+  }
+ },
+ "forecast_note": "Four claims are pending (Wed 2:00 AM) and are not on the roster, so they have no player line: Saints D/ST then Jets D/ST for Colby Parkinson, Harrison Wallace III then Ted Hurst III for Malachi Fields. The filed win probability is the model's kickoff view (no fault in the last 7 days; kickoff_clock.py --week 16 priced 120 matchups with 0 errors). MIST's opponent total (115.5) is above the model's (112.1): the model has Joe Burrow at 0.48 to play, and Zac Taylor describes a week of limited practice for general soreness with props posted at 21.3. If Burrow plays, expect the number to move down a little; the filed number does not move. Lawrence at 0.60 to play is the one hand move (the table says 0.32).",
+ "review_note": "Written 2026-12-29 in an interactive session, because the season is off and the Tuesday routine did not run. Coverage was 0.40 and 0.87 on 15 lines, MAE 8.4 against 8.3 for the baseline. Two lines landed outside the 90% interval, where 1.5 is the expected number.\n\n**Perine (31.6, above).** Not a reasoning error. The forecast was filed on Tuesday 12-22 with Perine as a backup. Chase Brown was ruled out on Saturday 12-26, and Perine led the backfield. An interval filed on Tuesday cannot hold a role change of Saturday. `lineup-watch` started him.\n\n**McBride (4.2, below).** A tail result with no cause that was known before kickoff. He had no injury tag and a full role.\n\n**The win probability (0.738, lost by 0.60).** The first computed number, and one game. The drift to the first lock was -0.026. The lineup added 20.6 points to ESPN's default lineup and 33.5 to the draft-only team, the best week of the season for the roster work. Two starts decided it in hindsight (Stevenson 8.4 over Tucker 21.9, Watson 10.1 over Bryant 27.1). At the close the market had each starter above his alternative, and in 2026 the market beat ESPN in 63% of the running-back weeks in which ESPN was 3 or more points higher (n 107).\n\n**What changes.** No rule. Two tests are open for 2027 in [[2026 Season Retrospective]]: R6 (the role change of a running back) and R12 (the calibration of the computed win probability on all six league games each week)."
 }
