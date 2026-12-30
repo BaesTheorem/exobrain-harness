@@ -10,7 +10,8 @@
 Every configured MCP server costs context in every session, also when no call
 uses it: its instructions, and its tool names in the deferred-tool list. The
 token audit of 2026-12-15 measured approximately 10K tokens at each session
-start for the 15 servers below, and 12 of them had no call in 30 days.
+start for the first 15 servers below, and 12 of them had no call in 30 days.
+A server with low use that comes later goes in the same table.
 
 Changes go through `claude mcp add-json` and `claude mcp remove`, never a hand
 edit of ~/.claude.json, which open sessions also write. Definitions are stored
@@ -46,6 +47,7 @@ ONDEMAND = {  # name -> (group, config scope)
     "rea": ("reverse-engineering", "user"), "pokemon-go": ("pokemon-go", "project"),
     "alltrails": ("trails", "user"), "blender": ("blender", "user"), "mykcmo": ("kc-311", "user"),
     "mychart": ("health", "user"), "ups-track": ("packages", "user"),
+    "mtg-research": ("mtg", "user"),  # added 2026-12-30: 56 tools, used only for deck work
 }
 CLAUDE = os.environ.get("MCP_ONDEMAND_CLAUDE", "claude")
 CLAUDE_JSON = Path(os.environ.get("MCP_ONDEMAND_CLAUDE_JSON", Path.home() / ".claude.json"))

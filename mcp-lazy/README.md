@@ -61,7 +61,8 @@ measured approximately 10K tokens at each session start for 15 servers. 12 of
 these servers had no call in 30 days. Thus these 15 servers are not
 in the config. `bin/mcp-ondemand` stores their definitions in
 `ondemand.local.json` (gitignored, mode 600) and puts them back when a task
-needs them.
+needs them. A server with low use that comes later goes in the same table
+(`mtg-research`, 2026-12-30).
 
 | Command | Result |
 | --- | --- |
@@ -73,7 +74,7 @@ needs them.
 Groups: `travel` (letsfg, gondola, kiwi, trivago, fli, octotrip-cars,
 skiplagged, airbnb), `reverse-engineering` (rea), `pokemon-go`, `trails`
 (alltrails), `blender`, `kc-311` (mykcmo), `health` (mychart), `packages`
-(ups-track), and `all`.
+(ups-track), `mtg` (mtg-research), and `all`.
 
 A session reads its MCP config only when it starts. In a Console chat,
 `add` asks the Console to start the chat's backend again at its next message,
