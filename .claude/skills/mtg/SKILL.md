@@ -300,14 +300,14 @@ add catchphrases, and do not make a pilot play badly on purpose.
 Measured on 2026-12-30 (Opus 5.6, this 8 GB Mac):
 
 - One Opus seat through a complete 33-turn game: 155 model decisions in 11
-  sessions, median 1.7 s and 90% under 5.3 s for each decision, 4.5 M
+  sessions. The median decision took 1.7 s, and 90% took 5.5 s or less. 4.5 M
   cache-read tokens, 45 k output tokens, $3.42 at API prices. No policy answer.
-- Three Opus seats: about $0.30 for each early round, more as boards grow.
+- Three Opus seats: approximately $0.30 for each early round, more as boards grow.
   Plan for approximately $10 of API-equivalent use for a full game. On the
   subscription that is use against the session limit, not a charge.
-- Memory: about 450 MB for each seat's JVM, 130 MB for a model session, plus
-  the Forge window (the launcher gives it 2 GB). `mtg-preflight` warns when
-  memory is short.
+- Memory: approximately 450 MB for each seat's JVM, a maximum of 130 MB for a
+  model session, plus the Forge window (the launcher gives it 2 GB).
+  `mtg-preflight` warns when memory is short.
 
 If he wants a lighter table: `--brain sonnet` for all seats, or
 `--brain opus,sonnet,sonnet`. Say what you changed.
