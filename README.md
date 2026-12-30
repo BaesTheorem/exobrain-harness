@@ -170,6 +170,7 @@ Skills are invoked with `/skill-name` in Claude Code. Each is defined in `.claud
 | `/game-dev` | Game design and development partner; auto-starts the Godot and Blender MCP hosts, then helps with mechanics, levels, balance, playtesting, assets | godot-ai, blender-mcp |
 | `/geoguesser` | Geolocate a photo or play GeoGuessr from bollards, road lines, camera generation, script, vegetation, and sun angle, backed by real tools | Shadow-to-latitude solver, Overpass |
 | `/group-scheduler` | Friend-group event scheduler: reasons over everyone's known constraints and proposes concrete times instead of running a poll | `scheduler/`, People notes, Discord |
+| `/ios-app` | Build, sign and ship iPhone apps from the command line: XcodeGen projects, signing, TestFlight uploads and their checks, devicectl installs, Simulator checks with no window, build logs | Xcode, XcodeGen, `bin/testflight-*` |
 | `/ironman` | Read the Ironman iPhone app (an OSRS-style skills panel for real life): exercise log, running quest, sleep, meals, levels and XP | ironman repo |
 | `/missing-person` | Assist a public missing-person search with the `mp` CLI: case status across NCIC and NamUs, candidate ranking, news sweeps, terrain maps | missing-person repo |
 | `/mist-voice` | MIST's offline cloned voice: speak a reply as an audio track, narrate a note to MP3, one-off TTS, transcription | `mist-voice/` |
@@ -193,7 +194,7 @@ Skills are invoked with `/skill-name` in Claude Code. Each is defined in `.claud
 | `/browser-render` | Canonical reference for headless-browser screenshots of local HTML -- render HTML/SVG to PNG/PDF without flashing the screen |
 | `/humor` | Operational reference for being genuinely funny -- humor mechanics (benign-violation, incongruity-resolution) used by the Discord persona and chat |
 
-73 skills are tracked (`git ls-files .claude/skills | awk -F/ '{print $3}' | sort -u | wc -l`). A few additional local-only skills exist on this machine but are git-excluded (personal-scope tooling that never gets committed).
+87 skills are tracked (`git ls-files .claude/skills | awk -F/ 'NF>3 {print $3}' | sort -u | wc -l`). A few additional local-only skills exist on this machine but are git-excluded (personal-scope tooling that never gets committed).
 
 ### Scheduled Routines (5)
 
