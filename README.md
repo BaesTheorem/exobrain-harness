@@ -163,7 +163,7 @@ Skills are invoked with `/skill-name` in Claude Code. Each is defined in `.claud
 | `/astro-cartography` | Printable astrocartography PDF packets (planetary lines on world maps, city sweeps, relocated angles) from birth data | astro-cartography repo |
 | `/council` | Convene a council of fictional advisors (each an isolated agent reading only its own canon note) to debate a decision: opening round, debate, vote, verdict with cruxes, filed in the vault | Agent subagents, vault notes |
 | `/chess` | Play annotated chess against Maia (human-like engine, 1100-1900) in chat, with Stockfish annotations and a board image per move | Maia, Stockfish |
-| `/shopping` | One pipeline for buying at the lowest real price: Target and Walmart at the nearest stores, Amazon, weekly ads, in-store clearance, promo codes tested on a live cart, ranked by net cost | `shopping/bin/shop` |
+| `/shopping` | One pipeline for buying at the lowest real price: Target and Walmart at the nearest stores, Amazon, weekly ads, promo codes tested on a live cart, ranked by net cost | `shopping/bin/shop` |
 | `/social-media` | Runs and measures Alex's short-form advocacy channel: scripts in his voice, Buffer drafts that wait for his approval, comment replies without the feed, weekly numbers against a written forecast | `shortform/bin/tiktok-scan`, Buffer CLI (`@bufferapp/cli`) |
 | `/duel` | Play Yu-Gi-Oh! against the user live in EDOPro with a deck from MIST's roster, then review the game log to tune decks and coach | EDOPro |
 | `/fantasy-football` | Evidence-based partner for a season-long redraft league: draft prep and live draft, lineups, waivers, trades, league analysis | `fantasy/`, ESPN CLI |
@@ -194,7 +194,7 @@ Skills are invoked with `/skill-name` in Claude Code. Each is defined in `.claud
 | `/browser-render` | Canonical reference for headless-browser screenshots of local HTML -- render HTML/SVG to PNG/PDF without flashing the screen |
 | `/humor` | Operational reference for being genuinely funny -- humor mechanics (benign-violation, incongruity-resolution) used by the Discord persona and chat |
 
-87 skills are tracked (`git ls-files .claude/skills | awk -F/ 'NF>3 {print $3}' | sort -u | wc -l`). A few additional local-only skills exist on this machine but are git-excluded (personal-scope tooling that never gets committed).
+86 skills are tracked (`git ls-files .claude/skills | awk -F/ 'NF>3 {print $3}' | sort -u | wc -l`). A few additional local-only skills exist on this machine but are git-excluded (personal-scope tooling that never gets committed).
 
 ### Scheduled Routines (5)
 

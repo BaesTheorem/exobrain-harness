@@ -20,7 +20,6 @@ shop stores                                   # Target stores nearest HOME_ZIP
 shop codes <domain> [--extra CODE ...] [--no-guess]
 shop cart <shopify-product-url> --codes A B --harvest --max-stack 3 [--qty N] [--selling-plan ID]
 shop best tmp/shopping/<item>.json
-shop clearance <upc> [store] | --retailer homedepot <item-id> [store]
 shop label "<ingredients>"                   # color additives (FD&C + natural), tint, haze; exit 0 = CLEAR
 shop amazon search|show|url|orders|auth ...   # the full Amazon tool
 ```
@@ -30,8 +29,7 @@ and `playwright` (with the chromium browser) in the system Python, and `HOME_ZIP
 harness `.env`, because shelf prices, store stock and weekly ads are all local. The eBay lane
 needs `EBAY_CLIENT_ID`/`EBAY_CLIENT_SECRET` (active listings) and `APIFY_TOKEN` (sold prices).
 The Marketplace lane also needs `MYKCMO_HOME_LAT`/`MYKCMO_HOME_LON` (the harness-wide home point) and the
-Facebook session from the `facebook/` toolkit. `shop clearance`
-also needs Penny Lane at `~/Documents/penny-lane` (the `/penny` skill). The grocery circular
+Facebook session from the `facebook/` toolkit. The grocery circular
 lanes need `pypdf` and `swiftc` (Xcode command line tools) for the one-time Vision OCR build.
 
 ## Lanes
@@ -304,12 +302,6 @@ Gotchas, each one measured:
 - `shop best` is arithmetic, not a measurement: percent codes before fixed ones, then shipping,
   tax, the gift-card discount, then cashback. Rows are `verified` only when every code in them was
   confirmed on a cart. The offers schema is in the skill.
-
-### Clearance (Penny Lane)
-
-`shop clearance` hands off to `~/Documents/penny-lane/bin/penny upc` or `penny lookup`, which
-reads the live per-store price, clearance state and shelf quantity at Alex's Home Depot, Dollar
-General, Lowe's and Walmart stores. That app has its own repo and skill (`/penny`).
 
 ## Walled from here, do not burn time
 

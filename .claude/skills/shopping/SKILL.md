@@ -1,6 +1,6 @@
 ---
 name: shopping
-description: "One pipeline for buying anything at the lowest real price. Finds every retailer that sells the exact item (Target and Walmart at the nearest stores, Amazon, weekly grocery ads and Kansas City grocery lanes (Costco, Sun Fresh, Cosentino's, Price Chopper, Whole Foods), in-store clearance, eBay, used listings on Facebook Marketplace around home, and eBay sold prices for what a used item is worth), collects every promo code, cashback portal and discounted gift card, tests the codes and code combinations on a live cart where possible, and ranks each source by net cost. Use when Alex says '/shopping', '/discount', 'find me a coupon', 'promo code for', 'cheapest place to buy', 'best price on', 'any discount on', 'is it cheaper at Target', 'what does X cost', 'is this on sale', 'do these codes stack', 'check this ASIN', 'anything on Marketplace', 'used X near me', 'check eBay', 'what did X sell for', 'what is this worth used', 'is this a fair price', 'grocery prices', 'what's on sale at Price Chopper', 'Cosentino's ad', 'Sun Fresh ad', 'Costco price on', 'cheapest groceries near me', 'grocery coupons', or pastes a product or Marketplace link and asks what it should cost."
+description: "One pipeline for buying anything at the lowest real price. Finds every retailer that sells the exact item (Target and Walmart at the nearest stores, Amazon, weekly grocery ads and Kansas City grocery lanes (Costco, Sun Fresh, Cosentino's, Price Chopper, Whole Foods), eBay, used listings on Facebook Marketplace around home, and eBay sold prices for what a used item is worth), collects every promo code, cashback portal and discounted gift card, tests the codes and code combinations on a live cart where possible, and ranks each source by net cost. Use when Alex says '/shopping', '/discount', 'find me a coupon', 'promo code for', 'cheapest place to buy', 'best price on', 'any discount on', 'is it cheaper at Target', 'what does X cost', 'is this on sale', 'do these codes stack', 'check this ASIN', 'anything on Marketplace', 'used X near me', 'check eBay', 'what did X sell for', 'what is this worth used', 'is this a fair price', 'grocery prices', 'what's on sale at Price Chopper', 'Cosentino's ad', 'Sun Fresh ad', 'Costco price on', 'cheapest groceries near me', 'grocery coupons', or pastes a product or Marketplace link and asks what it should cost."
 ---
 
 # /shopping
@@ -29,7 +29,6 @@ shop fbm <query> [--max N] [--days D] [--radius KM] [--condition ...] [--sort pr
 shop ebay <query> [--condition new,used,...] [--max N] [--auction|--bin] [--local MI] [--located US] [--sort price]
 shop ebay --sold <query> [--days 90] [--condition used]   # what it actually sold for
 shop price <url | target:<tcin> | walmart:<id> | flipp:<id> | fbm:<id> | ASIN> [--all-variants] [--json]
-shop clearance <upc> [store]         # in-store penny or clearance price via Penny Lane
 ```
 
 - `find` prints a lane as a warning when it fails or returns zero rows. Zero rows is a fact about
@@ -48,8 +47,6 @@ shop clearance <upc> [store]         # in-store penny or clearance price via Pen
 - **Brand direct** (often Shopify, so codes can be tested in step 4), **Best Buy, Home Depot, REI,
   Academy, SCHEELS**: not in `shop`; open the page yourself. Google Shopping via WebSearch finds
   candidate retailers, then open each page. WebSearch synthesis is zero-evidence.
-- **In-store clearance**: `shop clearance <upc>` asks Penny Lane for the live shelf price at Alex's
-  Home Depot, Dollar General, Lowe's and Walmart stores. The `/penny` skill runs that app itself.
 - **Used/open-box** only if Alex asks, and always listed separately from the new-item ranking.
   **Facebook Marketplace is in the tool:** `shop fbm <query> --max 200 --days 7 --radius 40
   --condition used_good,used_like_new --sort price` searches around home over Alex's own

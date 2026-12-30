@@ -49,11 +49,6 @@
   "scheme": "PogoLens"
  },
  {
-  "name": "Penny Lane",
-  "dir": "~/Documents/penny-lane/ios",
-  "scheme": "PennyLane"
- },
- {
   "name": "Coffee",
   "dir": "~/Documents/order-ahead/ios",
   "scheme": "OrderAhead"

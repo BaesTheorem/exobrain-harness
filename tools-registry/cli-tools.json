@@ -1193,14 +1193,6 @@
     "notes": "Each piece is a uv script that imports loopkit. Layers render in parallel processes, and each stem is cached in tmp/loopkit-cache/<slug>/ (83 MB per 216 s stem), so a mix-only change takes about 1 minute; a full 216 s render takes about 10 minutes and peaks near 1.4 GB. Use --dump for the score checks, --check to render and measure, --measure to re-measure the last render. Name chords from the first cycle when the tuning drifts by a comma. Embed the MP3 with #loop=2,<2+period> for a gapless loop in the Console (needs a Cmd-R after a front-end update)."
   },
   {
-    "name": "lowes-stores",
-    "command": "scripts/lowes-stores.py <ATP run id>",
-    "repo_dir": "~/Documents/penny-lane",
-    "source": "built",
-    "added": "2026-10-11",
-    "notes": "Recent All the Places runs often have near-zero lowes_us features (Lowe's blocks the scraper); pick a run whose stats/_results.json shows 1,000+ features. 2026-07-11-13-32-25 had 1,763. Refuses to write under 1,000 stores."
-  },
-  {
     "name": "market_weight",
     "command": "cd fantasy && python3 research/market_weight.py [--season 2026] [--after 5] [--weight 0.75]",
     "repo_dir": "fantasy/research",
@@ -1464,14 +1456,6 @@
     "source": "built",
     "added": "2026-12-01",
     "notes": "Release binary v3.1.1 from KalebCole/partiful-cli (MIT), checksum verified. Login is human-only: 'partiful auth login' in a terminal (phone + SMS code). Writes take --dry-run; cancel/delete/cohost removal prompt on a TTY unless --force. Skill: .claude/skills/partiful. Not part of eventsync."
-  },
-  {
-    "name": "penny-lane",
-    "command": "~/Documents/penny-lane/bin/penny <serve|stores|sources|verify|sweep|watch|predict|all|lookup|upc|top|open>",
-    "repo_dir": "~/Documents/penny-lane",
-    "source": "built",
-    "added": "2026-09-30",
-    "notes": "Server on :5033 under com.exobrain.penny-lane (launchd), scan job 4x daily, sweep nightly. config.json holds zip + store ids (gitignored). HD GraphQL: 206 = retry, pageSize>24 = 403, products(itemIds) max 12. Lowe's blocks ~70 req/15 min for 72+ min. Walmart PX-walls after ~25 req. DG: pennyOrZeroPriceItem flag is the penny truth. Phone: Settings -> Phone access QR; discovery doc on the mist-share Worker KV."
   },
   {
     "name": "pianokit",

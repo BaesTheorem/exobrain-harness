@@ -37,7 +37,7 @@ characters (MAXCOMLEN).
 ## Users
 
 - The always-on launchd daemons (trawl, priory-web, mist-studio, zulip-listener,
-  xv-server, pennylane, pennylane-pulse, duel-brain, turn-to, ff-dash,
+  xv-server, duel-brain, turn-to, ff-dash,
   overland-recv, eject-assist, mem-watchdog, traces-review).
 - `mcp-lazy`: each wrapped stub runs as `mcp-<server>` (`mcp-lazy rename`).
 - The `things3` MCP entry runs as `things-mcp`.

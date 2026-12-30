@@ -51,7 +51,6 @@
   shop cart <shopify-url> --codes A B --harvest --max-stack 3
                                    Test codes and combinations on a live Shopify cart (never checks out)
   shop best <offers.json>          Rank every source x every legal code subset by net cost
-  shop clearance <upc> [store]     In-store penny and clearance price via Penny Lane
   shop label "<ingredients>"       Screen an ingredient list for color additives (FD&C and
                                    "natural": beet, spirulina, caramel, vegetable juice), tinting
                                    ingredients and clouding agents. Exit 0 only when CLEAR.
@@ -67,7 +66,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -76,7 +74,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from shoptools import cart, codes, lanes, rank  # noqa: E402
 from shoptools.common import LaneError  # noqa: E402
 
-PENNY = Path.home() / "Documents/penny-lane/bin/penny"
 
 
 def _row(r: dict) -> str:
@@ -292,16 +289,6 @@ def cmd_grocery(a) -> int:
     return 0
 
 
-def cmd_clearance(a) -> int:
-    if not PENNY.exists():
-        raise SystemExit("shop clearance needs Penny Lane at ~/Documents/penny-lane (see the /penny skill)")
-    if a.retailer:
-        argv = [str(PENNY), "lookup", a.retailer, a.item] + ([a.store] if a.store else [])
-    else:
-        argv = [str(PENNY), "upc", a.item] + ([a.store] if a.store else [])
-    os.execv(argv[0], argv)
-
-
 def main(argv: list[str]) -> int:
     # `shop amazon ...` is the whole former amz tool; hand it its own argv untouched.
     if argv[:1] == ["amazon"]:
@@ -405,10 +392,6 @@ def main(argv: list[str]) -> int:
     lb = sub.add_parser("label", help="screen an ingredient list for colors, tinting and haze")
     lb.add_argument("text", nargs="*", help="ingredient text (reads stdin when empty)")
     lb.add_argument("--json", action="store_true")
-    cl = sub.add_parser("clearance", help="in-store penny/clearance price via Penny Lane")
-    cl.add_argument("item", help="UPC, or an item id when --retailer is given")
-    cl.add_argument("store", nargs="?", help="store id (Penny Lane's configured stores by default)")
-    cl.add_argument("--retailer", help="homedepot|dollargeneral|lowes|walmart, to look up by item id instead of UPC")
 
     a = ap.parse_args(argv)
     if a.cmd == "find":
@@ -445,8 +428,6 @@ def main(argv: list[str]) -> int:
         return 0
     if a.cmd == "grocery":
         return cmd_grocery(a)
-    if a.cmd == "clearance":
-        return cmd_clearance(a)
     if a.cmd == "label":
         return cmd_label(a)
     ap.error(f"unknown command {a.cmd}")
