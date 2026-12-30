@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""Show when TestFlight stops the newest build of each app, and tell Alex before it does.
+
+    testflight-expiry [--days N] [--json]    # table of every App Store Connect app
+    testflight-expiry --notify               # the launchd run: one line, then ONE digest when it is due
+    testflight-expiry --notify --dry-run     # print the digest, send nothing, write nothing
+
+TestFlight stops a build 90 days after its upload, and the app then does not
+open on the phone. On 2026-12-30 eight apps were 18 days from that day and no
+tool showed it. This script reads the newest build of each app from App Store
+Connect (the key of bin/testflight-feedback) and prints its stop day.
+
+--notify sends one digest (banner + Discord DM) when an app from
+bin/testflight-apps.json has WARN_DAYS or less, and then no digest for
+DIGEST_GAP_DAYS. There are no automatic uploads (Alex, 2026-12-30): a tap on
+the banner opens a Console chat, and MIST uploads the apps there with
+bin/testflight-fleet (ios-app skill, "TestFlight").
+
+State: ~/Library/Application Support/exobrain/testflight-expiry/state.json
+(checked_at = the last full read, digest_at and digest_apps = the last digest).
+
+INVARIANTS:
+- At most one digest in DIGEST_GAP_DAYS, for any number of runs.
+- Only apps in the manifest go into a digest. A record with no manifest entry
+  (a retired app) shows in the table only.
+- digest_at changes only after mist-notify exits 0. checked_at changes only
+  after a full read. A run without --notify, or with --dry-run, writes nothing.
+- No network, a timeout, or a 429 or 5xx answer is a deferral: one line, exit
+  0, no state change. After STALE_DAYS with no full read, the exit code is 1.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+from typing import Any
+
+BIN = Path(__file__).resolve().parent
+NOTIFY = BIN.parent / "mist-voice" / "bin" / "mist-notify"
+STATE = Path.home() / "Library/Application Support/exobrain/testflight-expiry/state.json"
+SOURCE = "https://appstoreconnect.apple.com/apps"
+BUILD_LIFE_DAYS = 90   # used only when Apple gives no expirationDate
+WARN_DAYS = 14         # a manifest app with this much time or less goes into the digest
+DIGEST_GAP_DAYS = 7    # the minimum time between two digests
+STALE_DAYS = 8         # a deferral fails the run when the last full read is older than this
+BUILD_FIELDS = "version,uploadedDate,expirationDate,expired"
+UTC = dt.timezone.utc
+
+
+class Deferred(Exception):
+    """App Store Connect gave no answer that the run can use. A subsequent run tries again."""
+
+
+@dataclass
+class Row:
+    name: str          # the manifest name when the app is in the manifest, else Apple's name
+    bundle: str
+    in_manifest: bool
+    build: str = ""
+    stop: dt.datetime | None = None   # when TestFlight stops the newest build
+
+
+def sibling(name: str) -> Any:
+    """Another script of bin/, as a module. testflight-feedback imports PyJWT, so this runs late."""
+    loader = SourceFileLoader(name.replace("-", "_"), str(BIN / name))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec is not None
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def read_asc() -> tuple[list[dict], dict[str, dict]]:
+    """Each app record, and the attributes of the newest build for each app id."""
+    ready = sibling("testflight-ready")
+    tok = ready.tf.token(ready.tf.env())
+
+    def get(path: str) -> dict:
+        try:
+            status, body = ready.call(tok, "GET", path)
+        except (OSError, ValueError) as err:   # no network, a timeout, or a body that is not JSON
+            raise Deferred(f"no answer from App Store Connect ({err})") from err
+        if status == 429 or status >= 500:
+            raise Deferred(f"App Store Connect answered {status}")
+        if status != 200:
+            sys.exit(f"App Store Connect {status} for {path}: {str(body.get('error', ''))[:200]}")
+        return body
+
+    apps = get("/apps?limit=200&fields[apps]=name,bundleId")["data"]
+    newest: dict[str, dict] = {}
+    for app in apps:
+        found = get(f"/builds?filter[app]={app['id']}&sort=-uploadedDate&limit=1&fields[builds]={BUILD_FIELDS}")["data"]
+        if found:
+            newest[app["id"]] = found[0]["attributes"]
+    return apps, newest
+
+
+def manifest_bundles() -> dict[str, str]:
+    """Bundle id -> manifest name for each app in bin/testflight-apps.json."""
+    fleet = sibling("testflight-fleet")
+    out: dict[str, str] = {}
+    for app in json.loads((BIN / "testflight-apps.json").read_text()):
+        try:
+            bid = fleet.bundle_id(Path(app["dir"]).expanduser(), app.get("scheme") or "")
+        except OSError:
+            bid = ""
+        out[bid or f"(no project.yml: {app['name']})"] = app["name"]
+    return out
+
+
+def stop_time(build: dict) -> dt.datetime | None:
+    """When TestFlight stops this build: Apple's expirationDate, else the upload time plus 90 days."""
+    if build.get("expirationDate"):
+        return dt.datetime.fromisoformat(build["expirationDate"])
+    if build.get("uploadedDate"):
+        return dt.datetime.fromisoformat(build["uploadedDate"]) + dt.timedelta(days=BUILD_LIFE_DAYS)
+    return None
+
+
+def build_rows(apps: list[dict], newest: dict[str, dict], manifest: dict[str, str]) -> list[Row]:
+    """One row for each record and for each manifest app with no record, soonest stop first."""
+    rows = []
+    for app in apps:
+        bid = app["attributes"]["bundleId"]
+        build = newest.get(app["id"]) or {}
+        rows.append(Row(manifest.get(bid) or app["attributes"]["name"], bid, bid in manifest,
+                        str(build.get("version") or ""), stop_time(build)))
+    have = {r.bundle for r in rows}
+    rows += [Row(name, bid, True) for bid, name in manifest.items() if bid not in have]
+    return sorted(rows, key=lambda r: (r.stop or dt.datetime.max.replace(tzinfo=UTC), r.name))
+
+
+def due_rows(rows: list[Row], now: dt.datetime, days: int = WARN_DAYS) -> list[Row]:
+    """Manifest apps whose newest build stops in `days` or less. A build that stopped counts."""
+    return [r for r in rows if r.in_manifest and r.stop is not None and r.stop - now <= dt.timedelta(days=days)]
+
+
+def when(stop: dt.datetime, now: dt.datetime) -> str:
+    left = stop - now
+    day = stop.astimezone().strftime("%a %b %-d")
+    if left < dt.timedelta(0):
+        return f"stopped {day}"
+    if left.days == 0:
+        return f"{day}, less than 1 day left"
+    return f"{day}, {left.days} day{'' if left.days == 1 else 's'} left"
+
+
+def digest_wanted(due: list[Row], state: dict, now: dt.datetime) -> bool:
+    if not due:
+        return False
+    try:
+        last = dt.datetime.fromisoformat(state["digest_at"])
+    except (KeyError, TypeError, ValueError):
+        return True
+    return now - last >= dt.timedelta(days=DIGEST_GAP_DAYS)
+
+
+def digest(due: list[Row], now: dt.datetime) -> tuple[str, str]:
+    """The banner text, and the context for the Console chat that a tap opens."""
+    groups: dict[str, list[str]] = {}
+    for r in due:
+        assert r.stop is not None
+        groups.setdefault(when(r.stop, now), []).append(r.name)
+    listed = ". ".join(f"{label}: {', '.join(names)}" for label, names in groups.items())
+    message = (f"(o.o) TestFlight stops the newest build of {len(due)} app{'' if len(due) == 1 else 's'} soon. "
+               f"{listed}. Tap this banner, and I upload new builds.")
+    only = " ".join(f'"{r.name}"' for r in due)
+    context = (
+        "Source: bin/testflight-expiry (launchd com.exobrain.testflight-expiry).\n"
+        "Alex's decision of 2026-12-30: no automatic uploads. MIST uploads after Alex taps this banner.\n"
+        f"Upload, one app at a time: bin/testflight-fleet --only {only}\n"
+        "Then read ~/Library/Logs/exobrain/testflight-ready.log for COMPLETE or FAILED for each build.\n"
+        "Check the battery first (pmset -g batt). The ios-app skill has the procedure.")
+    return message, context
+
+
+def send(message: str, context: str) -> bool:
+    try:
+        done = subprocess.run([str(NOTIFY), message, "TestFlight", "Purr", SOURCE, "--group", "watchers",
+                               "--id", "testflight-expiry", "--context", context, "--discord"],
+                              check=False, timeout=180)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
+
+
+def load_state() -> dict:
+    try:
+        state = json.loads(STATE.read_text())
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def save_state(state: dict) -> None:
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=STATE.parent, prefix=".state-")
+    with os.fdopen(fd, "w") as f:
+        json.dump(state, f, indent=1)
+    os.replace(tmp, STATE)
+
+
+def stale(state: dict, now: dt.datetime) -> bool:
+    try:
+        return now - dt.datetime.fromisoformat(state["checked_at"]) > dt.timedelta(days=STALE_DAYS)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def table(rows: list[Row], now: dt.datetime) -> str:
+    width = max([len(r.name) for r in rows] + [3])
+    lines = [f"{'App':<{width}}  {'Build':<12}  Newest build stops"]
+    for r in rows:
+        note = when(r.stop, now) if r.stop else "no build on TestFlight"
+        lines.append(f"{r.name:<{width}}  {r.build:<12}  {note}{'' if r.in_manifest else '  (not in the manifest)'}")
+    return "\n".join(lines)
+
+
+def run(a: argparse.Namespace, now: dt.datetime) -> int:
+    stamp = now.astimezone().strftime("%Y-%m-%d %H:%M")
+    state = load_state()
+    try:
+        apps, newest = read_asc()
+    except Deferred as err:
+        late = a.notify and stale(state, now)
+        print(f"{stamp} deferred: {err}" + (f". No full read for more than {STALE_DAYS} days" if late else ""))
+        return 1 if late else 0
+    rows = build_rows(apps, newest, manifest_bundles())
+    due = due_rows(rows, now, a.days)
+    if a.json:
+        print(json.dumps([{"name": r.name, "bundle": r.bundle, "in_manifest": r.in_manifest, "build": r.build,
+                           "stops": r.stop.isoformat() if r.stop else None} for r in rows], indent=1))
+    elif not a.notify:
+        print(table(rows, now))
+    if not a.notify:
+        return 0
+
+    first = next((r for r in rows if r.in_manifest and r.stop), None)
+    print(f"{stamp} checked {len(rows)} apps, {len(due)} in the manifest at {a.days} days or less"
+          + (f", first stop: {first.name} ({when(first.stop, now)})" if first and first.stop else ""))
+    code = 0
+    if digest_wanted(due, state, now):
+        message, context = digest(due, now)
+        if a.dry_run:
+            print("digest (not sent):", message, context, sep="\n")
+        elif send(message, context):
+            state["digest_at"] = now.isoformat(timespec="seconds")
+            state["digest_apps"] = [r.name for r in due]
+            print(f"{stamp} digest sent: {', '.join(r.name for r in due)}")
+        else:
+            print(f"{stamp} mist-notify did not send the digest. The subsequent run sends it", file=sys.stderr)
+            code = 1
+    if not a.dry_run:
+        state["checked_at"] = now.isoformat(timespec="seconds")
+        save_state(state)
+    return code
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--notify", action="store_true", help="send one digest when it is due, and record the check")
+    ap.add_argument("--dry-run", action="store_true", help="with --notify: print the digest, send and write nothing")
+    ap.add_argument("--days", type=int, default=WARN_DAYS, help=f"the window in days (default {WARN_DAYS})")
+    ap.add_argument("--json", action="store_true", help="the rows as JSON")
+    return run(ap.parse_args(), dt.datetime.now(UTC))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
