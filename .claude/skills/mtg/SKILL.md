@@ -269,7 +269,7 @@ mcp-lazy/bin/mcp-ondemand remove mtg               # when the deck work is done
 | Is a card banned or legal? | `bulk_format_legality`, `bulk_ban_list` | Correct. `mtg-deck check` is the authority for a deck in Forge. |
 | What is the deck's shape? | `deck_analysis`, `suggest_mana_base` | Usable. A land counts as a card of mana value 0, so the average is low. `mtg-deck stats` gives the curve from Forge's data. |
 | How do two cards or two commanders compare? | `card_comparison`, `evaluate_upgrade`, `commander_comparison`, `commander_overview` | Usable for a deck with one commander. |
-| What does a rule say? | `rules_lookup`, `keyword_explain`, `rules_interaction` | The rules text of 2025-04-04. For a Forge game, the card's script in Forge is the authority. |
+| What does a rule say? | `rules_lookup`, `keyword_explain`, `rules_interaction` | The current Comprehensive Rules. Each start uses the newest file that Wizards' rules page names (2026-11-06 on 2026-12-30). Use these tools for a mechanic that is newer than your own knowledge. For a Forge game, the card's script in Forge is the authority. |
 
 Leads only, never a recommendation by themselves: `suggest_cuts`,
 `precon_upgrade`, `build_around`, `theme_search`, `color_identity_staples`,
@@ -427,6 +427,7 @@ about 1 GB more memory (one more JVM), which is why it is not the default.
 | After a Forge update the seats fail | `mtg-install` (the bridge must be compiled against the new jar). |
 | `mtg-research` says a game is in play, or an `mcp__mtg-research__` call says "could not start" | A pod game is live, or the server is not installed (`mtg-install --check`). Use the server after the game. |
 | A research tool says "Scryfall refused a request a short time ago" | The gate's 120 s stop after an HTTP 429. Wait. Then find what sent the burst: `mtg-research ... --log FILE` keeps the server's log. |
+| A rules tool does not know a new mechanic | `~/Documents/mtgbot/.tools/research-rules.json` names the rules file in use and the time of the last good read of Wizards' rules page. Remove that file, and the next start reads the page again. |
 | A deck tool finds none of the cards | The decklist had counts. Use the shell lane with `--deck`. |
 
 A fault in a tool of this skill that you cannot repair in the session goes to
