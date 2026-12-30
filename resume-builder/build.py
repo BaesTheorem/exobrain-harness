@@ -100,6 +100,8 @@ RESUME_CSS = """
   p { margin: 0 0 7px 0; }
   .role { font-weight: 700; margin: 8px 0 3px 0; }
   .role-note { font-style: italic; margin: -2px 0 3px 0; }
+  h2, .role, .role-note { break-after: avoid; }
+  li { break-inside: avoid; }
   ul { margin: 0 0 6px 0; padding-left: 20px; }
   li { margin: 0 0 4px 0; }
   .skill { margin: 0 0 4px 0; }
