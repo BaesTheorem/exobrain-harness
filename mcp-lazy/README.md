@@ -47,6 +47,20 @@ process, thus `wrap` does not change them.
 
 A change to the config applies to new sessions only.
 
+## Before a third-party server runs for the first time
+
+Such a server sends its requests from this Mac's address, and its tool text goes to a model.
+
+1. Pin one commit or one release by hash, and install its packages by hash.
+2. Read the open issues of its repository.
+3. Read each tool description at the pinned commit.
+4. Compare the request rate of its HTTP client with the limit that each API publishes.
+5. If the server has a base-URL setting, make the first batch call against a local HTTP server.
+
+On 2026-12-30 the deck research server sent Scryfall 10 requests each second against a limit of 2. Scryfall
+answered HTTP 429 with a warning of a network block. An open issue upstream had reported that fault four
+months before.
+
 ## If `servers.local.json` is missing
 
 The wrapped entries point at a stub with no spec, and
