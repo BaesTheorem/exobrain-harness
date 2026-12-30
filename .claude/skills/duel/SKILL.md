@@ -27,8 +27,9 @@ All commands below are in `~/Documents/duelbot/bin/`. Use `B=~/Documents/duelbot
 **If a room is already hosted, read its format first and pick from that format.**
 The host drops a deck that is illegal under the room's Forbidden list, with no
 error to either side (2026-11-29: Tengu Plant into the Edison room left from the
-game before). `mist-duel-room` joins for a second as `MIST (probe)`, reads the
-host's settings and leaves:
+game before). `mist-duel-room` reads the host's settings through EDOPro's LAN
+discovery, with no join and no sound (it joins as `MIST (probe)`, with an audible
+chime, only if discovery gets no answer):
 
 ```
 $B/mist-duel-room                        # format, mode, time limit of the room on 7911
