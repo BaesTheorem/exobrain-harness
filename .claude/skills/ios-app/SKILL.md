@@ -11,8 +11,8 @@ and the diagnosis of errors. The "Audit record" at the end says which facts
 were checked on 2026-12-30 and which ones are older.
 
 The Mac on 2026-12-30: Xcode 26.6 on macOS 26.3, and one signing identity of
-the paid Apple Developer Program team. `bin/testflight-apps.json` holds 16
-apps.
+the paid Apple Developer Program team. `bin/testflight-apps.json` names the
+apps that ship through TestFlight.
 
 ## Select the path first
 
