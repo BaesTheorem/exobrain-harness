@@ -115,6 +115,7 @@ BACKUP_EXCLUDE_PATHS=(
     "hp1-sorcerers-stone-macos:^native/game/"   # game files staged from the ISO on Drive (0.5GB); the engine clone and its patch stay
     "ig-sideload:^(packages|SCInsta/packages|resign-work)/"  # fetched and intermediate IPAs (1.2GB); the signed IPA at the top level stays
     "common-lot:^data/raw/"                     # county ArcGIS pulls, fetched again by the site's build (0.75GB)
+    "presnap:^data/raw/"                        # public NFL data (7.9GB), fetched again by bin/fetch-data and bin/fetch-tracking; the converted tracking and live logs stay
 )
 # The harness tmp/ is left out of the backup whole: it is scratch by convention,
 # maintenance/rotate-logs.sh sweeps it after 21 days, and the small files it
