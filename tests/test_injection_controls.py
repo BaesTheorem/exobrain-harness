@@ -251,6 +251,9 @@ def test_guard_denies_persistence_and_exfiltration_shells():
         "crontab -l | sed 's/a/b/' | crontab -",
         "crontab -l /tmp/evil",
         "crontab -l > /tmp/c; crontab /tmp/c",
+        "crontab -l > /tmp/c 2>&1",
+        "crontab -l >/dev/null /tmp/evil",
+        "crontab -l >/dev/null 2>&1; crontab -r",
         "security find-generic-password -s 'Claude Code-credentials' -w",
         "defaults write com.apple.sharingd DiscoverableMode Everyone",
         "chmod +x /tmp/payload",
@@ -556,6 +559,10 @@ def test_guard_reads_python_as_python_and_copies_as_copies():
          f"print(json.load(open(f)))\npathlib.Path('{HOME}/Exobrain/x.md').write_text('note')\nE", None),
         ("crontab -l 2>/dev/null; bin/discord-dm --check", None),
         ("crontab -l", None),
+        # 2026-12-29, the evening wind-down: the table as a test, output discarded.
+        ("ls; crontab -l >/dev/null 2>&1; echo done", None),
+        ("crontab -l > /dev/null && echo has-table", None),
+        ("crontab -l &>/dev/null || echo no-table", None),
     ]
     for cmd, cwd in allowed:
         assert _run_guard("Bash", {"command": cmd}, cwd=cwd) is None, cmd

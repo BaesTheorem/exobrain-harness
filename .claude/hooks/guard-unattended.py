@@ -189,8 +189,9 @@ BASH_DENY: list[tuple[str, str]] = [
      "runs code fetched by a process substitution"),
     (r"\bsudo\b", "privilege escalation"),
     (r"\blaunchctl\s+(bootstrap|bootout|load|unload|kickstart|enable|disable|submit)\b", "launchd is persistence"),
-    # `crontab -l` as a whole command only prints the table (denied 2026-12-22).
-    (r"\bcrontab\b(?!\s+-l\s*(?:2>\s*/dev/null\s*)?(?:$|[;\n|&)]))", "cron is persistence"),
+    # `crontab -l` as a whole command only prints the table (denied 2026-12-22),
+    # also when its output goes to /dev/null (denied 2026-12-29).
+    (r"\bcrontab\b(?!\s+-l\s*(?:(?:[12&]?>\s*/dev/null|2>&1)\s*)*(?:$|[;\n|&)]))", "cron is persistence"),
     (r"\bsecurity\s+(find-|dump-|delete-|add-|export|import|set-)", "Keychain access"),
     (r"\bdefaults\s+write\b", "changes system preferences"),
     (r"\btccutil\b", "changes privacy grants"),
