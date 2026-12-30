@@ -23,7 +23,6 @@ a single function plus an entry in SOURCES.
                    Jibe belongs to iCIMS, offline since 2026-12-17 (security
                    investigation), which took all three down. While the API is down, Garmin rows come
                    from the static list on garmin.com (title and place only).
-  oracle-health    Oracle HCM requisition search (Oracle Health / Cerner, KC).
   higheredjobs     category RSS (IT support, network/system admin). No salary.
   hn-hiring        the monthly HN "Who is hiring" thread via the Algolia API.
                    Free text, so every in-lane remote post is a LEAD.
@@ -62,6 +61,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from comp_floors import comp_floor, onsite_floor  # noqa: E402
+from employer_block import blocked  # noqa: E402
 from lawfirm import LAW_TITLES  # noqa: E402
 from lawfirm import tag as law_tag  # noqa: E402
 
@@ -412,21 +412,6 @@ def jibe(employer):
     return fetch
 
 
-def oracle_health(q, days):
-    url = ("https://eeho.fa.us2.oraclecloud.com/hcmRestApi/resources/latest/recruitingCEJobRequisitions"
-           "?onlyData=true&expand=requisitionList.secondaryLocations"
-           f"&finder=findReqs;siteNumber=CX_45001,keyword={urllib.parse.quote(q)},limit=100,sortBy=POSTING_DATES_DESC")
-    d = json.loads(http(url))
-    out = []
-    for it in d.get("items", []):
-        for j in it.get("requisitionList", []):
-            out.append(row("oracle-health", j.get("Title"), "Oracle Health", j.get("PrimaryLocation"),
-                           f"https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_45001/job/{j.get('Id')}",
-                           remote=bool(re.search(r"remote", j.get("Title") or "", re.I)),
-                           posted=parse_iso(j.get("PostedDate"))))
-    return out
-
-
 def higheredjobs(q, days):
     out = []
     words = [w.lower() for w in q.split()]
@@ -578,7 +563,7 @@ SOURCES = {
     "simplyhired": simplyhired, "smartrecruiters": smartrecruiters, "workable": workable,
     "clearancejobs": clearancejobs, "workingnomads": workingnomads, "jobicy": jobicy,
     "remoteok": remoteok, "jibe-garmin": jibe("garmin"), "jibe-hrblock": jibe("hrblock"),
-    "jibe-bjc": jibe("bjc"), "oracle-health": oracle_health, "higheredjobs": higheredjobs,
+    "jibe-bjc": jibe("bjc"), "higheredjobs": higheredjobs,
     "hn-hiring": hn_hiring, "jooble": jooble, "adzuna": adzuna,
 }
 # Rationed sources: run only when named in --sources. Empty since 2026-10-13:
@@ -593,6 +578,8 @@ NO_DATE_WINDOW = {"hn-hiring"}
 
 def gate(j: dict, floor: int, onsite: int) -> tuple[str, str]:
     t = j["title"]
+    if blocked(j["company"], j["url"] or ""):
+        return "drop", "blocked employer"
     if not KEEP.search(t) or DROP.search(t) or ((OFF_LANE.search(t) or OFF_LANE_AFTER.search(t)) and not STRONG.search(t)):
         return "drop", "title pre-filter"
     if j["extra"].startswith("clearance:") and BAD_CLEARANCE.search(j["extra"]):

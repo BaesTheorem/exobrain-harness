@@ -9,6 +9,7 @@ same posting a second time in Job Listings.
 Usage: dedup-lookup.py "<company or title fragment>" [...]
        dedup-lookup.py --url "<apply URL>" [...]
        dedup-lookup.py --stats
+A term on the employer blocklist (employer_block.py) prints BLOCKED EMPLOYER instead.
 Prints matching listing notes with status/reapply/date_added so the caller can
 apply the Re-Apply on Repost decision table instead of blanket-skipping.
 
@@ -21,6 +22,7 @@ already noted, one of which had cost a duplicate JD read that day.
 """
 import os, re, sys, urllib.parse
 
+import employer_block
 import listings
 
 ROOTS = ["/Users/alexhedtke/Exobrain/Projects/Get new job/Job Listings",
@@ -145,6 +147,10 @@ if by_url:
 
 for term in args:
     t = term.lower()
+    rule = employer_block.blocked(url=term) if by_url else employer_block.blocked(term)
+    if rule:
+        print(f"== {term} -> BLOCKED EMPLOYER ({rule}): drop it. No JD read, no note, no re-apply.")
+        continue
     if by_url:
         hits = [n for n in notes if url_match(term, n)]
     else:

@@ -114,7 +114,10 @@ Daily unattended discovery scan for the `/job-search` skill.
   `STALE_DAYS`), and a known req id that comes back with a fresh "Posted Today" label after the
   snapshot last saw it at 30+ days is printed as a **REPOST**, the re-apply signal this lane
   exists for. stdout is line-buffered so a killed run leaves evidence.
-- **`oraclehcm.py`** (added 2026-12-07) -- the Workday lane's twin for Oracle Recruiting Cloud
+- **`employer_block.py`** (added 2026-12-30) -- employers to drop from every lane. The list is the gitignored
+  `state/employer-blocklist.json` (shape: `state/employer-blocklist.example.json`). `dedup-lookup.py` prints
+  `BLOCKED EMPLOYER` for them, and the `moreboards.py` gate, which `jobspy_lane.py` shares, drops their rows.
+- **`oraclehcm.py`** (added 2026-12-07, dormant since 2026-12-30: no board pinned) -- the Workday lane's twin for Oracle Recruiting Cloud
   career sites (careers.oracle.com and any `*.fa.*.oraclecloud.com` Candidate Experience site). `--add
   "<careers URL>"` reads the pod host and site number from the page (a vanity domain does not proxy the
   REST API) and keeps the URL's geolocation filter, which the API applies server-side. Each run diffs the
@@ -151,10 +154,9 @@ Daily unattended discovery scan for the `/job-search` skill.
   Logged-out Indeed shows page 1 only (page 2 and later redirect to the sign-in page), so
   each query loads page 1 sorted by date, with a remote pass and a KC-local pass, and prints
   its row count next to Indeed's own total.
-- **`moreboards.py`** (added 2026-10-13) -- thirteen boards with public JSON or RSS paths in
+- **`moreboards.py`** (added 2026-10-13) -- twelve boards with public JSON or RSS paths in
   one run: SimplyHired, SmartRecruiters, Workable, ClearanceJobs, Working Nomads, Jobicy,
-  RemoteOK, the Jibe careers APIs of Garmin, H&R Block and BJC, Oracle Health's Oracle HCM
-  search, HigherEdJobs RSS, and the HN "Who is hiring" thread. One gate for all of them
+  RemoteOK, the Jibe careers APIs of Garmin, H&R Block and BJC, HigherEdJobs RSS, and the HN "Who is hiring" thread. One gate for all of them
   (remote US at the comp floor, KC metro at the onsite floor). A seen-file in `state/`
   limits each run to postings it has not shown before. Jooble (`JOOBLE_API_KEY`) and
   Adzuna (`ADZUNA_APP_ID`/`ADZUNA_APP_KEY`) run by default. Adzuna's free plan is 25 calls in
