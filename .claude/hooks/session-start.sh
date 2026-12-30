@@ -541,7 +541,20 @@ twice = f.get("drive_unpinned_over_5gb_twice", [])
 if twice:
     print(f"WARN: unpinned Drive folder(s) over 5GB local in two reports running: {', '.join(twice)} (drive-cold-evict keeps files touched in 14d)")
     issues += 1
-if f.get("chrome_framework_versions", 1) >= 2 or f.get("chrome_pending_relaunch_gb", 0) > 1:
+def chrome_holds_update():
+    # The report is up to a week old, and the old version folder stays on disk
+    # after a relaunch. So ask the running Chrome which version it loaded.
+    import os, re, subprocess
+    versions = os.environ.get("MIST_CHROME_VERSIONS_DIR") or (
+        "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions")
+    try:
+        current = os.path.basename(os.readlink(os.path.join(versions, "Current")))
+        ps = subprocess.run(["/bin/ps", "-axo", "command"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True
+    running = set(re.findall(r"Google Chrome Framework\.framework/Versions/(\d[\d.]*)/", ps))
+    return bool(running - {current})
+if (f.get("chrome_framework_versions", 1) >= 2 or f.get("chrome_pending_relaunch_gb", 0) > 1) and chrome_holds_update():
     print(f"WARN: Chrome holds an installed update; a relaunch frees ~{f.get('chrome_pending_relaunch_gb', 0):.1f}GB")
 if issues == 0:
     wk = week.get("free")
