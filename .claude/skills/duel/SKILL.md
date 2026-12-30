@@ -247,7 +247,10 @@ full-information record of the one just played.
 
 Cards that the engine shows you from his hand (Trap Dustshoot, a reveal) render
 as `Name (revealed)` in his hand. The executor sends each card's location, and
-the CLI reads the confirm message from the live replay.
+the CLI reads the confirm message from the live replay. Counters come from the same
+place and show on the card: `Magical Citadel of Endymion (faceup) {FIELD} {13 Spell
+Counter}`. If the board prints `(no live replay for this duel ...)`, both are missing;
+do not read that as zero counters.
 
 **The bot stays seated after a duel, and the next duel can start at once.**
 A foreground poll stops when your turn ends, so it cannot see a rematch that
