@@ -11,7 +11,8 @@ NOTIFY = Path(__file__).resolve().parent.parent / "mist-voice" / "bin" / "mist-n
 
 
 def run(*args, sid=None, env=None):
-    e = {k: v for k, v in os.environ.items() if k not in ("MIST_CONSOLE_SESSION", "MIST_NOTIFY_CONTEXT", "MIST_NOTIFY_SOURCE")}
+    e = {k: v for k, v in os.environ.items()
+         if k not in ("MIST_CONSOLE_SESSION", "MIST_NOTIFY_CONTEXT", "MIST_NOTIFY_SOURCE", "MIST_NOTIFY_SOUND")}
     e["MIST_NOTIFY_JOB"] = ""           # no launchd lookup: a test run inside a job stays the same
     if sid:
         e["MIST_CONSOLE_SESSION"] = sid
@@ -98,3 +99,10 @@ def test_the_job_comes_from_the_environment_or_from_the_process_tree():
     tree = subprocess.run([str(NOTIFY.parent.parent.parent / "bin" / "discord-dm"), "--job"],
                           capture_output=True, text=True, env=e, check=True).stdout.strip()
     assert spec.get("job", "") == tree
+
+
+def test_the_environment_replaces_the_sound_argument():
+    assert run("Build failed", "TestFlight", "Basso")["sound"] == "Basso"
+    assert run("Build failed", "TestFlight", "Basso", env={"MIST_NOTIFY_SOUND": "none"})["sound"] == "none"
+    assert run("Build failed", env={"MIST_NOTIFY_SOUND": "none"})["sound"] == "none"
+    assert run("Build failed", "TestFlight", "Basso", env={"MIST_NOTIFY_SOUND": ""})["sound"] == "Basso"

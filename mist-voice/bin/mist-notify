@@ -10,6 +10,9 @@
 #
 # Positional args (all optional after the message):
 #   1 message   2 title (MIST)   3 sound (Purr; "none" = silent)   4 link
+# MIST_NOTIFY_SOUND in the environment replaces the sound argument. Child
+# processes get the variable too, so a Console chat that starts a watcher sets
+# MIST_NOTIFY_SOUND=none and the watcher's banners make no sound.
 # A banner click always lands in a MIST Console chat (Alex, 2026-09-30):
 #   - fired from inside a Console chat ($MIST_CONSOLE_SESSION set): that chat,
 #     because it already holds the context ("console:<sid>");
@@ -112,6 +115,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$MSG" ] || { echo 'usage: mist-notify "message" [title] [sound] [link] [--flags]' >&2; exit 2; }
+[ -z "${MIST_NOTIFY_SOUND:-}" ] || SOUND="$MIST_NOTIFY_SOUND"
 
 # Routing (see the header). Every shell a Console chat spawns carries
 # $MIST_CONSOLE_SESSION, so from inside a chat the click lands there. Headless
