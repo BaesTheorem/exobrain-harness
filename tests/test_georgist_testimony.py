@@ -780,6 +780,27 @@ def test_the_items_of_one_hearing_stay_together():
     assert re.findall(r"\*\*(Today|Tomorrow): |\[(26090\d)\]\(", text) == [("Today", ""), ("", "260903"), ("Tomorrow", ""), ("", "260900"), ("", "260902"), ("Tomorrow", ""), ("", "260901")]
 
 
+def test_the_message_and_the_note_give_the_ask_of_the_letter():
+    items, day = hearing(ask="Set a new date.", summary="A fee."), date(2027, 1, 1)
+    it = items["260900"]
+
+    def seen() -> tuple[str, str, str]:
+        text = vault.block(it)
+        above, _, below = text.partition("### What it does")
+        return told(digest.reminders(items, {}, day), items, day), above, below
+
+    message, above, below = seen()
+    assert "Ask: Set a new date." in message and "**What to ask for**: Set a new date." in above and "first idea" not in below
+    it["draft"] = {"text": "Hello,\n\nI support Ordinance 260900, and I ask for one change.\n\nPlease add a cap  to Section 2. Then vote yes.\n\nThank you!\n\n-Robin", "basis": ""}
+    message, above, below = seen()
+    assert "Draft ready. Ask: Please add a cap to Section 2. Then vote yes." in message and "new date" not in message + above
+    assert "**MIST's first idea for the ask**: Set a new date." in below
+    it["draft"] = {"text": "Hello,\n\nFees are good.\n\n-Robin", "basis": "", "mine": True}                    # the owner took the ask out of the text
+    assert "Ask: Set a new date." in seen()[0]
+    it["testified"] = True
+    assert "Ask: " not in seen()[0]
+
+
 def test_the_intro_starts_in_the_same_message_as_its_first_item(town, monkeypatch):
     store.save("items.json", hearing(day="2026-12-31"))
     out: list[list] = []

@@ -135,6 +135,9 @@ FAULTS = [
     ("news is lost when the message did not go out", CLI, '            p.state["news"] = left\n', '            p.state["news"] = []\n'),
     ("a sent message goes out again", CLI, '            p.state["news"] = left\n', "            pass\n"),
     ("a slot between two passes is silent", CLI, "    tell_owner(p, send)\n    if p.count", "    if p.count"),
+    ("the message gives the ask of the reading and not of the letter", DIGEST, "(ask := testimony.ask(it))", '(ask := it.get("ask"))'),
+    ("the message gives the first ask of the letter", LETTER, "for x in reversed(lines) if ASKS", "for x in lines if ASKS"),
+    ("the note gives a second ask above the letter", VAULT, "    if idea and not testimony.shown(it):", "    if idea:"),
     # --- the letter: when ---
     ("an item to watch gets a letter", LETTER, 'return "" if view == "watch" or over(it)', 'return "" if over(it)'),
     ("a letter asks for a vote that perhaps took place", LETTER, 'return "" if view == "watch" or over(it) and not it.get("my_position") else view', 'return "" if view == "watch" else view'),

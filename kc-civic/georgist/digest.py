@@ -136,8 +136,8 @@ def bullets(news: list[dict], items: dict[str, dict], today: date, brief: bool =
             state = testimony.status(it)
             if state and "draft" not in kinds and {"reminder", "hearing", "new"} & set(kinds):
                 said.append(f"{READY[state]}.")
-            if day and it.get("ask") and state != "sent":
-                said.append(cut(f"Ask: {it['ask']}", 190))
+            if day and state != "sent" and (ask := testimony.ask(it)):
+                said.append(cut(f"Ask: {ask}", 190))
             view = testimony.stance(it) or vault.position(it)            # an open comment page says "Comment" here, and not "Watch"
             text = f"• {title(it)}. {view.capitalize()}. {' '.join(said)}".strip()
         rows.append(((ORDER.index(kinds[0]), day, -weight(it), key), (heads, text, told)))

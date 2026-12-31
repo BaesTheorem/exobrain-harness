@@ -44,6 +44,8 @@ The letter is public record in your name, so three checks come before you see it
 
 A letter with a fault goes back two times at most. If a fault stays, the note shows it above the text, and the message says so. Read each letter before you send it, because the checks do not find each mistake.
 
+The letter can ask for something that the reading did not, for example when you already sent one on the file. The message thus gives the ask of the letter. The note keeps the ask of the reading in the part "Why".
+
 **Where it goes.** The tool reads the address on the agendas of the Council committees, the City Plan Commission and Port KC. A change there gets a line in the message. The other addresses come from the pages of each office:
 
 | Item | Address |

@@ -236,6 +236,12 @@ def shown(it: dict) -> bool:
     return bool(d and d.get("text") and (d.get("mine") or sent(it) or not it.get("closed") and stance(it)))
 
 
+def ask(it: dict) -> str:
+    """What the letter in the note asks for, else the ask of the reading. The two differ when the owner already sent the first one."""
+    lines = it["draft"]["text"].split("\n") if shown(it) else []
+    return next((squeeze(x) for x in reversed(lines) if ASKS.search(x)), it.get("ask") or "")
+
+
 def wanted(it: dict) -> bool:
     """This item needs a new text now."""
     if it.get("closed") or it.get("family") or not it.get("track", True) or not it.get("wants_note") or not stance(it) or it.get("testified") or it.get("filed"):

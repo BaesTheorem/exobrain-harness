@@ -325,8 +325,9 @@ def block(it: dict) -> str:
     view = f"{(it.get('position') or 'watch').capitalize()}"
     out.append(f"**MIST's view**: {view} ({it['confidence']} confidence)" if it.get("confidence")
                else f"**MIST's view**: {view} (from the title only)")
-    if it.get("ask") and not it.get("closed"):
-        out.append(f"**What to ask for**: {it['ask']}")
+    idea = it.get("ask") if not it.get("closed") else ""
+    if idea and not testimony.shown(it):
+        out.append(f"**What to ask for**: {idea}")
     if it.get("sent"):
         letters = ", ".join(f"[{a['name']}]({a['url']})" for a in it["sent"])
         out.append(f"**Your testimony on the file**: {letters}")
@@ -337,7 +338,8 @@ def block(it: dict) -> str:
     if it.get("summary"):
         out.append(f"### What it does\n{it['summary']}")
         out.append(f"### Who gets the land value\n{it.get('effect', '')}\n**At stake**: {it.get('at_stake', '')}")
-        out.append(f"### Why\n{it.get('why', '')}\n**Against this view**: {it.get('against', '')}\n**What would change it**: {it.get('would_change', '')}")
+        out.append(f"### Why\n{it.get('why', '')}\n**Against this view**: {it.get('against', '')}\n**What would change it**: {it.get('would_change', '')}"
+                   + (f"\n**MIST's first idea for the ask**: {idea}" if idea and testimony.shown(it) else ""))      # the letter above has its own ask
     else:
         out.append(f"### Why it is here\n{it.get('reason', '')}")
     if it.get("numbers"):
