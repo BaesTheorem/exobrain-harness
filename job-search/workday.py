@@ -364,6 +364,7 @@ def detail(board: dict, path: str) -> dict:
         "can_apply": info.get("canApply"),
         "posted": info.get("posted"),
         "url": info.get("externalUrl", ""),
+        "company": (d.get("hiringOrganization") or {}).get("name") or "",
         "lo": lo, "hi": hi, "basis": basis,
         "jd_chars": len(text),
     }

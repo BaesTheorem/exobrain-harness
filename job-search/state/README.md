@@ -58,3 +58,11 @@ only a city, and other names for an employer. `nearby/boards.json` has the Workd
 of employers that the other sources do not have, with the address of each location name.
 Their shapes are in `../nearby-sites.example.json` and `../nearby-boards.example.json`.
 Without the two tables the lane operates, and more rows go to the maybe file.
+
+`workday_wide.py` keeps three files here. `workday-wide.json` holds the copy of the public board
+list, the last read date and the in-lane req ids of each board, the queue of rows for the daily
+scan, and the hold after challenge pages. It rebuilds itself: after a fresh clone the rotation
+starts at the first board, and the first cycle takes 14 days. `workday-wide.lock` stops a second
+poll at the same time. `recall.jsonl` has one line per in-lane posting that was older than 7 days
+when the lane first saw it, with `tracked` true or false. `runlog.py yield` reads it. It is a
+measurement record, and it is not rebuildable.

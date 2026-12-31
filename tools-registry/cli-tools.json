@@ -1867,6 +1867,14 @@
     "notes": "Workday-direct job discovery lane. Polls each tenant CXS API, diffs vs snapshot, gates all 4 gates mechanically (comp parsed from JD, canApply verified). --add pins a filtered board URL. Sibling of ats-watchlist.py (Greenhouse/Lever/Ashby)."
   },
   {
+    "name": "workday_wide.py (job-search wide Workday lane)",
+    "command": "python3 job-search/workday_wide.py show | status | poll [--boards N] [--no-save]",
+    "repo_dir": "job-search",
+    "source": "built",
+    "added": "2026-12-30",
+    "notes": "poll is the launchd job com.exobrain.workday-wide: 1 request per second, a 14-day cycle, at most 12 detail requests per board per read, a checkpoint every 25 boards, one poll at a time (lock file). State is in job-search/state/workday-wide.json (gitignored). Challenge pages stop the run and start a hold of 3, 6, 12, then 24 days; nothing works around them. show prints at most 6 rows (--max N) and sends no request. --no-save makes a test run that writes nothing."
+  },
+  {
     "name": "world-goldfish",
     "command": "goldfish/world_goldfish.py DECK.txt [-n N]",
     "repo_dir": "/Users/alexhedtke/Documents/duelbot",

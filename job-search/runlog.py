@@ -380,8 +380,9 @@ def report(days: int) -> None:
         print(f"  {'window':22}{'postings':>10}{'tracked':>10}{'recall':>8}")
         for label, k in ((f"last {days} days", "window"), ("all time", "all")):
             print(f"  {label:22}{rc[k][0]:>10}{rc[k][1]:>10}{pct(rc[k][1], rc[k][0]):>8}")
-        print("  The sample holds Workday employers only, and only postings that stayed open, so the")
-        print("  real recall is lower than this figure.")
+        print("  Two limits. The sample holds Workday employers only, and only postings that stayed")
+        print("  open, which raises the figure. A posting that a lane showed and the scan dropped with")
+        print("  no note and no ledger row counts as missed, which lowers it.")
 
 
 def main() -> int:
