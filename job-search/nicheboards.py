@@ -22,6 +22,11 @@ path, verified live 2026-08-14:
 
 RemoteRocketship stays out: Cloudflare-blocked to curl, browser-only.
 
+Himalayas is off by default from 2026-12-30. Its postings took 95 JD reads
+that gave 1 application, and `runlog.py yield` marks the source LOW (the 95%
+interval of its applications per read is wholly below the rate of the other
+sources). `--with-himalayas` runs it for a manual search.
+
 Division of labor matches hiringcafe.py: this script gates mechanically and
 prints survivors/leads; the calling session dedups against the tracker and
 verifies on the employer ATS before writing listing notes.
@@ -315,6 +320,8 @@ def main():
     ap.add_argument("queries", nargs="+")
     ap.add_argument("--days", type=int, default=3, help="max posting age")
     ap.add_argument("--show-declines", action="store_true")
+    ap.add_argument("--with-himalayas", action="store_true",
+                    help="also search Himalayas (off by default, see the module text)")
     args = ap.parse_args()
 
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=args.days)
@@ -335,7 +342,9 @@ def main():
 
     # Himalayas: one search per query angle, US only, newest first
     signal.signal(signal.SIGALRM, _deadline)
-    for q in args.queries:
+    if not args.with_himalayas:
+        print("== himalayas OFF since 2026-12-30 (low yield); --with-himalayas runs it")
+    for q in args.queries if args.with_himalayas else []:
         try:
             rows, truncated, gaps = himalayas(q, cutoff)
         except FETCH_ERRORS as e:

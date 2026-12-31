@@ -153,3 +153,22 @@ def test_himalayas_stops_at_the_cutoff(monkeypatch):
     monkeypatch.setattr(nb.time, "sleep", lambda s: None)
     rows, truncated, gaps = nb.himalayas("x", now - dt.timedelta(days=3))
     assert len(rows) == 5 and not truncated and gaps == []
+
+
+def run_main(monkeypatch, capsys, *flags):
+    searched = []
+    monkeypatch.setattr(nb, "himalayas", lambda q, cutoff: searched.append(q) or ([], False, []))
+    monkeypatch.setattr(nb, "remotive", lambda q, cutoff: [])
+    monkeypatch.setattr(nb, "weworkremotely", lambda cutoff: [])
+    monkeypatch.setattr(nb, "builtin", lambda q: [])
+    monkeypatch.setattr("sys.argv", ["nicheboards.py", "IT analyst", *flags])
+    nb.main()
+    return searched, capsys.readouterr().out
+
+
+def test_himalayas_is_off_unless_the_flag_asks_for_it(monkeypatch, capsys):
+    searched, out = run_main(monkeypatch, capsys)
+    assert searched == [] and "== himalayas OFF since 2026-12-30" in out
+    assert "== remotive" in out and "== builtin" in out  # the other boards still run
+    searched, out = run_main(monkeypatch, capsys, "--with-himalayas")
+    assert searched == ["IT analyst"] and "himalayas OFF" not in out

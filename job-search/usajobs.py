@@ -26,6 +26,12 @@ Two passes per query (Alex standing instruction 2026-08-14):
 Other gates match the rest of the pipeline: full-time schedule, comp band rule
 after annualizing per-hour rates, title pre-filter.
 
+Grade rule (2026-12-30): a General Schedule posting whose lowest grade is above
+GS-12 is dropped before the JD read, and the run prints how many. One year at
+the next lower grade is a qualification that an agency cannot waive. Of the 92
+postings from this lane that had a JD read by that date, 51 started at GS-13 or
+higher, and all 51 failed, 39 of them on that qualification.
+
 Usage:
     python3 usajobs.py "IT specialist" "security analyst" --days 7
     python3 usajobs.py --control 887688300 887667200   # full record per posting
@@ -49,6 +55,8 @@ COMP_FLOOR = comp_floor()      # standard remote floor, from the harness .env
 ONSITE_FLOOR = onsite_floor()  # any office requirement at all triggers this, binary
 LOCAL_LOCATION = "Kansas City, Missouri"
 LOCAL_RADIUS_MILES = 30
+MAX_LOW_GRADE = 12              # see "Grade rule" in the module text
+GS_PLANS = {"GS", "GG", "GM"}   # pay plans that use the General Schedule grades
 
 ENV_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
 
@@ -142,6 +150,16 @@ def annual_band(remuneration):
     return lo, hi
 
 
+def low_grade(d):
+    """Lowest General Schedule grade of a posting. None for another pay plan
+    (a pay band has its own numbers) and when the record has no grade."""
+    plans = {str(g.get("Code", "")).upper() for g in d.get("JobGrade") or []}
+    if not plans or not plans <= GS_PLANS:
+        return None
+    low = str(((d.get("UserArea") or {}).get("Details") or {}).get("LowGrade", "")).strip()
+    return int(low) if low.isdigit() else None
+
+
 def gate(d, floor):
     # PositionSchedule Name often carries tour-of-duty prose ("Monday-Friday
     # 8:00am...") or is empty; the Code is the reliable field (1 = full-time).
@@ -190,6 +208,7 @@ def main():
              f"{ONSITE_FLOOR:,}", args.days))
 
     seen, survivors = set(), []
+    over_grade = 0
     passes = [("remote", False, COMP_FLOOR), ("LOCAL", True, ONSITE_FLOOR)]
     for q in args.queries:
         for pass_name, local, floor in passes:
@@ -208,6 +227,9 @@ def main():
                 if jid in seen or DROP.search(title) or not KEEP.search(title):
                     continue
                 seen.add(jid)
+                if (low_grade(desc) or 0) > MAX_LOW_GRADE:
+                    over_grade += 1
+                    continue
                 ok, note = gate(desc, floor)
                 if not ok:
                     continue
@@ -219,6 +241,8 @@ def main():
                                   desc.get("PositionURI", ""), note))
 
     print("\n%d survivor(s) of %d unique postings" % (len(survivors), len(seen)))
+    if over_grade:
+        print("~ GRADE RULE: %d in-lane posting(s) left out, lowest grade above GS-%d" % (over_grade, MAX_LOW_GRADE))
     for pass_name, title, org, lo, hi, close, loc, url, note in survivors:
         print("-" * 72)
         print("[%s] %s @ %s%s"
