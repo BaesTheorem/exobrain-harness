@@ -9,12 +9,15 @@ interpreter (same sys.executable, sys.prefix, sys.path) under the new name.
     procname make <name> <interpreter>   build or rebuild one shim, print its path
     procname list                        shims and their targets
     procname verify                      check each shim against its target
-    procname rebuild                     rebuild every shim (after a Python upgrade)
+    procname rebuild                     rebuild every shim (after a Python upgrade);
+                                         one failure does not stop the others
     procname remove <name>
 
 INVARIANTS:
 - A shim reports the same sys.version, sys.prefix and sys.path as its target.
   `verify` checks this, and exits 1 on any drift.
+- An entry whose shim and target are both gone is a retired app: `verify` and
+  `rebuild` drop it. If only the target is gone, a daemon can still need it: FAIL.
 - Names stay at 15 characters or less (MAXCOMLEN), so no tool cuts them short.
 """
 
@@ -90,13 +93,38 @@ def build(name: str, target: str) -> Path:
 
 
 def state(exe: str) -> list[object]:
-    r = subprocess.run([exe, "-c", STATE], capture_output=True, text=True, timeout=60)
+    try:
+        r = subprocess.run([exe, "-c", STATE], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return ["error", str(e)]
     if r.returncode:
         return ["error", r.stderr.strip()[-300:]]
     return json.loads(r.stdout)
 
 
+def prune() -> None:
+    m = load()
+    # lexists: a dangling symlink still counts as a shim that is present
+    gone = [n for n, e in sorted(m.items()) if not os.path.lexists(OUT / n) and not os.path.exists(e["target"])]
+    for name in gone:
+        print(f"GONE {name}: shim and target are both removed, entry dropped")
+        del m[name]
+    if gone:
+        save(m)
+
+
+def rebuild() -> int:
+    prune()
+    for name, ent in sorted(load().items()):
+        try:
+            print(build(name, ent["target"]))
+        except (SystemExit, OSError, ValueError, subprocess.SubprocessError) as e:
+            print(f"FAIL {name}: {e}")
+    return verify()
+
+
 def verify() -> int:
+    prune()
     bad = 0
     for name, ent in sorted(load().items()):
         shim, target = str(OUT / name), ent["target"]
@@ -137,9 +165,7 @@ def main() -> int:
     elif a.cmd == "verify":
         return verify()
     elif a.cmd == "rebuild":
-        for name, ent in sorted(load().items()):
-            print(build(name, ent["target"]))
-        return verify()
+        return rebuild()
     elif a.cmd == "remove":
         m = load()
         m.pop(a.name, None)

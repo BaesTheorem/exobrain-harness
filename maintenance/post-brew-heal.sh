@@ -166,7 +166,9 @@ if ! "$HARNESS/bin/procname" verify >/dev/null 2>&1; then
   if out=$("$HARNESS/bin/procname" rebuild 2>&1); then
     healed+=("procname shims rebuilt")
   else
-    echo "$out"; broken+=("procname shims: run bin/procname verify")
+    echo "$out"
+    names=$(printf '%s\n' "$out" | sed -n 's/^FAIL \([^:]*\):.*/\1/p' | sort -u | paste -sd, -)
+    broken+=("procname shims (${names:-see log}): run bin/procname verify")
   fi
 fi
 

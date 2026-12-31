@@ -30,6 +30,10 @@ characters (MAXCOMLEN).
   the original interpreter. The daemon starts, but under the old name.
   `maintenance/post-brew-heal.sh` runs `procname verify` after each Homebrew
   change and rebuilds the shims when they drift.
+- When an app is retired, its shim and its interpreter are both gone. `verify`
+  and `rebuild` then drop the manifest entry. If only the interpreter is gone,
+  the check fails and names the shim. One failure does not stop the rebuild of
+  the other shims.
 - A stub such as `/usr/bin/python3` (xcrun) execs the real interpreter. `make`
   thus uses the interpreter's own `sys.executable` as the target.
 - A rebuilt shim applies at the next start of the daemon.
