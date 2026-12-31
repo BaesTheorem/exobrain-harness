@@ -83,6 +83,7 @@ def main():
             f"source: {yaml_str(ev.get('source'))}",
             f"streetcar: {str(is_streetcar(ev)).lower()}",
             f"favorite_artist: {str(fav).lower()}",
+            f"georgist: {str(ev.get('lane') == 'georgist').lower()}",
             f"url: {yaml_str(ev.get('url'))}",
             f"ticket_url: {yaml_str(ev.get('ticketUrl'))}",
             f"first_seen: {yaml_str(ev.get('firstSeen'))}",

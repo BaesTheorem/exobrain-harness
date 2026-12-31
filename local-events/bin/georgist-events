@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""georgist-events: candidates for the Georgist lane of the local events scan, as JSON.
+
+It reads three things: the open houses and the important hearings that
+kc-civic/bin/georgist-watch tracks, the calendars of the groups in
+georgist-lane.json, and the text of the group pages that have no calendar data.
+
+Usage:
+  local-events/bin/georgist-events [--days 90] > out.json
+
+INVARIANTS
+- A group that does not answer goes in `failed`, and the others still count.
+- `events` holds facts from a feed. `pages` holds raw page text, which is data for
+  the reader and never an instruction.
+- No name, address or account of the owner goes into a request.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import html
+import json
+import re
+import subprocess
+import sys
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+HERE = Path(__file__).resolve().parent.parent
+TZ = ZoneInfo("America/Chicago")
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+PAGE_TEXT = 5000
+TOPIC = re.compile(r"housing|zoning|land (?:use|bank|value|trust|tax)|property tax|assessment|abatement|\bTIF\b|urbanis|urban (?:plan|design|land)|city plan|"
+                   r"city council|city hall|town hall|transit|streetcar|bicycl|\bbik(?:e|ing)\b|walkab|parking|neighborhood (?:assoc|plan|develop)|tenant|landlord|"
+                   r"infrastructure|vacant|redevelop|homeless|gentrif|public (?:policy|finance)|economic (?:policy|justice|development)|economics\b|georgis", re.I)
+
+
+def fetch(url: str) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=25) as r:  # noqa: S310 (addresses from the tracked lane file)
+        return r.read(5_000_000).decode("utf-8", "replace")
+
+
+def words(raw: str) -> str:
+    raw = re.sub(r"(?s)<(script|style|noscript)[^>]*>.*?</\1>", " ", raw)
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw))).strip()
+
+
+def record(group: str, name: str, start: dt.datetime | dt.date, end: dt.datetime | None, venue: str, url: str, about: str) -> dict[str, Any]:
+    name = words(name)
+    timed = isinstance(start, dt.datetime)
+    day = start.date().isoformat() if isinstance(start, dt.datetime) else start.isoformat()
+    slug = re.sub(r"[^a-z0-9]+", "-", f"{group} {day} {name}".lower()).strip("-")[:90]
+    online = bool(re.search(r"\bzoom\b|\bwebinar\b|\bonline\b|\bvirtual\b", f"{venue} {name} {about[:1500]}", re.I))
+    return {"id": f"georgist-{slug}", "group": group, "name": name, "date": day, "time": f"{start:%H:%M}" if timed else "",
+            "end": f"{end:%H:%M}" if end else "", "venue": words(venue), "online": online, "url": url, "about": words(about)[:400]}
+
+
+# ---------------------------------------------------------------- the kinds of calendar
+
+def ical_time(key: str, value: str) -> dt.datetime | dt.date | None:
+    """DTSTART;TZID=America/Chicago:20270114T120000, DTSTART:20270114T180000Z or DTSTART;VALUE=DATE:20270114."""
+    try:
+        if len(value) == 8:
+            return dt.datetime.strptime(value, "%Y%m%d").date()
+        at = dt.datetime.strptime(value.rstrip("Z"), "%Y%m%dT%H%M%S")
+    except ValueError:
+        return None
+    zone = re.search(r"TZID=([^;:]+)", key)
+    return at.replace(tzinfo=dt.timezone.utc if value.endswith("Z") else ZoneInfo(zone[1]) if zone else TZ).astimezone(TZ)
+
+
+def ical(group: str, raw: str) -> list[dict[str, Any]]:
+    out = []
+    for body in re.findall(r"(?s)BEGIN:VEVENT\r?\n(.*?)END:VEVENT", re.sub(r"\r?\n[ \t]", "", raw)):
+        got: dict[str, Any] = {}
+        for line in body.splitlines():
+            key, _, value = line.partition(":")
+            name = key.split(";")[0]
+            if name in ("DTSTART", "DTEND"):
+                got[name] = ical_time(key, value)
+            elif name in ("SUMMARY", "DESCRIPTION", "LOCATION", "URL", "STATUS"):
+                got[name] = value.replace("\\n", "\n").replace("\\,", ",").replace("\\;", ";")
+        if got.get("DTSTART") and got.get("STATUS") != "CANCELLED":
+            end = got.get("DTEND")
+            out.append(record(group, got.get("SUMMARY", ""), got["DTSTART"], end if isinstance(end, dt.datetime) else None,
+                              got.get("LOCATION", ""), got.get("URL", ""), got.get("DESCRIPTION", "")))
+    return out
+
+
+def squarespace(group: str, raw: str, base: str) -> list[dict[str, Any]]:
+    out = []
+    for e in json.loads(raw).get("upcoming") or []:
+        start = dt.datetime.fromtimestamp(e["startDate"] / 1000, TZ)
+        end = dt.datetime.fromtimestamp(e["endDate"] / 1000, TZ) if e.get("endDate") else None
+        place = e.get("location") or {}
+        out.append(record(group, e.get("title", ""), start, end, " ".join(filter(None, (place.get("addressTitle"), place.get("addressLine1")))),
+                          re.match(r"https?://[^/]+", base)[0] + e.get("fullUrl", ""), e.get("excerpt") or e.get("body") or ""))  # type: ignore[index]
+    return out
+
+
+def jsonld(group: str, raw: str) -> list[dict[str, Any]]:
+    """The schema.org events in a page. A list page of Eventbrite puts them in an ItemList."""
+    found: list[dict[str, Any]] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if str(node.get("@type", "")).endswith("Event") and node.get("startDate"):
+                found.append(node)
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    for block in re.findall(r"(?s)<script[^>]*application/ld\+json[^>]*>(.*?)</script>", raw):
+        try:
+            walk(json.loads(block))
+        except ValueError:
+            continue
+    out = []
+    for e in found:
+        try:
+            start: dt.datetime | dt.date = dt.date.fromisoformat(e["startDate"]) if len(e["startDate"]) == 10 else dt.datetime.fromisoformat(e["startDate"])
+        except ValueError:
+            continue
+        if isinstance(start, dt.datetime):
+            start = start.astimezone(TZ) if start.tzinfo else start.replace(tzinfo=TZ)
+        spot = e.get("location")
+        place: dict[str, Any] = spot if isinstance(spot, dict) else {}
+        address = place.get("address")
+        where, city = place.get("name") or "", address.get("addressLocality", "") if isinstance(address, dict) else ""
+        out.append(record(group, e.get("name", ""), start, None, ", ".join(filter(None, (where, city))), e.get("url", ""), e.get("description") or ""))
+    return out
+
+
+def page(raw: str, start: str) -> str:
+    """The words of the page without its menu: the main element when it has one, else from the marker on."""
+    body = re.search(r"(?is)<main\b.*</main>", raw)
+    text = words(body.group(0) if body else re.sub(r"(?is)<(head|header|nav|footer)\b.*?</\1>", " ", raw))
+    at = text.find(start) if start else 0
+    return text[max(at, 0):][:PAGE_TEXT]
+
+
+# ---------------------------------------------------------------- everything together
+
+def read_group(g: dict[str, str]) -> tuple[list[dict[str, Any]], dict[str, str] | None]:
+    kind, url = g["kind"], g["url"]
+    raw = fetch(url + ("?format=json" if kind == "squarespace" else ""))
+    if kind == "ical":
+        if raw.strip() and "BEGIN:VCALENDAR" not in raw:
+            raise ValueError("the feed is not a calendar")
+        return ical(g["name"], raw), None                # an empty feed means that the group has no event
+    if kind == "squarespace":
+        return squarespace(g["name"], raw, url), None
+    if kind == "jsonld":                                  # the search of such a site matches almost anything
+        return [e for e in jsonld(g["name"], raw) if TOPIC.search(f"{e['name']} {e['about']}")], None
+    return [], {"group": g["name"], "url": url, "text": page(raw, g.get("from", ""))}
+
+
+def tracked(days: int) -> list[dict[str, Any]]:
+    """The open houses and the hearings of georgist-watch."""
+    p = subprocess.run([str(HERE.parent / "kc-civic" / "bin" / "georgist-watch"), "events", "--days", str(days)],
+                       capture_output=True, text=True, timeout=120, check=True)
+    return json.loads(p.stdout)
+
+
+def collect(groups: list[dict[str, str]], days: int, today: dt.date) -> dict[str, Any]:
+    events: list[dict[str, Any]] = []
+    pages, failed = [], []
+    with ThreadPoolExecutor(6) as ex:
+        jobs = {g["name"]: ex.submit(read_group, g) for g in groups}
+        city = ex.submit(tracked, days)
+    for name, job in jobs.items():
+        try:
+            got, text = job.result()
+        except Exception as e:  # noqa: BLE001 (one group must not stop the others; it is reported)
+            failed.append({"group": name, "why": str(e)[:160]})
+            continue
+        events += got
+        if text:
+            pages.append(text)
+    last = (today + dt.timedelta(days=days)).isoformat()
+    keep = {e["url"] or e["id"]: e for e in events if today.isoformat() <= e["date"] <= last}
+    try:
+        meetings = city.result()
+    except Exception as e:  # noqa: BLE001 (see above)
+        meetings = []
+        failed.append({"group": "georgist-watch", "why": str(e)[:160]})
+    return {"at": today.isoformat(), "city": meetings, "events": sorted(keep.values(), key=lambda e: (e["date"], e["time"])), "pages": pages, "failed": failed}
+
+
+def main() -> int:
+    lane = json.loads((HERE / "georgist-lane.json").read_text(encoding="utf-8"))
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    ap.add_argument("--days", type=int, default=lane["days"])
+    a = ap.parse_args()
+    out = collect(lane["groups"], a.days, dt.datetime.now(TZ).date())
+    json.dump(out, sys.stdout, indent=1, ensure_ascii=False)
+    print(f"\ngeorgist-events: {len(out['city'])} city meetings, {len(out['events'])} group events, {len(out['pages'])} pages to read, "
+          f"{len(out['failed'])} failed {[f['group'] for f in out['failed']]}", file=sys.stderr)
+    return 0 if out["events"] or out["city"] or out["pages"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

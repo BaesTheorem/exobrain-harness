@@ -1,0 +1,22 @@
+{
+  "about": "The Georgist lane of the local events scan: land use, housing, transit, property tax and city incentives. bin/georgist-events reads the groups. The scan reads the rest.",
+  "days": 90,
+  "cap": 5,
+  "topics": ["land use", "zoning", "housing supply", "land value tax", "property tax and assessment", "tax abatement and TIF", "vacant lots and the Land Bank",
+             "parking rules", "transit, walking and bicycle projects", "urbanism", "stadium and downtown deals", "political economy"],
+  "meetup": ["urban planning", "housing policy", "economics"],
+  "groups": [
+    {"name": "BikeWalkKC", "kind": "ical", "url": "https://bikewalkkc.org/events/?ical=1"},
+    {"name": "KC Regional Transit Alliance", "kind": "ical", "url": "https://kcrta.org/events/?ical=1"},
+    {"name": "Kansas City Design Center", "kind": "squarespace", "url": "https://www.kcdesigncenter.org/events"},
+    {"name": "Eventbrite, urban planning", "kind": "jsonld", "url": "https://www.eventbrite.com/d/mo--kansas-city/urban-planning/"},
+    {"name": "Eventbrite, affordable housing", "kind": "jsonld", "url": "https://www.eventbrite.com/d/mo--kansas-city/affordable-housing/"},
+    {"name": "Kansas City Public Library, Making a Great City", "kind": "page", "url": "https://kclibrary.org/series/magc", "from": "Making a Great City"},
+    {"name": "Downtown Council", "kind": "page", "url": "https://www.downtownkc.org/events/", "from": "Upcoming Events"},
+    {"name": "KC Streetcar, news with its public meetings", "kind": "page", "url": "https://kcstreetcar.org/news-events/media/", "from": "For media questions"},
+    {"name": "Mid-America Regional Council", "kind": "page", "url": "https://marc.org/training-and-events", "from": "Event Date Apply"},
+    {"name": "AIA Kansas City", "kind": "page", "url": "https://www.aiakc.org/", "from": "Upcoming Events"},
+    {"name": "Show-Me Institute", "kind": "page", "url": "https://showmeinstitute.org/events/", "from": "Events"},
+    {"name": "Henry George School (online)", "kind": "page", "url": "https://www.hgsss.org/events/", "from": "Archives: Events"}
+  ]
+}
