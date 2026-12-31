@@ -4,6 +4,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "kc-civic"))
 
 from kccivic import edc, legistar  # noqa: E402
@@ -49,6 +51,13 @@ def test_legistar_join_link_and_cancel():
     m = legistar.to_meeting(ev, {"short": "City Council", "tier": "core", "minutes": 150})
     assert m.join_link == "https://us02web.zoom.us/j/845" and m.cancelled and m.title().startswith("CANCELLED")
     assert (m.end - m.start).seconds == 150 * 60
+
+
+@pytest.mark.parametrize(("field", "words"), [
+    ("EventAgendaStatusName", "Canceled"), ("EventLocation", "CANCELLED"), ("EventComment", "This session is cancelled."), ("EventTime", "Cancelled")])
+def test_the_status_or_the_words_of_the_clerk_cancel_a_meeting(field, words):
+    ev = {"EventAgendaStatusName": "Final-Revised", "EventLocation": "26th Floor, Council Chamber", "EventComment": None, "EventTime": "9:00 AM"}
+    assert legistar.is_cancelled({**ev, field: words}) and not legistar.is_cancelled(ev)
 
 
 def test_holds_follow_nth_weekday_skip_dates_and_cutoff():

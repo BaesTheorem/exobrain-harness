@@ -20,6 +20,8 @@ BATCH_RUNNERS = [
     "job-search/nearby_fit.py",
     "kc-civic/run-sync.sh",
     "kc-civic/kccivic/prep.py",
+    "kc-civic/run-georgist.sh",
+    "kc-civic/georgist/judge.py",
     "kcurbex/kcurbexcli/cli.py",
     "salon-ramon/run-haircut-check.sh",
     "transcript-processing/run-process-supernote.sh",

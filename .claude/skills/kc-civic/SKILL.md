@@ -1,13 +1,13 @@
 ---
 name: kc-civic
-description: Kansas City, MO public meetings (City Council, its committees, City Plan Commission, Board of Zoning Adjustment, PIAC, Land Bank, Vision Zero, Multi-Modal Transportation, and the EDC-run TIF, PIEA and LCRA boards). Find what is coming up, analyze an agenda and form a citizen comment (public testimony, written testimony, draft remarks), send written testimony, find out what happened at a meeting, and maintain the kc-civic calendar sync. Use when Alex says "/kc-civic", "what's on the council agenda", "any city meetings this week", "should I testify", "help me write a public comment", "what should I say at", "analyze this agenda", "draft testimony", "send my testimony", "what happened at council", "how did the vote go", names one of those bodies or a KC ordinance number (six digits such as 260888), or asks to add a board to the civic calendar.
+description: Kansas City, MO public meetings (City Council, its committees, City Plan Commission, Board of Zoning Adjustment, PIAC, Land Bank, Vision Zero, Multi-Modal Transportation, and the EDC-run TIF, PIEA and LCRA boards). Find what is coming up, analyze an agenda and form a citizen comment (public testimony, written testimony, draft remarks), send written testimony, find out what happened at a meeting, maintain the kc-civic calendar sync, and work with KC Georgist Watch: the daily tracker of city business that changes land value (vacant lot fees, TIF and abatements, public land, zoning), its Obsidian base, and Alex's position on each item. Use when Alex says "/kc-civic", "georgist watch", "anything Georgist at City Hall", "what can I support or oppose this week", "track this ordinance", "stop tracking", "what is my position on", "land value tax in Kansas City", "TIF clock", "what's on the council agenda", "any city meetings this week", "should I testify", "help me write a public comment", "what should I say at", "analyze this agenda", "draft testimony", "send my testimony", "what happened at council", "how did the vote go", names one of those bodies or a KC ordinance number (six digits such as 260888), or asks to add a board to the civic calendar.
 ---
 
 # KC Civic
 
 The tool is `kc-civic/` in the harness: read `kc-civic/README.md` for the sources, the holds, and the launchd job. Commands in this skill run from the harness root.
 
-Data sources, in order of trust:
+Data sources, in order of trust. For business with a land, tax or incentive effect, look in KC Georgist Watch first (Mode 6), because it already holds the reading, the history and the next date.
 1. **Legistar Web API** `https://webapi.legistar.com/v1/kansascity` (no key). Parse with `json.loads(..., strict=False)`. Useful routes: `/events?$filter=...`, `/events/{id}/eventitems?AgendaNote=1&Attachments=1`, `/matters?$filter=MatterFile eq '260888'`, `/matters/{id}/texts/{textId}`, `/matters/{id}/attachments`, `/matters/{id}/histories`.
 2. **The prep notes** in `~/Exobrain/Areas/Contribution & Impact/KC Civic/Meeting Prep/`, one for each meeting, named `YYYY-MM-DD <Body>.md`.
 3. **The packets** in `kc-civic/data/packets/<date>-<key>/`: agenda text, every attachment as text, page snapshots.
@@ -70,8 +70,30 @@ This is the primary mode. The method is in `kc-civic/prep-prompt.md`. That file 
 - A body with a fixed cadence goes in `holds`. Measure the cadence from at least six months of Legistar history before you add a hold, and write the record into `pattern`.
 - After a config change, run `kc-civic/bin/kc-civic sync --dry-run --no-prep`, then the real sync. Commit and push.
 
+## Mode 6: KC Georgist Watch
+
+A daily job reads all city business and tracks the items that change who gets the value of land. The tool, its sources and its limits are in `kc-civic/georgist/README.md`. The base is `KC Georgist Watch.base` in the vault, and the notes are in `Areas/Contribution & Impact/KC Civic/Georgist Watch/`.
+
+```
+kc-civic/bin/georgist-watch list              # open items by date and weight
+kc-civic/bin/georgist-watch show 260498       # the full record: reading, quotes, history, votes, papers
+kc-civic/bin/georgist-watch add 260123        # track a Council file
+kc-civic/bin/georgist-watch drop 260123       # stop an item
+kc-civic/bin/georgist-watch status            # last good pass, cost, faults
+```
+
+- **"What can I act on?"** Run `list`. Give the items with a date in the next three weeks and a position of support, oppose or amend, by weight. Also give each comment period that ends in that time, whatever the position. For each one: the date and time, the position, the reason in one sentence, and the ask. Link the note.
+- **Alex states a position** ("I support that", "I am against the stadium plan"): write it in `my_position` of the note (`support`, `oppose`, `amend` or `watch`). It wins over MIST's view, and each change of the item then sends a message. Do not edit the block between the `georgist-watch` markers, because the next pass writes it again.
+- **Alex wants to testify:** the note has the ask, the quotes and the money. Continue with Mode 2, step 4. Check each number again at the source before he says it aloud, and do not use a number with the mark "not found in the papers".
+- **Before you tell Alex to go to a hearing:** read the "Next" and "Chance of a decision" lines of the note. A committee can hold a file, and it held most files that it had held five times before. The "Your notes" line links the testimony that he already sent.
+- **A wrong reading or a missed file:** correct `kc-civic/georgist-rubric.md`, not the one note. If a file is missing, run `add`, then find out why the sort left it out (`seen.json` has its answer).
+- **A view is MIST's analysis.** Say "MIST's view" until Alex sets `my_position`.
+- The TIF clock note shows what ordinance titles say. Give it as a question for the TIF Commission.
+- The events lane for land use groups is in the local-events skill, source 7.
+
 ## Maintenance
 
+- KC Georgist Watch: log `~/Library/Logs/exobrain/georgist-watch.log`, launchd label `com.exobrain.georgist-watch` (17:45, with two later slots that catch up). It is separate from the kc-civic job below and stays on.
 - Log: `~/Library/Logs/exobrain/kc-civic.log`. launchd label: `com.exobrain.kc-civic`.
 - Status (2026-11-16): unsubscribed. Alex stopped the job and removed the installed plist. Do not reinstall it. He will subscribe again through the Switchboard KC app. The repo copy of the plist stays for reference.
 - `NotAuthorized`: the calendar token in `kc-civic/secrets/` is missing. Run `kc-civic/bin/kc-civic auth-calendar`, then `--code '<redirected URL>'`. Alex has to click the consent link.

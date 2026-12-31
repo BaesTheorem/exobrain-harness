@@ -95,6 +95,8 @@ check_heading "evening wind-down (21:00, yesterday)" "$YDAY_NOTE" '^###+ *evenin
 check_fresh "session-memory notes (compaction hook + 23:00 consolidator)" 36 "$(ls -t "$SESSION_NOTES_DIR"/*.md 2>/dev/null | head -1)"
 check_fresh "job scan (09:00)" 26 "$EXOBRAIN_LOG_DIR"/job-scan-*.out
 check_fresh "backup (daily)" 30 "$EXOBRAIN_LOG_DIR/backup.log"
+# A pass after a gap finds all that it missed, so only a long gap has a cost.
+check_fresh "KC Georgist Watch (17:45 daily)" 80 "$SCRIPT_DIR/kc-civic/data/georgist/runs.jsonl"
 
 # City meetings on Common Lot and Switchboard KC. GitHub Actions sends them three
 # times a day (common-lot/.github/workflows/meetings.yml), so this reads the age

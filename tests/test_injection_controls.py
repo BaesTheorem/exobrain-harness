@@ -834,6 +834,8 @@ UNATTENDED_RUNNERS = [
     "expert-panel/panel.py",
     "kc-civic/run-sync.sh",
     "kc-civic/kccivic/prep.py",
+    "kc-civic/run-georgist.sh",
+    "kc-civic/georgist/judge.py",
     "mychart/com.exobrain.mychart-sync.plist",
 ]
 

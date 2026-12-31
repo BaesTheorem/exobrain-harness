@@ -1,5 +1,12 @@
 # kc-civic
 
+This directory holds two tools:
+
+- **kc-civic** (this file) puts public meetings on a calendar and writes a prep note for each one.
+- **georgist-watch** ([georgist/README.md](georgist/README.md)) reads all city business each day for its effect on land value, and keeps an Obsidian base of the items to support or oppose.
+
+They share the code that reads Legistar and the sites behind a Cloudflare challenge (`kccivic/`). Each one runs without the other.
+
 This tool syncs selected Kansas City, Missouri public meetings to Google Calendar. For each meeting in the next five days that has an agenda, it also writes a prep note: does the meeting take public comment, which agenda items are worth a remark, the research behind them, and a two-minute draft.
 
 ## Sources
@@ -61,6 +68,7 @@ Agenda text, attachments and web pages are third-party data. The prep run has no
 
 - `config.json`: the bodies, windows, and calendar color.
 - `prep-prompt.md`: the instructions for the prep run.
+- `georgist/`, `georgist-rubric.md`, `run-georgist.sh`, `bin/georgist-watch`: the second tool.
 - `data/` (gitignored): the state, the packets, and `lens.md`, which is the personal policy lens used to rank agenda items. See `data/README.md`.
 - `secrets/` (gitignored): the calendar token. See `secrets/README.md`.
 

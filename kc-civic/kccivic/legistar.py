@@ -20,26 +20,30 @@ BASE = "https://webapi.legistar.com/v1/kansascity"
 LINK_RE = re.compile(r"https?://[^\s<>\"']*(?:zoom\.us|teams\.microsoft\.com|teams\.live\.com)[^\s<>\"']*", re.I)
 
 
-def _get(path: str, params: dict | None = None) -> list | dict:
+# The API refuses (403) each User-Agent that contains a URL, so the project name stands alone.
+UA = "Mozilla/5.0 (compatible; exobrain-harness/1.0)"
+
+
+def fetch(path: str, params: dict | None = None) -> list | dict:
     url = BASE + path
     if params:
         url += "?" + urllib.parse.urlencode(params, safe="$'(),+ ")
     url = url.replace(" ", "+")
-    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "kc-civic/1.0"})
+    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": UA})
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.loads(r.read().decode("utf-8", "replace"), strict=False)
 
 
 def events_between(start: date, end: date) -> list[dict]:
     flt = f"EventDate ge datetime'{start.isoformat()}' and EventDate lt datetime'{end.isoformat()}'"
-    out = _get("/events", {"$filter": flt, "$orderby": "EventDate"})
+    out = fetch("/events", {"$filter": flt, "$orderby": "EventDate"})
     assert isinstance(out, list)
     return out
 
 
 def event(event_id: int) -> dict | None:
     try:
-        out = _get(f"/events/{event_id}")
+        out = fetch(f"/events/{event_id}")
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None
@@ -48,7 +52,7 @@ def event(event_id: int) -> dict | None:
 
 
 def event_items(event_id: int) -> list[dict]:
-    out = _get(f"/events/{event_id}/eventitems", {"AgendaNote": "1", "Attachments": "1"})
+    out = fetch(f"/events/{event_id}/eventitems", {"AgendaNote": "1", "Attachments": "1"})
     assert isinstance(out, list)
     return out
 
@@ -64,6 +68,12 @@ def parse_time(day: str, clock: str | None) -> tuple[datetime, bool]:
                 h += 12
             return d.replace(hour=h, minute=mi, tzinfo=TZ), True
     return d.replace(hour=9, tzinfo=TZ), False
+
+
+def is_cancelled(ev: dict) -> bool:
+    """The clerk sets the agenda status to "Canceled", or writes the word in the place, the comment or the time. Of the 13
+    meetings that the city cancelled in 2026, 5 had only the status and 3 had only the word."""
+    return "cancel" in " ".join(str(ev.get(k) or "") for k in ("EventAgendaStatusName", "EventLocation", "EventComment", "EventTime")).lower()
 
 
 def to_meeting(ev: dict, cfg: dict) -> Meeting:
@@ -86,7 +96,7 @@ def to_meeting(ev: dict, cfg: dict) -> Meeting:
         agenda_url=agenda,
         agenda_fingerprint=(ev.get("EventAgendaLastPublishedUTC") or "") if agenda else "",
         join_link=link.group(0).rstrip(".,);") if link else "",
-        cancelled="cancel" in blob.lower(),
+        cancelled=is_cancelled(ev),
         source_id=str(ev["EventId"]),
         extra={"comment": comment, "time_known": known, "pages": list(cfg.get("pages", []))},
     )

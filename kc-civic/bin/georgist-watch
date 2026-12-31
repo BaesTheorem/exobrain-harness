@@ -1,0 +1,11 @@
+#!/bin/bash
+# Launcher for the georgist-watch CLI (see georgist/cli.py).
+#
+# A wrapper because the repo path has a space in it, which a #! line cannot hold.
+# truststore: the city's map server sends an incomplete certificate chain, and
+# macOS can complete it where the Python of uv cannot.
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+UV="${UV:-$HOME/.local/bin/uv}"
+cd "$HERE"
+exec "$UV" run --no-project --quiet --python 3.12 --with patchright --with truststore python -m georgist.cli "$@"
