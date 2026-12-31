@@ -27,7 +27,7 @@ from typing import Any
 from kccivic import edc, walled
 from kccivic.model import TZ
 
-from . import papers
+from . import addresses, papers
 from .store import squeeze
 
 GIS = "https://mapd.kcmo.org/kcgis/rest/services"
@@ -48,6 +48,7 @@ BODIES = {"TIF": "TIF Commission", "LCRA": "LCRA board", "PIEA": "PIEA board", "
 WALLED_HOURS = 20
 FRESH_DAYS = 45      # a paper older than this is history, and the Council files tell it better
 EDC_READS = 6        # papers in one pass. The next pass takes the rest
+OFFICE_DAYS = 30     # the addresses of the Council members and of the staff of a plan are read again after so many days
 
 
 def layer(url: str, where: str = "1=1", fields: str = "*") -> list[dict]:
@@ -212,7 +213,7 @@ def walled_pass(state: dict, today: date) -> tuple[list[dict], list[str]]:
     found: list[dict] = []
     faults: list[str] = []
     with walled.browser_page(EDC_HOME) as pg:
-        for step in (_edc_feed, _edc_documents, _edc_uploads, _cpc_docket, _code_page):
+        for step in (_edc_feed, _edc_documents, _edc_uploads, _cpc_docket, _code_page, _offices):
             try:
                 # Each step adds a paper to `found` as soon as it has the text. A later
                 # fault in the same step then cannot drop a paper that is marked as seen.
@@ -283,9 +284,12 @@ def edc_papers(doc: dict[str, Any], url: str, text: str, posted: str, today: dat
 
 def _edc_documents(pg: Any, state: dict, today: date, found: list[dict]) -> None:
     """The papers on the agency pages that are new, or that changed under the same address."""
-    docs = edc_documents(json.loads(walled.page_fetch_text(pg, EDC_PAGES)), today.year)
+    pages = json.loads(walled.page_fetch_text(pg, EDC_PAGES))
+    docs = edc_documents(pages, today.year)
     if not docs:
         raise RuntimeError("the agency pages have no document, so their format changed")
+    offices = state.setdefault("addresses", {})
+    offices["edc"] = addresses.edc_staff(pages) or offices.get("edc", {})
     seen = state.setdefault("edc_docs", {})
     first = not seen
     live = [u for u, d in docs.items() if d["live"]]
@@ -352,10 +356,11 @@ def _cpc_docket(pg: Any, state: dict, today: date, found: list[dict]) -> None:
         raise RuntimeError("the City Plan Commission page has no docket link")
     if state.get("cpc", {}).get("url") == links[0]:
         return
-    day, cases = parse_docket(_paper(pg, links[0]))
+    text = _paper(pg, links[0])
+    day, cases = parse_docket(text)
     if not day or not cases:
         raise RuntimeError("the docket has no date or no case, so its format changed")
-    state["cpc"] = {"url": links[0], "date": day, "cases": cases}
+    state["cpc"] = {"url": links[0], "date": day, "cases": cases, "mail": addresses.in_agenda(text)}
 
 
 def _code_page(pg: Any, state: dict, today: date, found: list[dict]) -> None:
@@ -372,3 +377,25 @@ def _code_page(pg: Any, state: dict, today: date, found: list[dict]) -> None:
     state["code_page"] = mark
     found.append({"id": f"CODE88-{today.isoformat()}", "source": "zoning code page", "body": "City Planning and Development",
                   "date": today.isoformat(), "url": CODE_PAGE, "sources": {"Zoning code amendments in progress": text}})
+
+
+def _offices(pg: Any, state: dict, today: date, found: list[dict]) -> None:
+    """The addresses that hold a name: the Council members, and the staff of a plan. Only state.json gets them."""
+    offices = state.setdefault("addresses", {})
+    if offices.get("at", "") > (today - timedelta(days=OFFICE_DAYS)).isoformat():
+        return
+
+    _goto(pg, addresses.MEMBERS)
+
+    def get(url: str) -> str:
+        try:
+            return walled.page_fetch_text(pg, url)
+        except RuntimeError:                     # the city keeps links to pages that it removed
+            return ""
+
+    pages = [get(url) for url in addresses.member_pages(pg.content())]
+    members = {addresses.member_mail(addresses.page_title(p), addresses.staff_mail(p)) for p in pages} - {""}
+    if len(members) < 8:
+        raise RuntimeError(f"only {len(members)} pages of the Council members give an address, so their format changed")
+    projects = {name: addresses.staff_mail(get(url)) for name, url in addresses.PROJECTS.items()}
+    offices.update(members=sorted(members), projects=projects, at=today.isoformat())

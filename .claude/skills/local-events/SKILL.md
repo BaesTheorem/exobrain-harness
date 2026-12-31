@@ -273,6 +273,8 @@ After the scan completes (run from the harness root; every banner is clickable p
 mist-voice/bin/mist-notify "[N] new events found for the next 90 days" "Exobrain" Purr console
 ```
 
+**Discord**: one message through `bin/discord-dm` with the top 1-2 picks and with each new pick of the Georgist lane (name, date, link). Alex wants a ping for each Georgist update (2026-12-30), so do not leave one out.
+
 **Favorite artist alert** (urgent):
 ```bash
 mist-voice/bin/mist-notify "[Artist] is coming to KC on [date]!" "Exobrain URGENT" Basso "<ticket or venue URL>"

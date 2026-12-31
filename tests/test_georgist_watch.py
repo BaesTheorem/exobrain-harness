@@ -4,6 +4,7 @@ No test uses the network or a model. The model is a function that returns a fixe
 """
 
 import json
+import re
 import subprocess
 import sys
 from datetime import date, datetime
@@ -12,10 +13,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from conftest import load_script
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "kc-civic"))
 
-from georgist import boards, city, cli, digest, judge, papers, speak, store, tif, vault, watch, weekly  # noqa: E402
+from georgist import boards, city, cli, digest, judge, papers, speak, store, testimony, tif, vault, watch, weekly  # noqa: E402
 
 TODAY = date(2026, 12, 30)
 
@@ -25,13 +27,23 @@ def own_store(tmp_path, monkeypatch):
     monkeypatch.setenv("GEORGIST_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("GEORGIST_VAULT", str(tmp_path / "vault"))
     monkeypatch.setenv("GEORGIST_NOW", "2026-12-30T17:45:00")
+    (tmp_path / "speaker.md").write_text("name: Robin Example\nneighborhood: Test Heights\n\nA resident. Nothing else is approved.\n")
+    monkeypatch.setattr(testimony, "SPEAKER", tmp_path / "speaker.md")      # the real files are private, and no test reads them
+    for part in (judge, testimony):
+        monkeypatch.setattr(part, "LENS", tmp_path / "lens.md")
 
-    real = subprocess.run
+    def no_network(url: str, timeout: int = 90) -> bytes:
+        raise TimeoutError(f"a test has no network: {url}")
+
+    monkeypatch.setattr(papers, "download", no_network)
+    monkeypatch.setattr(papers, "WAITS", (0,))
+    framing = load_script("security/untrusted_frame.py")
 
     def frame_only(cmd: list[str], *a: Any, **k: Any) -> Any:
-        """The framing script is local text work. A banner, a DM or a model call from a test is a fault."""
+        """The framing is local text work, and the same code does it here with no new process. A banner, a DM or a model call from a test is a fault."""
         assert Path(cmd[0]).name == "mist-frame", f"a test tried to start {cmd}"
-        return real(cmd, *a, **k)
+        out = framing.preamble() if "--preamble" in cmd else framing.frame(k["input"], source=cmd[cmd.index("--source") + 1])
+        return SimpleNamespace(stdout=f"{out}\n", returncode=0)
 
     monkeypatch.setattr(subprocess, "run", frame_only)
     return tmp_path
@@ -375,10 +387,10 @@ def test_a_page_that_fails_does_not_lose_the_paper_before_it(monkeypatch):
 
     monkeypatch.setattr(boards.walled, "browser_page", page)
     monkeypatch.setattr(boards, "_edc_documents", agendas)
-    for name in ("_edc_feed", "_edc_uploads", "_cpc_docket"):
+    for name in ("_edc_feed", "_edc_uploads", "_cpc_docket", "_offices"):
         monkeypatch.setattr(boards, name, lambda *a: None)
     monkeypatch.setattr(boards, "_code_page", lambda pg, state, today, found: found.append({"id": "CODE"}))
-    for f in ("_edc_feed", "_edc_uploads", "_cpc_docket", "_code_page"):
+    for f in ("_edc_feed", "_edc_uploads", "_cpc_docket", "_offices", "_code_page"):
         getattr(boards, f).__name__ = f
     found, faults = boards.walled_pass({}, TODAY)
     assert [p["id"] for p in found] == ["EDC-1", "CODE"] and len(faults) == 1
@@ -432,14 +444,28 @@ class City:
         monkeypatch.setattr(weekly, "tif_clock", lambda p: None)
 
 
+def letter(prompt: str) -> str:
+    """The middle of a letter that passes each check, with the position that the prompt asks for."""
+    says = next(v for k, v in {"is SUPPORT": "I support", "is OPPOSE": "I oppose", "is AMEND": "I want one change in", "no vote yet": "I'm asking for one change in"}.items() if k in prompt)
+    key = re.search(r'"key": "(\S+?)"', prompt)
+    assert key
+    return (f"{says} the record {key.group(1)}, which sets a rule for idle lots. The memo says that the fee pays for the inspection of those lots.\n\n"
+            "An owner who holds a lot empty leaves the cost of it to everyone else. A fee gives that owner a reason to build or to sell, "
+            "and the money pays for the work that the lot makes.\n\nPlease vote with that in mind.")
+
+
 class Model:
-    """In scope by a table. A reading echoes the sort result."""
+    """In scope by a table. A reading echoes the sort result, a letter passes each check, and the second reader finds nothing."""
 
     def __init__(self, **weights: int) -> None:
-        self.weights, self.reads, self.sorts = weights, [], []
+        self.weights, self.reads, self.sorts, self.drafts = weights, [], [], []
 
     def __call__(self, system: str, prompt: str, schema: dict, **k: Any) -> tuple[dict, dict]:
-        import re
+        if schema is testimony.SCHEMA:
+            self.drafts += re.findall(r'"key": "(\S+?)"', prompt)[:1]
+            return {"text": letter(prompt), "numbers": []}, {}
+        if schema is testimony.CHECK_SCHEMA:
+            return {"faults": []}, {}
         if schema is judge.SORT_SCHEMA:
             keys = re.findall(r"^### (\S+)", prompt, re.M)
             self.sorts += keys
@@ -467,10 +493,10 @@ def go(monkeypatch: pytest.MonkeyPatch, model: Model, now: str = "2026-12-30T17:
     real = watch.Pass
     monkeypatch.setattr(cli.watch, "Pass", lambda **k: real(caller=model, **{**k, "log": lambda s: None}))
 
-    def fake_send(banner: str, text: str, today: date, dry: bool = False) -> bool:
+    def fake_send(banner: str, parts: list, today: date, dry: bool = False) -> list[dict]:
         if sent is not None:
-            sent.append((banner, text))
-        return ok
+            sent.append((banner, "\n".join(text for text, _ in parts)))
+        return [] if ok else [n for _, told in parts for n in told]
 
     monkeypatch.setattr(digest, "send", fake_send)
     code = cli.main(["run"])
@@ -685,14 +711,19 @@ def test_a_vote_closes_the_item_and_names_the_members(town, monkeypatch, own_sto
     assert "| Member A | 1 | 0 |" in table and "| Member C | 0 | 1 |" in table
 
 
-def test_small_changes_send_no_message(town, monkeypatch):
+def test_each_update_of_an_item_in_the_base_goes_out_and_no_other(town, monkeypatch, own_store):
+    """The owner's rule of 2026-12-30: a message for all updates. An item with no note is not in the base."""
     town.add("260900", "Rezoning a small lot", rows=[row("2026-12-10", "Council", "referred")])
+    town.add("260901", "Renaming a street", rows=[row("2026-12-10", "Council", "referred")])
     sent: list = []
-    go(monkeypatch, Model(k260900=2), sent=sent)
-    town.files[260900] = [{"name": "Map", "url": "https://a.example/m.pdf", "at": ""}]
+    go(monkeypatch, Model(k260900=2, k260901=1), sent=sent)
+    assert len(sent) == 1 and "Item 260900" in sent[0][1] and "Item 260901" not in sent[0][1]
+    for key in (260900, 260901):
+        town.files[key] = [{"name": "Map", "url": "https://a.example/m.pdf", "at": ""}]
     monkeypatch.setattr(papers, "read", lambda url: ("", "not readable"))
-    go(monkeypatch, Model(k260900=2), "2026-12-31T17:45:00", sent)
-    assert sent == [] and store.load("state.json", {})["news"] == []
+    go(monkeypatch, Model(k260900=2, k260901=1), "2026-12-31T17:45:00", sent)
+    assert len(sent) == 2 and "New paper on the file: Map." in sent[1][1] and "Item 260900" in sent[1][1] and "Item 260901" not in sent[1][1]
+    assert store.load("state.json", {})["news"] == []
 
 
 def test_letters_from_residents_are_counted_and_never_opened(town, monkeypatch, own_store):
@@ -707,6 +738,64 @@ def test_letters_from_residents_are_counted_and_never_opened(town, monkeypatch, 
     assert "Resident Q" not in note(own_store, "260900").read_text()
     assert "Resident Q" not in (own_store / "data" / "items.json").read_text()
     assert store.load("items.json", {})["260900"]["letters"] == 1
+
+
+@pytest.mark.parametrize(("name", "public"), [
+    ("Public Testimony - Resident Q", True), ("Public Testimoy Resident Q Supporting 260900", True), ("Public Speaker Cards 4.21.26", True),
+    ("Letter in Opporsition_Resident Q 2.23.26", True), ("260900_Test Group_Letter-of_support", True), ("Resident Q in support of Ord 260900", True),
+    ("Test Alliance Opposition for 260900", True), ("Test Group Support 260900", True), ("KCMO Ordinance 260900 Opposition Letter_TEST", True),
+    ("Petitions Pages 1-583 (06-08-26)", True), ("Protest Petition_1 Test St_Test Rezoning", True), ("Gmail - FW Test Committee", True),
+    ("Studio - City Council Letter 1.20.2026", True), ("Committee of Petitioners - Letter to mayor and Council", True),
+    ("Docket Memo - 260900", False), ("CPC Disposition Letter_260900", False), ("CPC Dispostion Letter_260900", False), ("Test Crossings CID - Petition", False),
+    ("Petition to Vacate_Test Alley", False), ("Attachment 5b - Letter to Commission counsel", False), ("Utility Comment Forms_Test Alley", False),
+    ("Supporting Documents for the plan", False), ("Certificate of Sufficiency - Committee of Petitioners", False),
+])
+def test_the_names_of_papers_from_the_public(name, public):
+    assert bool(papers.TESTIMONY.search(name)) == public
+
+
+def test_a_letter_with_only_a_name_on_it_goes_to_no_model(town, monkeypatch, own_store):
+    town.add("260900", "Setting a fee on idle lots", rows=[row("2026-12-10", "Council", "referred")])
+    memo, mail = "https://a.example/m.pdf", "https://a.example/q.pdf"
+    town.files[260900] = [{"name": "Docket Memo", "url": memo, "at": ""}, {"name": "Resident Q Parking Code- Ordinance 260900", "url": mail, "at": ""}]
+    papers.keep(memo, "The memo says that the fee pays for the inspections.")
+    papers.keep(mail, "Outlook\nFrom Resident Q\nTo Public Testimony <Public.Testimony@kcmo.org>\nI live at 1 Test Street.")
+    model = Model(k260900=4)
+    prompts: list[str] = []
+    go(monkeypatch, lambda system, prompt, schema, **k: prompts.append(prompt) or model(system, prompt, schema, **k))        # type: ignore[arg-type]
+    assert any("the fee pays for the inspections" in x for x in prompts) and not any("1 Test Street" in x for x in prompts)
+    assert papers.read(mail)[0] == "", "the text does not stay on the disk"
+
+
+def test_a_wider_rule_for_letters_is_not_news(town, monkeypatch, own_store):
+    """The papers of an older rule: one of them is a letter. The count changes with no message, and the item gets a reading without the letter."""
+    town.add("260900", "Setting a fee on idle lots", rows=[row("2026-12-10", "Council", "referred")])
+    town.files[260900] = [{"name": n, "url": f"https://a.example/{i}.pdf", "at": ""} for i, n in enumerate(["Docket Memo", "Public Testimony - Resident P", "Resident Q in support of Ord 260900"])]
+    papers.keep("https://a.example/0.pdf", "The memo says that the fee pays for the inspections.")
+    papers.keep("https://a.example/2.pdf", "Resident Q likes the fee, because the lot next door is empty.")
+    model, sent, prompts = Model(k260900=4), [], []
+
+    def caller(system: str, prompt: str, schema: dict, **k: Any) -> tuple[dict, dict]:
+        prompts.append(prompt)
+        return model(system, prompt, schema, **k)
+
+    with monkeypatch.context() as m:
+        m.setattr(papers, "TESTIMONY", re.compile("testimon", re.I))
+        go(monkeypatch, caller, sent=sent)                                                  # type: ignore[arg-type]
+    assert "Resident Q" in note(own_store, "260900").read_text() and any("the lot next door is empty" in x for x in prompts)
+    prompts.clear()
+    real = watch.Pass
+    with monkeypatch.context() as m:                                                        # a draft by hand, before the city data comes again
+        m.setattr(cli.watch, "Pass", lambda **k: real(caller=caller, **{**k, "log": lambda s: None}))
+        assert cli.main(["draft", "260900", "--again"]) == 0
+    assert any("the fee pays for the inspections" in x for x in prompts) and not any("the lot next door is empty" in x for x in prompts)
+    prompts.clear()
+    go(monkeypatch, caller, "2026-12-31T17:45:00", sent)                                    # type: ignore[arg-type]
+    assert len(model.reads) == 2 and not any("Resident Q" in x for x in prompts) and "public testimony" not in sent[-1][1]
+    assert "Resident Q" not in note(own_store, "260900").read_text() and store.load("items.json", {})["260900"]["letters"] == 2
+    town.files[260900].append({"name": "Public Testimony - Resident S", "url": "https://a.example/s.pdf", "at": ""})
+    go(monkeypatch, caller, "2027-01-01T17:45:00", sent)                                    # type: ignore[arg-type]
+    assert "1 new public testimony paper on the file." in sent[-1][1]
 
 
 # ---------------------------------------------------------------- planning cases and board papers over several runs
@@ -996,7 +1085,8 @@ def test_a_board_item_gets_a_date_then_hands_over_to_the_council(town, monkeypat
     model, sent = Board({"first": [("Test Mall plan", "")], "revised": [("Grand Test plan", ""), ("Test Mall plan", key)]}, same={"270020": key},
                         **{f"k{key}": 3, "kEDC-2027-01-13-TIF-2": 3, "k270020": 4}), []
     go(monkeypatch, model, "2026-12-30T17:45:00", sent)
-    assert f"**Item {key}** ([EDC board](<https://edc.example/a.pdf>)). Support. New tax growth" in sent[-1][1]
+    link = f"https://baestheorem.github.io/obsidian-open/#vault=Exobrain&file=EDC%20board%20Item%20{key}"
+    assert f"**[Item {key}](<{link}>)** ([EDC board](<https://edc.example/a.pdf>)). Support. New tax growth" in sent[-1][1]
     assert sent[-1][1].endswith("Next: Wed, Jan 13, 2027, 9:30 AM, TIF Commission.")
     reading = next(p for p in model.prompts if "one item of these papers" in p)
     assert '"Test Mall plan"' in reading and "Leave it out of every field" in reading
@@ -1176,6 +1266,7 @@ class Speak:
                        ("Draft map", "2026-11-09T00:00:00.000-06:00", "2027-02-01T00:00:00.000-06:00", "ideation")]
         self.events: list[tuple[str, str]] = []
         self.files = {"p1": ["Draft_Map_1.pdf"]}
+        self.form = [("select", "How often do you walk?"), ("multiline_text", "What is good here?"), ("multiline_text", "Any other comments?")]
         self.status = "published"
 
     def fetch(self, path: str) -> dict:
@@ -1193,6 +1284,8 @@ class Speak:
             return {"data": [{"id": f"p{n}", "attributes": {"title_multiloc": {"en": t}, "description_multiloc": {"en": f"<p>About {t}</p>"},
                                                             "start_at": a, "end_at": b, "participation_method": how}}
                              for n, (t, a, b, how) in enumerate(self.phases)]}
+        if path.endswith("/custom_fields"):
+            return {"data": [{"attributes": {"input_type": kind, "title_multiloc": {"en": name}}} for kind, name in self.form]}
         if path.endswith("/files"):
             return {"data": [{"attributes": {"file": {"url": f"https://city.example/{f}?Expires=1&Signature={len(path)}"}, "name": f}}
                              for f in self.files.get(path.split("/")[2], [])]}
@@ -1291,6 +1384,17 @@ def test_a_board_paper_on_a_comment_page_adds_a_paper_and_keeps_the_dates(site, 
     assert "SpeakEasy page" in last and "Draft_Map_2.pdf" in last and f"The text of {boards.CODE_PAGE}" in last
 
 
+def test_a_board_agenda_does_not_take_the_comment_date_of_a_page(site, monkeypatch):
+    page = "SE-0ac3c0"
+    monkeypatch.setattr(boards, "walled_pass", lambda state, today: ([board_paper("first")], []))
+    model = Board({"first": [("Places of tomorrow", page)]})
+    model.weights[f"k{page}"] = 4
+    go(monkeypatch, model, "2026-12-30T17:45:00")
+    items = store.load("items.json", {})
+    assert list(items) == [page] and items[page]["next"]["date"] == "2027-01-31" and items[page]["stage"] == speak.OPEN
+    assert any("On the agenda: Wed, Jan 13, 2027" in x["text"] for x in items[page]["log"])
+
+
 # ---------------------------------------------------------------- the owner
 
 def test_the_owner_keeps_position_text_and_callouts(town, monkeypatch, own_store):
@@ -1348,7 +1452,7 @@ def test_a_missing_folder_does_not_drop_everything(own_store):
     log = vault.apply_owner(items, {}, "2026-12-31")
     assert all(it["track"] for it in items.values()) and "Nothing was dropped" in log[0]
     few = {str(n): {"key": str(n), "note": f"{n}.md", "track": True} for n in range(12)}
-    vault.apply_owner(few, {str(n): {"my_position": "", "track": True, "owner": "", "mechanism": "", "importance": ""} for n in range(1, 12)}, "2026-12-31")
+    vault.apply_owner(few, {str(n): {"my_position": "", "track": True, "testified": False, "owner": "", "mechanism": "", "importance": "", "draft": None} for n in range(1, 12)}, "2026-12-31")
     assert [k for k, it in few.items() if not it["track"]] == ["0"]
 
 
@@ -1424,69 +1528,78 @@ def test_dead_files_leave_and_live_ones_stay():
 # ---------------------------------------------------------------- reminders and the digest
 
 def hearing(key: str = "260900", day: str = "2027-01-05", **k: Any) -> dict:
-    return {key: {"key": key, "short": f"Item {key}", "importance": 4, "position": "support", "track": True, "url": f"https://city.example/{key}",
-                  "ask": "Vote yes.", "next": {"date": day, "time": "13:30", "body": NPD, "kind": "committee hearing"}, **k}}
+    return {key: {"key": key, "short": f"Item {key}", "importance": 4, "position": "support", "track": True, "wants_note": True, "url": f"https://city.example/{key}",
+                  "source": "council", "ask": "Vote yes.", "next": {"date": day, "time": "13:30", "body": NPD, "kind": "committee hearing"}, **k}}
+
+
+def told(news: list[dict], items: dict[str, dict], today: date = TODAY) -> str:
+    return "\n".join(text for text, _ in digest.compose(news, items, today)[1])
 
 
 def test_a_reminder_goes_out_one_time_for_each_step():
     items, sent = hearing(), {}
     assert digest.reminders(items, sent, date(2026, 12, 31)) == []
     first = digest.reminders(items, sent, date(2027, 1, 1))
-    assert len(first) == 1 and "In 4 days" in first[0]["text"] and "Vote yes." in first[0]["text"] and "not published" not in first[0]["text"]
+    text = told(first, items, date(2027, 1, 1))
+    assert len(first) == 1 and "**In 4 days: Tue, Jan 5, 2027, 1:30 PM" in text and "Ask: Vote yes." in text and "not published" not in text
     assert digest.reminders(items, sent, date(2027, 1, 2)) == []
-    assert "Tomorrow" in digest.reminders(items, sent, date(2027, 1, 4))[0]["text"]
+    assert "**Tomorrow: " in told(digest.reminders(items, sent, date(2027, 1, 4)), items, date(2027, 1, 4))
     assert digest.reminders(items, sent, date(2027, 1, 5)) == [] and digest.reminders(items, {}, date(2027, 1, 6)) == []
 
 
 def test_a_missed_reminder_goes_out_late_and_a_moved_hearing_starts_again():
     items, sent = hearing(), {}
     late = digest.reminders(items, sent, date(2027, 1, 5))
-    assert len(late) == 1 and "Today" in late[0]["text"]
+    assert len(late) == 1 and "**Today: " in told(late, items, date(2027, 1, 5))
     items["260900"]["next"].update(date="2027-01-08", source="history")
     again = digest.reminders(items, sent, date(2027, 1, 5))
-    assert len(again) == 1 and "The city has not published this agenda yet." in again[0]["text"]
+    assert len(again) == 1 and "The city has not published this agenda yet." in told(again, items, date(2027, 1, 5))
 
 
-def test_no_reminder_for_a_small_or_neutral_item():
-    assert digest.reminders(hearing(importance=2), {}, date(2027, 1, 4)) == []
+def test_a_reminder_that_waited_until_the_hearing_was_over_is_not_sent():
+    items, sent = hearing(), {}
+    late = digest.reminders(items, sent, date(2027, 1, 4))
+    assert told(late, items, date(2027, 1, 5)) and digest.compose(late, items, date(2027, 1, 6)) == ("", [])
+
+
+def test_the_plan_commission_gets_its_reminder_before_the_time_for_letters_ends():
+    items = hearing("CD-CPC-2026-00181", source="plan case")
+    items["CD-CPC-2026-00181"]["next"]["kind"] = "plan commission"
+    sent: dict[str, str] = {}
+    assert digest.reminders(items, sent, date(2027, 1, 2)) == []
+    first = digest.reminders(items, sent, date(2027, 1, 3))
+    assert len(first) == 1 and "speak there" not in first[0]["text"]
+    assert "ends 24 hours before the hearing, so speak there" in digest.reminders(items, sent, date(2027, 1, 4))[0]["text"]
+
+
+def test_a_reminder_needs_a_position_or_a_heavy_item():
+    """An item in the base with a position always gets one. With the view "watch" there is no ask, so only a heavy item counts."""
+    assert len(digest.reminders(hearing(importance=2), {}, date(2027, 1, 4))) == 1
     assert digest.reminders(hearing(importance=3, position="watch"), {}, date(2027, 1, 4)) == []
-    assert len(digest.reminders(hearing(importance=2, my_position="oppose"), {}, date(2027, 1, 4))) == 1
+    assert len(digest.reminders(hearing(importance=4, position="watch"), {}, date(2027, 1, 4))) == 1
+    assert len(digest.reminders(hearing(importance=2, position="watch", my_position="oppose"), {}, date(2027, 1, 4))) == 1
+    changes: list[dict[str, Any]] = [{"wants_note": False}, {"track": False}, {"closed": True}, {"family": "260899"}]
+    for change in changes:
+        assert digest.reminders(hearing(**change), {}, date(2027, 1, 4)) == []
 
 
-@pytest.mark.parametrize(("kind", "weight", "lines"), [("comment deadline", 3, 1), ("open house", 3, 1), ("comment deadline", 2, 0)])
-def test_the_city_asks_the_public_so_the_view_watch_gets_a_reminder(kind, weight, lines):
-    items = hearing(importance=weight, position="watch")
+@pytest.mark.parametrize("kind", ["comment deadline", "open house"])
+def test_the_city_asks_the_public_so_the_view_watch_gets_a_reminder(kind):
+    items = hearing(importance=2, position="watch")
     items["260900"]["next"]["kind"] = kind
-    assert len(digest.reminders(items, {}, date(2027, 1, 4))) == lines
-
-
-def test_the_digest_fits_discord_and_counts_the_rest():
-    items = {str(n): {"key": str(n), "short": f"A long name for item {n}", "importance": 3 + n % 3, "position": "oppose", "track": True,
-                      "url": f"https://city.example/record/{n}"} for n in range(260000, 260040)}
-    news = [{"key": k, "kind": "new", "text": "The plan gives new tax growth to one owner. " * 4, "at": ""} for k in items]
-    news += [{"key": "260001", "kind": "paper", "text": "New paper", "at": ""}]
-    banner, text = digest.compose(news, items, TODAY)
-    assert len(text) <= digest.LIMIT and "more lines" in text and "1 small change" in text and banner.startswith("40 new")
-    assert "260000" in text and "260001" not in text, "the heaviest items come first, and the light ones are only counted"
-    assert digest.compose([], items, TODAY) == ("", "")
+    assert len(digest.reminders(items, {}, date(2027, 1, 4))) == 1
 
 
 def test_the_intro_holds_the_reminders_and_the_next_run_does_not_repeat_them(town, monkeypatch, own_store):
-    near, later = hearing("260900", "2026-12-31", wants_note=True), hearing("260901", "2027-01-19", wants_note=True)
-    store.save("items.json", {**near, **later, **hearing("260902", "2027-03-02", wants_note=True)})
+    near, later = hearing("260900", "2026-12-31"), hearing("260901", "2027-01-19")
+    store.save("items.json", {**near, **later, **hearing("260902", "2027-03-02")})
     out: list[str] = []
     monkeypatch.setenv("GEORGIST_NOW", "2026-12-30T19:00:00")
-    monkeypatch.setattr(digest, "send", lambda banner, text, today, dry=False: out.append(text) or True)
+    monkeypatch.setattr(digest, "send", lambda banner, parts, today, dry=False: out.append("\n".join(text for text, _ in parts)) or [])
     assert cli.main(["intro", "--no-send"]) == 0 and not store.load("state.json", {}).get("reminded")
     assert cli.main(["intro"]) == 0
     assert "3 to support" in out[1] and out[1].index("260900") < out[1].index("260901") and "260902" not in out[1] and out[1].count("260900](") == 1
     assert set(store.load("state.json", {})["reminded"]) == {"260900|2026-12-31|4", "260900|2026-12-31|1"}
-
-
-def test_the_same_line_shows_one_time():
-    items = hearing()
-    line = {"key": "260900", "kind": "decided", "text": "Passed", "at": ""}
-    assert digest.compose([line, dict(line)], items, TODAY)[1].count("Passed") == 1
 
 
 # ---------------------------------------------------------------- when to run

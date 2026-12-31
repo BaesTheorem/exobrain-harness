@@ -52,7 +52,7 @@ This is the primary mode. The method is in `kc-civic/prep-prompt.md`. That file 
 
 ## Mode 3: Send written testimony
 
-1. Take the draft from the note. Fill in `[neighborhood]` and any other placeholder from Alex's answer, never from a guess. Alex's address is in `user_contact_and_home` memory: use it only if Alex says to include it.
+1. Take the draft from the meeting note, or from the note of KC Georgist Watch (Mode 6). In that second note the text is complete, and its mail link opens a mail with the address, the subject and the text. When Alex only wants to send it, give him that link and skip step 2. Fill in `[neighborhood]` and any other placeholder from Alex's answer, never from a guess. Alex's address is in `user_contact_and_home` memory: use it only if Alex says to include it.
 2. Make a Gmail draft with the claude.ai Gmail connector. Address it to the body's testimony address. The subject is the file number and short title, for example `260888 Stadium Impact Area Policy: written testimony`.
 3. Do not send the draft yourself. Testimony is public record in Alex's name. Give Alex the draft link. If he says to send it, use `mist-ask` to confirm before you send.
 
@@ -79,12 +79,17 @@ kc-civic/bin/georgist-watch list              # open items by date and weight
 kc-civic/bin/georgist-watch show 260498       # the full record: reading, quotes, history, votes, papers
 kc-civic/bin/georgist-watch add 260123        # track a Council file
 kc-civic/bin/georgist-watch drop 260123       # stop an item
+kc-civic/bin/georgist-watch draft 260498 --again   # a new testimony draft for one item
+kc-civic/bin/georgist-watch render            # write the notes again, so the mail link follows an edit
 kc-civic/bin/georgist-watch status            # last good pass, cost, faults
 ```
 
-- **"What can I act on?"** Run `list`. Give the items with a date in the next three weeks and a position of support, oppose or amend, by weight. Also give each comment period that ends in that time, whatever the position. For each one: the date and time, the position, the reason in one sentence, and the ask. Link the note.
-- **Alex states a position** ("I support that", "I am against the stadium plan"): write it in `my_position` of the note (`support`, `oppose`, `amend` or `watch`). It wins over MIST's view, and each change of the item then sends a message. Do not edit the block between the `georgist-watch` markers, because the next pass writes it again.
-- **Alex wants to testify:** the note has the ask, the quotes and the money. Continue with Mode 2, step 4. Check each number again at the source before he says it aloud, and do not use a number with the mark "not found in the papers".
+- **"What can I act on?"** Run `list`. Give the items with a date in the next three weeks and a position of support, oppose or amend, by weight. Also give each comment period that ends in that time, whatever the position. For each one: the date and time, the position, the reason in one sentence, the ask, and the state of the testimony (`ready`, `check`, `yours` or `sent`). Link the note.
+- **Alex states a position** ("I support that", "I am against the stadium plan"): write it in `my_position` of the note (`support`, `oppose`, `amend` or `watch`). It wins over MIST's view, and the next slot writes the testimony for it. To have the draft now, run `draft KEY`. Do not edit the block between the `georgist-watch` markers, because the next pass writes it again. The one exception is the text between the two `testimony` markers.
+- **Alex wants to testify:** each item with a position has a testimony of two minutes at most in its note, with a mail link to the correct address. Read it, and open the source of each number in it before he sends it or says it aloud. An edit between the `testimony` markers makes the text his: no run writes over it. Run `render` after the edit, so the link has the new text. If there is no draft, the note gives the reason.
+- **Alex wants a different argument:** write his words in a `> [!alex]` callout in the note, then run `draft KEY`. The next draft follows them. The generator is `TASK` in `kc-civic/georgist/testimony.py`. When a fault comes back in many letters, correct it there.
+- **Alex says that he sent it:** set `testified: true` in the note. The text stays, and the reminders stop asking.
+- **Each update goes to Discord** (his rule of 2026-12-30). A line that did not go out waits in `state.json` for the next slot.
 - **Before you tell Alex to go to a hearing:** read the "Next" and "Chance of a decision" lines of the note. A committee can hold a file, and it held most files that it had held five times before. The "Your notes" line links the testimony that he already sent.
 - **A wrong reading or a missed file:** correct `kc-civic/georgist-rubric.md`, not the one note. If a file is missing, run `add`, then find out why the sort left it out (`seen.json` has its answer).
 - **A view is MIST's analysis.** Say "MIST's view" until Alex sets `my_position`.

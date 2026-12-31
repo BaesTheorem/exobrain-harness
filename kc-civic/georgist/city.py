@@ -91,6 +91,17 @@ SPONSOR = re.compile(r"^\s*Sponsors?(?:\(s\))?\s*:\s*(.*?)\s*(?:\r?\n|$)", re.I)
 SUBSTITUTE = re.compile(r"^\s*((?:\w+\s+)?COMMITTEE SUBSTITUTE(?:,?\s+AS AMENDED)?|(?:AS )?AMENDED(?=\s+[A-Z]))\s*")
 
 
+def own_kind(text: str) -> str:
+    """Ordinance or Resolution, from the words of the file itself. An empty string when its number line and its enacting words do not agree.
+
+    The city system called 6 of 56 open files a Resolution whose text says "ORDINANCE NO." and "BE IT ORDAINED" (2026-12-30).
+    """
+    head = re.search(r"\b(ordinance|resolution)\s+no\b", text[:600], re.I)
+    acts = {w.lower() for w in re.findall(r"\bbe it (?:further )?(ordained|resolved)\b", text, re.I)}
+    said = {"ordained": "Ordinance", "resolved": "Resolution"}[acts.pop()] if len(acts) == 1 else ""
+    return said if head and head[1].capitalize() == said else ""
+
+
 def split_title(raw: str | None) -> tuple[str, str, str]:
     """(sponsor, version label, title). The clerk puts the sponsor on the first line of the title."""
     text = raw or ""

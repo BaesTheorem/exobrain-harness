@@ -39,17 +39,15 @@ def stalled(items: dict[str, dict], today: date) -> list[dict]:
     return out
 
 
-def silent(items: dict[str, dict], today: date) -> int:
+def silent(p: Any) -> None:
     """Close the board items that no paper names any more. A later paper opens one again."""
-    n = 0
-    for it in items.values():
-        last = it.get("last_action") or it.get("introduced") or today.isoformat()
-        if it.get("source") not in watch.BOARDS or it.get("closed") or it.get("next") or (today - date.fromisoformat(last)).days < SILENT_DAYS:
+    for it in p.items.values():
+        last = it.get("last_action") or it.get("introduced") or p.day
+        if it.get("source") not in watch.BOARDS or it.get("closed") or it.get("next") or (p.today - date.fromisoformat(last)).days < SILENT_DAYS:
             continue
         it.update(closed=True, silent=True, decided=last, stage="no newer paper",
                   result=f"No paper names it since {vault.nice(last)}. The board can have decided it, because it publishes no list of results.")
-        n += 1
-    return n
+        p.tell(it, "decided", it["result"])
 
 
 def map_ordinances(year: int) -> dict[str, str]:
@@ -144,7 +142,7 @@ def run(p: Any) -> None:
     p.state["news"] += stalled(p.items, p.today) if not p.quiet else []
     if p.quiet:
         stalled(p.items, p.today)
-    silent(p.items, p.today)
+    silent(p)
     try:
         good, missed = map_check(p.seen, p.today.year)
         p.state["map_check"] = {"at": p.day, "found": good, "missed": missed}

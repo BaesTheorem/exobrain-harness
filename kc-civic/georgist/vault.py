@@ -3,8 +3,11 @@
 INVARIANTS:
 - Only the text between START and END belongs to the program. All other text stays
   letter for letter, and each `> [!alex]` callout inside the block moves with its heading.
-- The owner's fields are `my_position` and `track`. A change that the owner makes to
-  `mechanism` or `importance` also wins from then on. The city facts always update.
+- The owner's fields are `my_position`, `track` and `testified`. A change that the owner
+  makes to `mechanism` or `importance` also wins from then on. The city facts always update.
+- The testimony inside the block is the owner's from the first change (testimony.take).
+- A run can take an hour. So each note is read again just before it is written, and an
+  edit that came in between counts. A note that went away in that time stays away.
 - A note is found by the `key` in its frontmatter, so the owner can rename or move it.
 - A note that the owner deletes means "do not track this". When many notes are gone at
   the same time, the folder is at fault and nothing is dropped.
@@ -18,8 +21,9 @@ import re
 from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
+from typing import Callable
 
-from . import city, store
+from . import addresses, city, papers, store, testimony
 
 FOLDER = "Areas/Contribution & Impact/KC Civic/Georgist Watch"
 BASE = "KC Georgist Watch.base"
@@ -28,7 +32,7 @@ END = "%% georgist-watch:end %%"
 BLOCK = re.compile(r"%% georgist-watch:start.*?%%\n(.*?)%% georgist-watch:end %%\n?", re.S)
 NOTES = "#### 📝 Alex's Notes\n"
 POSITIONS = {"support", "oppose", "amend", "watch"}
-OWNED = ("my_position", "track")
+OWNED = ("my_position", "track", "testified")
 MANY = 5
 MEETINGS = ("Meeting Prep", "Testimony")               # the owner's folders next to this one. The program only reads them.
 NUMBER = re.compile(r"(?<![\w-])(?:\d{6}|[A-Z]{2}-[A-Z]{2,6}-\d{4}-\d{5})(?![\w-])")
@@ -95,21 +99,20 @@ def callouts(body: str) -> list[tuple[str, str]]:
     return out
 
 
+def note_of(p: Path) -> dict:
+    """What the program and the owner wrote in one note."""
+    text = p.read_text(encoding="utf-8")
+    front, body = split_note(text)
+    mine = value(front, "my_position").lower()
+    return {"key": value(front, "key"), "path": p, "text": text, "my_position": mine if mine in POSITIONS else "",
+            "track": value(front, "track").lower() not in ("false", "no", "0"), "testified": value(front, "testified").lower() in ("true", "yes", "1"),
+            "mechanism": value(front, "mechanism"), "importance": value(front, "importance"),
+            "owner": owner_text(body), "draft": testimony.in_note(body)}
+
+
 def scan() -> dict[str, dict]:
-    """Each note in the folder: key to {path, text, my_position, track, mechanism, importance, owner}."""
-    out: dict[str, dict] = {}
-    for p in sorted(folder().rglob("*.md")):
-        text = p.read_text(encoding="utf-8")
-        front, body = split_note(text)
-        key = value(front, "key")
-        if not key:
-            continue
-        mine = value(front, "my_position").lower()
-        out[key] = {"path": p, "text": text, "my_position": mine if mine in POSITIONS else "",
-                    "track": value(front, "track").lower() not in ("false", "no", "0"),
-                    "mechanism": value(front, "mechanism"), "importance": value(front, "importance"),
-                    "owner": owner_text(body)}
-    return out
+    """Each note in the folder, by key."""
+    return {n["key"]: n for p in sorted(folder().rglob("*.md")) if (n := note_of(p))["key"]}
 
 
 def apply_owner(items: dict[str, dict], notes: dict[str, dict], today: str) -> list[str]:
@@ -124,16 +127,22 @@ def apply_owner(items: dict[str, dict], notes: dict[str, dict], today: str) -> l
         items[k].update(track=False, dropped=today)
         log.append(f"{k}: the note was deleted, so the item is no longer tracked")
     for k, n in notes.items():
-        it = items.get(k)
-        if it is None:
-            continue
-        it["my_position"], it["track"], it["owner"] = n["my_position"], n["track"], n["owner"]
-        wrote = it.get("wrote") or {}
-        for field in ("mechanism", "importance"):
-            now = n[field]
-            if now and str(wrote.get(field, "")) and now != str(wrote[field]):
-                it.setdefault("fixed", {})[field] = int(now) if field == "importance" and now.isdigit() else now
+        if k in items:
+            log += take(items[k], n, today)
     return log
+
+
+def take(it: dict, n: dict, today: str) -> list[str]:
+    """Move the owner's edits from one note into its item."""
+    for field in ("my_position", "track", "testified", "owner"):
+        it[field] = n[field]
+    wrote = it.get("wrote") or {}
+    for field in ("mechanism", "importance"):
+        now = n[field]
+        if now and str(wrote.get(field, "")) and now != str(wrote[field]):
+            it.setdefault("fixed", {})[field] = int(now) if field == "importance" and now.isdigit() else now
+    line = testimony.take(it, n["draft"], today)
+    return [line] if line else []
 
 
 def meeting_notes() -> dict[str, list[str]]:
@@ -145,6 +154,27 @@ def meeting_notes() -> dict[str, list[str]]:
         for n in set(NUMBER.findall(p.read_text(encoding="utf-8") if note else p.stem)):
             out.setdefault(n, []).append(p.stem if note else p.name)
     return out
+
+
+SENT = re.compile(r"(?ims)^#{2,5} (?:written )?testimony sent *\n(.*?)(?=^#{1,5} |\Z)")
+
+
+def own_words(key: str) -> tuple[str, str]:
+    """(what the meeting notes say that the owner sent on a file, the text of the owner's own papers on it).
+
+    A paper in the Testimony folder can be one that never went out, so the two are not the same evidence.
+    """
+    base = folder().parent
+    lines = [ln for p in sorted((base / MEETINGS[0]).glob("*.md")) for part in SENT.findall(p.read_text(encoding="utf-8"))
+             for ln in part.split("\n") if key in NUMBER.findall(ln)]
+    pdfs = [papers.to_text(p.read_bytes())[0] for p in sorted((base / MEETINGS[1]).glob("*.pdf")) if key in NUMBER.findall(p.stem)]
+    return "\n".join(lines), "\n\n".join(x for x in pdfs if x.strip())
+
+
+def voice() -> str:
+    """The owner's guide to their own style of writing."""
+    p = root() / "Writing Voice.md"
+    return split_note(p.read_text(encoding="utf-8"))[1].strip() if p.exists() else ""
 
 
 def pick(it: dict, field: str) -> object:
@@ -223,23 +253,22 @@ def chance(it: dict) -> str:
 
 
 HOW = {
-    "committee hearing": "Speak for 2 minutes at the hearing, or send written testimony to public.testimony@kcmo.org with the file number. The clerk adds it to the public record.",
+    "committee hearing": "Speak for 2 minutes at the hearing, or send written testimony to {mail} with the file number. The clerk adds it to the public record.",
     "council vote": "The full Council usually takes no testimony on an ordinance. Write to the members before the vote.",
     "referral": "The Council only sends it to a committee that day. The committee holds the hearing later.",
     "second reading": "The Council does not vote that day. The vote comes at a later meeting, so write to the members before that one.",
     "report": "The Council only puts it in the record that day.",
-    "plan commission": "Speak for 2 minutes at the hearing, or send written testimony to publicengagement@kcmo.org at least 24 hours before it.",
+    "plan commission": "Speak for 2 minutes at the hearing, or send written testimony to {mail} at least 24 hours before it.",
     "open house": "Go to the meeting, or write a comment on the page. City staff collect the comments before the Council gets a text.",
     "comment deadline": "Write a comment on the page before this date. The city asks for an account. The Council gets the text later, with a hearing of its own.",
-    "Port KC": "Speak for 3 minutes at the meeting, or write to commissioners@portkc.com at least 3 hours before it.",
+    "Port KC": "Speak for 3 minutes at the meeting, or write to {mail} at least 3 hours before it.",
 }
 
 
 def how_to_act(it: dict) -> str:
-    n = it.get("next") or {}
-    if n.get("kind") in HOW:
-        return HOW[n["kind"]]
-    return HOW["Port KC"] if it.get("source") == "Port KC" and n else ""
+    n, mail = it.get("next") or {}, (it.get("send") or {}).get("mail") or addresses.COUNCIL
+    how = HOW.get(n.get("kind", "")) or (HOW["Port KC"] if it.get("source") == "Port KC" and n else "")
+    return how.replace("{mail}", f"[{mail}]({testimony.mail_link(mail, testimony.subject(it))})")
 
 
 def front_values(it: dict) -> dict[str, object]:
@@ -247,11 +276,19 @@ def front_values(it: dict) -> dict[str, object]:
     return {
         "key": it["key"], "aliases": None, "type": "georgist-watch", "kind": it.get("kind"), "source": it.get("source"),
         "my_position": it.get("my_position"), "mist_position": it.get("position"), "confidence": it.get("confidence"),
+        **draft_values(it),
         "importance": pick(it, "importance"), "mechanism": pick(it, "mechanism"), "open": not it.get("closed"),
         "stage": it.get("stage"), "next_date": n.get("date"), "next_step": n.get("kind"), "next_body": n.get("body"),
         "decided": it.get("decided"), "introduced": it.get("introduced"), "sponsor": it.get("sponsor"),
         "read": it.get("read"), "changed": it.get("changed"), "url": it.get("url"), "track": it.get("track", True),
     }
+
+
+def draft_values(it: dict) -> dict[str, object]:
+    """`send_to` holds one address and no other word, because Obsidian then makes a mail link of it."""
+    if not testimony.shown(it):
+        return {}
+    return {"testimony": testimony.status(it), "send_to": (it.get("send") or {}).get("mail", "").split(",")[0], "testified": bool(it.get("testified"))}
 
 
 def block(it: dict) -> str:
@@ -290,6 +327,13 @@ def block(it: dict) -> str:
                else f"**MIST's view**: {view} (from the title only)")
     if it.get("ask") and not it.get("closed"):
         out.append(f"**What to ask for**: {it['ask']}")
+    if it.get("sent"):
+        letters = ", ".join(f"[{a['name']}]({a['url']})" for a in it["sent"])
+        out.append(f"**Your testimony on the file**: {letters}")
+    if testimony.shown(it):
+        out.append(testimony.section(it))
+    elif testimony.why_not(it):
+        out.append(f"**Testimony**: {testimony.why_not(it)}.")
     if it.get("summary"):
         out.append(f"### What it does\n{it['summary']}")
         out.append(f"### Who gets the land value\n{it.get('effect', '')}\n**At stake**: {it.get('at_stake', '')}")
@@ -338,7 +382,7 @@ def with_callouts(text: str, kept: list[tuple[str, str]]) -> str:
             at = next((j for j in range(i + 1, len(lines)) if re.match(r"#{3,5} ", lines[j])), len(lines))
         elif head == "":
             at = next((j for j, ln in enumerate(lines) if re.match(r"#{3,5} ", ln)), len(lines))
-        lines[at:at] = [note, ""]
+        lines[at:at] = [*([""] if at and lines[at - 1].startswith(">") else []), note, ""]       # two callouts with no line between them become one
         text = "\n".join(lines) + "\n"
     return text
 
@@ -355,7 +399,7 @@ def render(it: dict, old: str | None) -> str:
         else:
             lines.append(f"{k}: {_yaml(v)}".rstrip())
     for k, raw in front.items():
-        if k not in values:
+        if k not in values and k not in ("testimony", "send_to"):         # these two go away with the draft
             lines += raw
     new = f"{START}\n{with_callouts(block(it), callouts(body))}{END}\n"
     if BLOCK.search(body):
@@ -365,7 +409,7 @@ def render(it: dict, old: str | None) -> str:
     return "---\n" + "\n".join(lines) + "\n---\n" + body
 
 
-def write_notes(items: dict[str, dict], notes: dict[str, dict]) -> int:
+def write_notes(items: dict[str, dict], notes: dict[str, dict], today: str = "", log: Callable[[str], None] = print) -> int:
     """Write each tracked item that has a note, and return how many files changed."""
     changed = 0
     taken = {n["path"] for n in notes.values()}
@@ -376,6 +420,14 @@ def write_notes(items: dict[str, dict], notes: dict[str, dict]) -> int:
         if not it.get("wants_note") and k not in notes:
             continue
         old = notes.get(k)
+        if old:
+            if not old["path"].exists():
+                continue
+            now = note_of(old["path"])
+            if now["text"] != old["text"]:
+                for line in take(it, now, today):
+                    log(line)
+                old = notes[k] = now
         path = old["path"] if old else new_path(it, taken)
         taken.add(path)
         it["my_notes"] = mine.get(k, [])[:6]
@@ -383,6 +435,8 @@ def write_notes(items: dict[str, dict], notes: dict[str, dict]) -> int:
             changed += 1
         it["note"] = str(path.relative_to(root()))
         it["wrote"] = {f: pick(it, f) for f in ("mechanism", "importance")}
+        if it.get("draft"):
+            it["draft"]["wrote"] = it["draft"]["text"] if testimony.shown(it) else ""
     return changed
 
 
@@ -430,6 +484,12 @@ properties:
     displayName: Sponsor
   changed:
     displayName: Last change
+  testimony:
+    displayName: Testimony
+  send_to:
+    displayName: Send to
+  testified:
+    displayName: Sent
 views:
   - type: table
     name: Act Now
@@ -450,6 +510,7 @@ views:
       - importance
       - next_date
       - formula.days
+      - testimony
       - next_step
       - next_body
       - mechanism
@@ -460,6 +521,29 @@ views:
         direction: DESC
     columnSize:
       file.name: 420
+  - type: table
+    name: Testimony
+    filters:
+      and:
+        - open == true
+        - file.hasProperty("testimony")
+    order:
+      - file.name
+      - testimony
+      - formula.position
+      - next_date
+      - formula.days
+      - send_to
+      - testified
+      - importance
+    sort:
+      - property: next_date
+        direction: ASC
+      - property: importance
+        direction: DESC
+    columnSize:
+      file.name: 420
+      note.send_to: 260
   - type: table
     name: Support
     filters:

@@ -9,8 +9,10 @@ INVARIANTS:
 - "Not available" is an answer about this minute. The file server of the city refuses a
   request now and then with a 404, so `read` tries again, and the caller must not take
   the paper as missing.
-- Letters from residents ("Public Testimony") are counted and never read. They
-  hold other people's names and addresses, and a position does not need them.
+- Letters, speaker cards and petitions from the public are counted, and no model gets
+  them. They hold other people's names and addresses, and a position does not need them.
+  The name of the paper shows most of them, and `mailed` finds the others by their text.
+  The one exception is the owner's own letter (testimony.own), so a draft does not repeat it.
 """
 
 from __future__ import annotations
@@ -38,7 +40,12 @@ MAX_BYTES = 60 * 1024 * 1024
 OCR_PAGES = 14
 WAITS = (0, 3, 10)   # seconds before each try
 WORDS = 12           # a page with a smaller number of words is a scan, or empty
-TESTIMONY = re.compile(r"testimon|public comment|comment card|letter of (?:support|opposition)", re.I)
+# The names that the clerk gives to papers from the public, checked on the 815 papers of 139 tracked files (2026-12-30).
+# A petition to create a district is a city paper, and a signature page is not.
+TESTIMONY = re.compile(r"testimo|public comment|comment card|speaker card|communications received|\bcomments on\b|petitions? pages|(?:protest|notarized) (?:petition|letter)|council letter|"
+                       r"letters?[ _-]*(?:(?:of|in)[ _-]*(?:support|opp|concern)|to (?:the )?(?:mayor|(?:city )?council))|opposition[ _]+(?:letter|to|for|of)(?![a-z])|"
+                       r"support\w*[ _]+(?:letter|(?:(?:for|of|to)[ _]+)?(?:ord|res)|(?:for|of) .*\d{6}|\d{6})|^(?:gmail|outlook|fwd?)\b", re.I)
+MAILED = re.compile(r"public\.testimony@kcmo\.org|this email originated from outside", re.I)
 
 
 def tool(name: str) -> str:
@@ -157,6 +164,11 @@ def keep(url: str, text: str) -> None:
     path = _cache(url)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
+
+
+def mailed(text: str) -> bool:
+    """The start of the text shows a letter to the city. The clerk files some of them under the name of the sender only."""
+    return bool(MAILED.search(text[:1500]))
 
 
 def read(url: str, name: str = "") -> tuple[str, str]:

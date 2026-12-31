@@ -1,10 +1,12 @@
 #!/bin/bash
 # One unattended pass of georgist-watch, driven by com.exobrain.georgist-watch.
 #
-# launchd calls this three times a day. The first slot does the work, and the CLI
-# itself decides if a pass is due (georgist/cli.py `due`), so the later slots only
-# act when the Mac was asleep, off or offline at 5:45 PM. A pass that was missed
-# for some days catches up, because the city's change date is the cursor.
+# launchd calls this three times a day. The CLI itself decides if a pass is due
+# (georgist/cli.py `due`), so the later slots do a pass only when the Mac was asleep,
+# off or offline at 5:45 PM. In each case they read the owner's edits, write the
+# testimony drafts that wait, and send the reminders and the lines that did not go
+# out. A pass that was missed for some days catches up, because the city's change
+# date is the cursor.
 #
 # The pass gives third-party city records to a headless Claude with no tools, so
 # MIST_UNATTENDED=1 is exported here and again in georgist/judge.py.

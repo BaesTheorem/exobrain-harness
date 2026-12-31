@@ -20,7 +20,7 @@ import urllib.error
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from . import papers
+from . import addresses, papers
 from .city import many
 from .store import TZ, squeeze
 
@@ -67,6 +67,18 @@ def phase(row: dict) -> dict:
             "takes": a.get("participation_method") in TAKES}
 
 
+def letter_box(phase_id: str) -> str:
+    """The question on the form of a phase that has room for a letter, or an empty string. Some forms have only short questions."""
+    try:
+        rows = fetch(f"/phases/{phase_id}/custom_fields")["data"]
+    except urllib.error.HTTPError as e:
+        if e.code >= 500:
+            raise
+        return ""                            # this kind of phase has no form, and that must not stop the other pages
+    boxes = [squeeze(words(r["attributes"].get("title_multiloc"))) for r in rows if r["attributes"].get("input_type") in ("multiline_text", "html_multiloc")]
+    return next((b for b in reversed(boxes) if re.search(r"comment|anything else|recommend|feedback|description", b, re.I)), "")
+
+
 def stage(phases: list[dict], archived: bool, today: date) -> tuple[str, dict]:
     """(stage, the phase of today or an empty object)."""
     day = today.isoformat()
@@ -98,7 +110,8 @@ def project(row: dict, meetings: list[dict], today: date) -> dict:
     title = words(a.get("title_multiloc"))
     return {
         "id": row["id"], "stage": where, "phase": now.get("title", ""), "comments": comments, "phases": phases,
-        "next": min(dates, key=lambda d: (d["date"], d["time"])) if dates else None, "meetings": houses,
+        "next": min(dates, key=lambda d: (d["date"], d["time"])) if dates else None, "meetings": houses, "mail": addresses.on_page("\n".join(lines)),
+        "box": letter_box(now["id"]) if where == OPEN else "",
         "ended": max((p["end"] for p in phases if p["end"]), default=(a.get("updated_at") or "")[:10]), "text": "\n\n".join(lines),
         "record": {"key": f"SE-{row['id'][:6]}", "source": "city engagement", "kind": "Comment page", "sponsor": "", "body": "SpeakEasy KCMO",
                    "title": squeeze(f"{title}. {words(a.get('description_preview_multiloc'))}"), "text": "\n\n".join(lines)[:4000],

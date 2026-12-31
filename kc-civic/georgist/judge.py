@@ -79,7 +79,7 @@ READ_SCHEMA = {
 }
 
 
-def _frame(*args: str, text: str = "") -> str:
+def frame(*args: str, text: str = "") -> str:
     p = subprocess.run([str(HARNESS / "security" / "bin" / "mist-frame"), *args], input=text,
                        capture_output=True, text=True, timeout=30, check=True)
     return p.stdout
@@ -164,7 +164,7 @@ def sort(records: list[dict], caller: Callable[..., tuple[dict, dict]] = ask,
 
     `board` is the tracked items that came before the Council: board items and drafts. A Council file that is the next step of one names it in `same_as`.
     """
-    system = "\n\n".join([SORT_TASK, rubric(False), _frame("--preamble")])
+    system = "\n\n".join([SORT_TASK, rubric(False), frame("--preamble")])
     want = {r["key"]: r for r in records}
     known = {t["key"] for t in board or []}
     hits: dict[str, dict] = {}
@@ -174,7 +174,7 @@ def sort(records: list[dict], caller: Callable[..., tuple[dict, dict]] = ask,
         todo = [r for k, r in want.items() if k not in hits and k not in out]
         if not todo:
             break
-        body = _frame("--source", "kansas city records", text="\n\n".join(record_block(r) for r in todo))
+        body = frame("--source", "kansas city records", text="\n\n".join(record_block(r) for r in todo))
         data, outer = caller(system, f"Earlier items: {names(board or [])}\n\nSort these {len(todo)} records.\n\n{body}", SORT_SCHEMA, effort="medium")
         cost += float(outer.get("total_cost_usd") or 0)
         for hit in data.get("in_scope") or []:
@@ -211,7 +211,7 @@ def read(item: dict, sources: dict[str, str], *, owner: str = "", before: dict |
          caller: Callable[..., tuple[dict, dict]] = ask) -> tuple[dict, float]:
     """Analyze one record. `sources` is name to full text, the most important first."""
     lens = LENS.read_text(encoding="utf-8") if LENS.exists() else ""
-    system = "\n\n".join(x for x in [READ_TASK, rubric(True), lens, _frame("--preamble")] if x)
+    system = "\n\n".join(x for x in [READ_TASK, rubric(True), lens, frame("--preamble")] if x)
     room = 90_000
     parts = []
     part_of = item.get("source") in PART_OF_PAPER
@@ -220,7 +220,7 @@ def read(item: dict, sources: dict[str, str], *, owner: str = "", before: dict |
         cut = papers.excerpt(text, min(room, 45_000 if not parts else 22_000), focus)
         if len(cut) < 40:
             continue
-        parts.append(_frame("--source", name[:80].replace('"', "'"), text=cut))
+        parts.append(frame("--source", name[:80].replace('"', "'"), text=cut))
         room -= len(cut)
         if room < 1500:
             break
@@ -248,32 +248,39 @@ def read(item: dict, sources: dict[str, str], *, owner: str = "", before: dict |
 AMOUNT = re.compile(r"\$\s?\d[\d,]*(?:\.\d+)?(?:\s*(?:million|billion|thousand))?|\b\d[\d,]*(?:\.\d+)?\s*(?:percent|%|acres?|years?|units?|square feet|million|billion)", re.I)
 
 
+SCALE = {"million": 1e6, "billion": 1e9, "thousand": 1e3}
+SPELLED = {"1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine", "10": "ten",
+           "15": "fifteen", "20": "twenty", "23": "twenty-three", "25": "twenty-five", "30": "thirty", "50": "fifty"}
+
+
+def digits_of(body: str) -> set[str]:
+    digits = {re.sub(r"[^\d.]", "", x).strip(".") for x in re.findall(r"\d[\d,]*(?:\.\d+)?", body)}
+    return digits | {d.rstrip("0").rstrip(".") for d in digits if "." in d}
+
+
+def backed(amount: str, body: str, digits: set[str] | None = None) -> bool:
+    """The body holds this number: with the same digits, in another unit, rounded to the places that are written, or as a word."""
+    digits = digits_of(body) if digits is None else digits
+    raw = re.search(r"\d[\d,]*(?:\.\d+)?", amount)
+    assert raw
+    n = float(raw.group(0).replace(",", ""))
+    forms = {f"{n:g}", raw.group(0).replace(",", "")}
+    word = next((w for w in SCALE if w in amount.lower()), "")
+    if word:
+        forms |= {f"{n * SCALE[word]:.0f}", f"{n * SCALE[word]:.2f}"}
+        places = len(raw.group(0).partition(".")[2])     # "$5.66 million" stands for 5,662,000 but "$5.67 million" does not
+        if any(round(float(d) / SCALE[word], places) == n for d in digits if re.fullmatch(r"\d{5,}(?:\.\d+)?", d)):
+            return True
+    spelled = SPELLED.get(f"{n:g}")
+    return bool(forms & digits or spelled and re.search(rf"\b{spelled}\b", body, re.I))
+
+
 def unbacked(reading: dict, sources: dict[str, str]) -> list[str]:
     """Amounts in the prose whose digits occur nowhere in the sources."""
     body = " ".join(sources.values())
-    digits = {re.sub(r"[^\d.]", "", x).strip(".") for x in re.findall(r"\d[\d,]*(?:\.\d+)?", body)}
-    digits |= {d.rstrip("0").rstrip(".") for d in digits if "." in d}
-    out = []
-    for field in ("summary", "effect", "why", "against", "ask", "at_stake"):
-        for m in AMOUNT.finditer(reading.get(field) or ""):
-            raw = re.search(r"\d[\d,]*(?:\.\d+)?", m.group(0))
-            assert raw
-            n = float(raw.group(0).replace(",", ""))
-            forms = {f"{n:g}", raw.group(0).replace(",", "")}
-            scale = {"million": 1e6, "billion": 1e9, "thousand": 1e3}
-            word = next((w for w in scale if w in m.group(0).lower()), "")
-            if word:
-                forms |= {f"{n * scale[word]:.0f}", f"{n * scale[word]:.2f}"}
-                places = len(raw.group(0).partition(".")[2])     # "$5.66 million" stands for 5,662,000 but "$5.67 million" does not
-                if any(round(float(d) / scale[word], places) == n for d in digits if re.fullmatch(r"\d{5,}(?:\.\d+)?", d)):
-                    continue
-            spelled = {"1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven", "8": "eight",
-                       "9": "nine", "10": "ten", "15": "fifteen", "20": "twenty", "23": "twenty-three", "25": "twenty-five",
-                       "30": "thirty", "50": "fifty"}.get(f"{n:g}")
-            if forms & digits or (spelled and re.search(rf"\b{spelled}\b", body, re.I)):
-                continue
-            out.append(squeeze(m.group(0)).rstrip(","))
-    return sorted(set(out))
+    digits = digits_of(body)
+    return sorted({squeeze(m.group(0)).rstrip(",") for field in ("summary", "effect", "why", "against", "ask", "at_stake")
+                   for m in AMOUNT.finditer(reading.get(field) or "") if not backed(m.group(0), body, digits)})
 
 
 # ---------------------------------------------------------------- split a board paper into items
@@ -303,9 +310,9 @@ SPLIT_TASK = """You read the papers of one public board meeting, or one public d
 
 def split(paper: dict, tracked: list[dict], caller: Callable[..., tuple[dict, dict]] = ask) -> tuple[list[dict], float]:
     """The in-scope business in one board paper."""
-    system = "\n\n".join([SPLIT_TASK, rubric(False), _frame("--preamble")])
+    system = "\n\n".join([SPLIT_TASK, rubric(False), frame("--preamble")])
     head = f"Board: {paper['body']}. Date: {paper['date']}.\nTracked items: {names(tracked)}"
-    parts = [_frame("--source", name[:80].replace('"', "'"), text=papers.excerpt(text, 45_000))
+    parts = [frame("--source", name[:80].replace('"', "'"), text=papers.excerpt(text, 45_000))
              for name, text in paper["sources"].items()]
     data, outer = caller(system, "\n\n".join([head, *parts]), SPLIT_SCHEMA, effort="medium")
     keys = {t["key"] for t in tracked}

@@ -11,8 +11,9 @@
         <string>/Users/alexhedtke/Documents/Exobrain harness/kc-civic/run-georgist.sh</string>
     </array>
     <!-- 17:45, because the clerk publishes most agendas between 15:00 and 17:00. The
-         two later slots are for a day when the Mac was asleep, off or offline then.
-         They stop in one second when the pass of the day is done. -->
+         two later slots do that pass when the Mac was asleep, off or offline then.
+         They also read the owner's edits, write the drafts that wait, and send each
+         reminder and each line that did not go out. -->
     <key>StartCalendarInterval</key>
     <array>
         <dict><key>Hour</key><integer>17</integer><key>Minute</key><integer>45</integer></dict>

@@ -19,9 +19,9 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
-from . import boards, city, judge, papers, speak, store, vault
+from . import addresses, boards, city, judge, papers, speak, store, testimony, vault
 
 READ_FROM = 2        # weight from which an open Council file is read in full
 READ_CLOSED = 5      # weight from which a file that was decided before we saw it is read (3 when the vote was divided)
@@ -36,6 +36,7 @@ EARLIER = {"plan case": "This was the planning case", "city engagement": "The ci
 KEEP_ROW = ("MatterHistoryId", "MatterHistoryActionDate", "MatterHistoryActionBodyName", "MatterHistoryActionName",
             "MatterHistoryActionText", "MatterHistoryPassedFlagName")
 MOVED = "moved to the Council"
+HOLDS = re.compile(r"\b(?:hold|held|referred)\b", re.I)
 LOST = {"off the docket": "The agenda of {} says that the committee will hold it off the docket.",
         "cancelled": "The city cancelled the meeting of {}, and this file has no new date yet.",
         "not listed": "It was due back on {}, but that agenda does not list it. It has no new date yet."}
@@ -76,8 +77,10 @@ class Pass:
         self.cost = 0.0
         self.faults: list[str] = []
         self.known: dict[tuple[str, str], str] = {}
-        self.count = {"records": 0, "sorted": 0, "new": 0, "read": 0, "refreshed": 0}
-        for k in ("agendas", "port_kc", "walled", "case_files", "reminded", "unsorted"):
+        self.agenda: list[dict] = []
+        self.texts: dict[str, dict[str, str]] = {}      # the papers of each item that this run read, for the draft
+        self.count = {"records": 0, "sorted": 0, "new": 0, "read": 0, "refreshed": 0, "drafts": 0}
+        for k in ("agendas", "port_kc", "walled", "case_files", "reminded", "unsorted", "addresses"):
             self.state.setdefault(k, {})
         self.state.setdefault("news", [])
 
@@ -86,12 +89,16 @@ class Pass:
             store.save("state.json", self.state)
             store.save("items.json", self.items)
 
-    def tell(self, it: dict, kind: str, text: str) -> None:
-        """Add a line to the item's history and, when the run is not a backfill, to the digest."""
-        it.setdefault("log", []).append({"date": self.day, "text": text})
+    def tell(self, it: dict, kind: str, text: str, *, did: str = "", log: bool = True) -> None:
+        """Add a line to the item's history and, when the run is not a backfill, to the digest.
+
+        `did` is an action that the history has from the city's own record, so only the digest gets it. `log` is off when the line has nothing else.
+        """
+        if log:
+            it.setdefault("log", []).append({"date": self.day, "text": text})
         it["changed"] = self.day
         if not self.quiet and not it.get("family"):
-            self.state["news"].append({"key": it["key"], "kind": kind, "text": text, "at": self.day})
+            self.state["news"].append({"key": it["key"], "kind": kind, "text": f"{did}{text}", "at": self.day})
 
     def each(self, fn: Callable[[Any], None], args: list[Any]) -> None:
         with ThreadPoolExecutor(max(1, self.workers)) as ex:
@@ -139,6 +146,7 @@ class Pass:
             self.items[r["key"]] = it
             self.count["new"] += 1
         it.update({k: r[k] for k in ("source", "kind", "sponsor", "title", "url", "status")})
+        it["kind"] = it.get("own_kind") or r["kind"]
         it["introduced"] = r["date"]
         if r.get("id"):
             it["id"] = r["id"]
@@ -193,7 +201,8 @@ class Pass:
         if it.get("closed"):
             divided = bool((it.get("votes") or {}).get("nay"))
             if first and (it["importance"] >= READ_CLOSED or divided and it["importance"] >= 3):
-                it["links"] = [a for a in city.attachments(m["MatterId"]) if a["name"] and not papers.TESTIMONY.search(a["name"])]
+                links = [a for a in city.attachments(m["MatterId"]) if a["name"]]
+                it["links"] = [a for a in links if a not in testimony.letters(links)]
                 it["reread"] = "first"
             return
         links = [a for a in city.attachments(m["MatterId"]) if a["name"]]
@@ -205,8 +214,8 @@ class Pass:
             it["words"], it["version_key"] = words, version
 
     def papers(self, it: dict, links: list[dict], first: bool) -> None:
-        """Record the papers on a file. Letters from residents are counted, not named."""
-        letters = [a for a in links if papers.TESTIMONY.search(a["name"])]
+        """Record the papers on a file. Letters, speaker cards and petitions from the public are counted, not named."""
+        letters = testimony.letters(links)
         rest = [a for a in links if a not in letters]
         old = {a["url"] for a in it.get("links") or []}
         new = [a for a in rest if a["url"] not in old]
@@ -215,9 +224,17 @@ class Pass:
                 names = ", ".join(a["name"] for a in new[:4])
                 self.tell(it, "paper", f"New paper on the file: {names}")
                 it.setdefault("reread", "paper")
-            if len(letters) > it.get("letters", 0) and not first:
-                n = len(letters) - it.get("letters", 0)
-                self.tell(it, "letters", f"{n} new public testimony paper{'s' if n > 1 else ''} on the file")
+            sent, had, was = testimony.own(letters), it.get("sent"), it.get("letters", 0)
+            mine = [a for a in sent if a["url"] not in {x["url"] for x in had or []}]
+            if mine and not first and (had is not None or len(letters) > was):
+                it["filed"] = self.day
+                self.tell(it, "letters", "The city filed your testimony")
+            if any(a["url"] in old for a in letters):              # a wider rule finds letters among the old papers. They are not news, and the reading must do without them
+                it.setdefault("reread", "paper")
+            others = sum(a["url"] not in old and a["url"] not in {x["url"] for x in sent} for a in letters) - (was - len(had or []))
+            if others > 0 and not first:
+                self.tell(it, "letters", f"{others} new public testimony paper{'s' if others > 1 else ''} on the file")
+            it["sent"] = sent
             it["links"], it["letters"] = rest + [a for a in it.get("links") or [] if a.get("board")], len(letters)
 
     def reschedule(self, it: dict, agenda: list[dict], fresh: list[dict] | None = None, first: bool = False) -> None:
@@ -239,19 +256,22 @@ class Pass:
         with self.lock:
             if first:
                 return
+            acts = list(dict.fromkeys(city.action_line(h) for h in fresh or []))
+            votes = [a for a in acts if not HOLDS.search(a)]            # the next date says what a hold or a referral did
+            did = f"{'. '.join(votes[-3:])}. " if votes else ""
             moved = (new.get("date"), new.get("time"), new.get("source")) != (old.get("date"), old.get("time"), old.get("source"))
             dead = step["lost"]["date"] if step["lost"] else new.get("said")
             gone = "off" if dead and dead == old.get("date") and old["kind"] not in vault.NO_ACTION else "date"     # a message can have given that date
             if new and moved and new["source"] == "agenda":
-                self.tell(it, "date" if new["kind"] in vault.NO_ACTION else "hearing", f"On the agenda: {vault.when(new)}")
+                self.tell(it, "date" if new["kind"] in vault.NO_ACTION else "hearing", f"On the agenda: {vault.when(new)}", did=did)
             elif new and moved and new["source"] == "hold note":
-                self.tell(it, gone, f"No hearing on {vault.nice(new['said'])}. That agenda says that the committee will hold it until {vault.nice(new['date'])}")
+                self.tell(it, gone, f"No hearing on {vault.nice(new['said'])}. That agenda says that the committee will hold it until {vault.nice(new['date'])}", did=did)
             elif new and new["date"] != old.get("date"):
-                self.tell(it, "date", f"Next date: {vault.when(new)}")
+                self.tell(it, "date", f"Next date: {vault.when(new)}", did=did)
             elif step["lost"] and (old or was != step["stage"]):
-                self.tell(it, gone, it["last_line"])
-            elif was != step["stage"] and fresh:
-                self.tell(it, "stage", city.action_line(fresh[-1]))
+                self.tell(it, gone, it["last_line"], did=did)
+            elif acts:
+                self.tell(it, "stage", ". ".join(acts[-3:]), log=False)
 
     def close(self, it: dict, first: bool) -> None:
         if it.get("closed"):
@@ -300,8 +320,8 @@ class Pass:
             if hear and day:
                 it["next"] = {"date": day, "time": "09:00", "body": "City Plan Commission", "place": "", "kind": "plan commission",
                               "url": docket["url"] if source == "agenda" else "", "source": source}
-                it["staff"] = hear["staff"]
-                if (old.get("date"), old.get("source")) != (day, source):
+                view, it["staff"], it["request"] = it.get("staff"), hear["staff"], hear["request"]
+                if (old.get("date"), old.get("source"), view) != (day, source, hear["staff"]):
                     word = "On the agenda" if source == "agenda" else "Moved to"
                     line = f"{word}: {vault.nice(day, '09:00')}, City Plan Commission. Staff view: {hear['staff'] or 'none given'}"
                     if first:
@@ -377,8 +397,11 @@ class Pass:
                 continue
             first = it.get("stage") is None
             was, old = it.get("stage"), it.get("next") or {}
-            it.update(stage=page["stage"], next=page["next"], comments=page["comments"], page=page["id"], meetings=page["meetings"])
+            it.update(stage=page["stage"], next=page["next"], comments=page["comments"], page=page["id"])
             until = f"The comments are {page['comments']}." if page["comments"] else ""
+            it.update(page_mail=page["mail"], box=page["box"])
+            met = {(m["date"], m["body"]) for m in it.get("meetings") or []}
+            it["meetings"] = page["meetings"]
             it["last_line"] = f"The phase now is \"{page['phase']}\". {until}".strip() if page["phase"] else "The page has no active phase."
             self.page_files(it, page, first, over)
             if first:
@@ -391,6 +414,11 @@ class Pass:
             elif page["next"] and page["next"]["date"] != old.get("date"):
                 n = page["next"]
                 self.tell(it, "hearing", f"Next date: {vault.nice(n['date'], n['time'])}, {n['body']}")
+            elif was != page["stage"] and not over:
+                self.tell(it, "stage", f"The page moved from \"{was}\" to \"{page['stage']}\". {until}".strip())
+            for m in page["meetings"]:
+                if not first and (m["date"], m["body"]) not in met and m != page["next"]:
+                    self.tell(it, "date", f"New meeting: {vault.when(m)}, {m['place'] or 'no place given'}")
             it["phase"] = page["phase"]
             if over and not it.get("closed"):
                 it.update(closed=True, decided=page["ended"], next=None, result=f"The comment period ended ({vault.nice(page['ended'])})")
@@ -423,6 +451,8 @@ class Pass:
             new, links = boards.port_kc(self.state["port_kc"], self.today)
             found += new
             self.state["port_kc"] = {k: v for k, v in sorted(links.items())[-40:]}
+            for paper in new:
+                self.address("port_kc", addresses.in_agenda(" ".join(paper["sources"].values())))
         except Exception as e:  # noqa: BLE001 - one source must not stop the run; the fault is reported
             self.faults.append(f"Port KC: {store.squeeze(str(e))[:160]}")
         last = self.state.get("walled_at")
@@ -434,7 +464,7 @@ class Pass:
                 self.state["walled_at"] = self.now.isoformat()
             except Exception as e:  # noqa: BLE001 - see above
                 self.faults.append(f"EDC and kcmo.gov: {store.squeeze(str(e))[:160]}")
-        for ev in getattr(self, "agenda", []):
+        for ev in self.agenda:
             lines = [i["title"] for i in ev["items"] if not i["file"] and len(i["title"]) > 40]
             if lines and not re.search(r"committee|^council$|business session", ev["body"], re.I):
                 found.append({"id": f"AGENDA-{ev['event']}", "source": "board agenda", "body": ev["body"], "date": ev["date"],
@@ -494,8 +524,9 @@ class Pass:
                 it["stage"] = "on a board agenda"
                 it["next"] = {"date": paper["date"], "time": clock, "body": paper["body"], "place": "", "url": paper["url"],
                               "kind": "board meeting", "source": "agenda"}
-            else:
-                it["stage"], it["next"] = it.get("stage") or "in a board paper", None
+            else:                      # a later meeting of this item keeps its date, and `board_dates` closes one that passed
+                it["stage"] = it.get("stage") or testimony.PAPER
+                it.setdefault("next", None)
             it["last_line"] = f"{line}."
             if new:
                 it["log"].append({"date": self.day, "text": line})
@@ -531,13 +562,14 @@ class Pass:
         gives the next meeting of the board, and it can cancel one."""
         calendar = self.state["walled"].get("edc_meetings") or []
         for it in self.items.values():
-            if it.get("source") not in BOARDS or it.get("closed"):
+            if it.get("source") not in BOARDS or it.get("closed") or not it.get("track", True):
                 continue
             old, days = it.get("next") or {}, boards.meetings_of(it["key"], calendar)
             if old and old["date"] < self.day:
-                it.update(next=None, stage="after a board meeting", last_line=f"It was on the agenda of {vault.nice(old['date'])}, {old['body']}. Look for the result in the minutes.")
+                it.update(next=None, stage=testimony.AFTER, last_line=f"It was on the agenda of {vault.nice(old['date'])}, {old['body']}. Look for the result in the minutes.")
+                self.tell(it, "stage", it["last_line"])
             elif old and any(d["cancelled"] and d["date"] == old["date"] for d in days):
-                it.update(next=None, stage="in a board paper", last_line=f"The EDC calendar says that the meeting of {vault.nice(old['date'])} is cancelled.")
+                it.update(next=None, stage=testimony.WAITS, last_line=f"The EDC calendar says that the meeting of {vault.nice(old['date'])} is cancelled.")
                 self.tell(it, "off", it["last_line"])
             it["board_next"] = next((d for d in days if not d["cancelled"] and d["date"] >= self.day), None)
 
@@ -553,13 +585,25 @@ class Pass:
         if it.get("page"):
             page = speak.sources(speak.page(it["page"], self.today))
             return page | {a["name"]: text for a in it.get("links") or [] if a.get("board") and (text := papers.read(a["url"])[0]).strip()}
+        if it.get("source") in (*BOARDS, "zoning code page"):
+            docs: dict[str, str] = {}
+            for a in it.get("links") or []:              # Port KC has an agenda and a presentation for one meeting, and the link is one of the two
+                day = next((d for d, urls in self.state["port_kc"].items() if a["url"] in urls.values()), "")
+                docs.update({f"Port KC {name} {day}": url for name, url in self.state["port_kc"][day].items()} if day else {a["name"]: a["url"]})
+            return {name: text for name, url in docs.items() if (text := papers.read(url)[0]).strip()}
         it["unopened"] = []
         _, text = city.text_of(it["id"])
+        it["own_kind"] = city.own_kind(text)
+        it["kind"] = it["own_kind"] or it["kind"]
         out = {"Ordinance text" if it["kind"] == "Ordinance" else f"{it['kind']} text": text}
-        links = sorted(it.get("links") or [], key=lambda a: (not re.search(r"docket memo|fact sheet", a["name"], re.I), not a.get("board"), a["name"]))
+        mail = testimony.letters(it.get("links") or [])
+        links = sorted((a for a in it.get("links") or [] if a not in mail), key=lambda a: (not re.search(r"docket memo|fact sheet", a["name"], re.I), not a.get("board"), a["name"]))
         for a in links[:12]:
             body, how = papers.read(a["url"])
-            if body.strip():
+            if papers.mailed(body):
+                papers.keep(a["url"], "")
+                self.log(f"{it['key']}: \"{a['name']}\" is a letter to the city, so no model gets it")
+            elif body.strip():
                 out[a["name"]] = body
             else:
                 self.log(f"{it['key']}: \"{a['name']}\" gave no text ({how})")
@@ -571,7 +615,8 @@ class Pass:
         """The full reading of one item. The owner's own words go with it."""
         why = it["reread"]
         before = it if it.get("read") == "full" else None
-        got, usd = judge.read(it, self.sources(it), owner=it.get("owner", ""), before=before, caller=self.caller)
+        texts = self.sources(it)
+        got, usd = judge.read(it, texts, owner=it.get("owner", ""), before=before, caller=self.caller)
         with self.lock:
             self.cost += usd
             self.count["read"] += 1
@@ -580,6 +625,9 @@ class Pass:
             change = got.pop("change")
             it.update(got)
             it.update(read="full", read_at=self.day)
+            self.texts[it["key"]] = texts
+            if before and (change or why == "text" or was != it["position"]):
+                it["revision"] = it.get("revision", 0) + 1       # the draft of this item is then out of date
             it.pop("reread", None)
             it.pop("sources", None)
             if it.get("unopened") and it.get("tries", 0) < TRIES:
@@ -610,10 +658,80 @@ class Pass:
         if len(todo) > limit:
             self.log(f"{len(todo) - limit} readings wait for the next run")
 
+    # ------------------------------------------------------------ the testimony
+
+    def draft(self, it: dict) -> None:
+        """Write the testimony of one item. The papers come from the reading of this run, or from the cache."""
+        old, letters = it.get("draft"), []
+        if it.get("source") == "plan case":
+            texts = {"The case record of the city": f"{it['title']}\nStatus: {it.get('status', '')}. Filed: {it.get('introduced', '')}.",
+                     "The docket of the City Plan Commission": f"{it.get('request', '')} Staff view: {it.get('staff', '')}" if it.get("request") else ""}
+        else:
+            seen = dict(it)
+            texts = self.texts.pop(it["key"], None) or self.sources(seen)
+            it.update({k: seen[k] for k in ("kind", "own_kind") if k in seen})
+            if it.get("source") == "council":
+                letters = testimony.own(testimony.letters(city.attachments(it["id"])))
+        noted, unsent = vault.own_words(it["key"])
+        earlier = "\n\n".join(x for x in [*(papers.read(a["url"])[0] for a in letters), noted] if x)
+        got, usd = testimony.write(it, texts, voice=vault.voice(), earlier=earlier, unsent=unsent, caller=self.caller)
+        with self.lock:
+            self.cost += usd
+            self.count["drafts"] += 1
+            if letters:
+                it["sent"] = letters
+            why = testimony.why_new(old or {}, it)
+            it["draft"] = {**got, "wrote": (old or {}).get("wrote", ""), "at": self.day}
+            words = len(got["text"].split())
+            fault = " A check failed, so correct it first" if got["faults"] else ""
+            self.tell(it, "draft", f"{f'New testimony draft, because {why}' if old else 'Testimony draft ready'} ({words} words).{fault}".rstrip("."))
+            self.log(f"draft {it['key']} {it['short']}: {got['stance']}, {words} words, {len(got['faults'])} faults, ${usd:.2f}")
+
+    def draft_all(self, limit: int, keys: Sequence[str] = ()) -> None:
+        """Write each testimony that is wanted now, the nearest date first. `keys` leaves out all other items.
+
+        A model that does not answer stops only the drafts: the updates of the city must still go out, and the next slot tries again.
+        """
+        for it in self.items.values():
+            d = it.get("draft")
+            if d and testimony.outdated(it):
+                d["stale"], d["record"] = self.day, testimony.record(it)
+                self.tell(it, "draft", f"The record changed after {'you sent' if testimony.sent(it) else 'you wrote'} your testimony, so read the text again")
+        todo = sorted((it for it in self.items.values() if testimony.wanted(it) and (not keys or it["key"] in keys)),
+                      key=lambda it: ((it.get("next") or {}).get("date") or "9", -int(str(vault.pick(it, "importance") or 0)), it["key"]))
+
+        def one(it: dict) -> None:
+            self.draft(it)
+            self.save()
+
+        try:
+            self.each(one, todo[:limit])
+        except judge.ModelDown as e:
+            self.faults.append(f"testimony drafts: {e}")
+        if len(todo) > limit:
+            self.log(f"{len(todo) - limit} drafts wait for the next run")
+
+    def address(self, body: str, mail: str) -> None:
+        """Keep the testimony address that a paper of the body gives. A new one gets a line, because the links in a sent message are then wrong."""
+        known = {"council": addresses.COUNCIL, "cpc": addresses.PLAN_COMMISSION, "port_kc": addresses.PORT_KC}[body]
+        old = self.state["addresses"].get(body) or known
+        if mail and mail != old:
+            self.state["news"].append({"key": "", "kind": "lead", "at": self.day, "text": f"The testimony address changed from {old} to {mail}. The notes have the new one."})
+        if mail:
+            self.state["addresses"][body] = mail
+
+    def find_addresses(self) -> None:
+        """The address on the next committee agenda and on the docket of the City Plan Commission."""
+        near = [e for e in sorted(self.agenda, key=lambda e: e["date"]) if "committee" in e["body"].lower() and e["url"].lower().endswith(".pdf") and not e["cancelled"]]
+        if near:
+            self.address("council", addresses.in_agenda(papers.read(near[0]["url"])[0]))
+        self.address("cpc", (self.state["walled"].get("cpc") or {}).get("mail", ""))
+
     # ------------------------------------------------------------ after the readings
 
     def settle(self) -> None:
-        """Decide which items get a note, and announce the new ones."""
+        """Decide which items get a note and where a testimony on each one goes, and announce the new ones."""
+        found = {**(self.state["walled"].get("addresses") or {}), **self.state["addresses"]}
         for it in self.items.values():
             weight = int(str(vault.pick(it, "importance") or 0))
             fresh = it.pop("new", False)
@@ -622,6 +740,7 @@ class Pass:
             if it.get("closed") and not it.get("note"):
                 floor = 3 if divided else NOTE_CLOSED
             it["wants_note"] = bool(it.get("track", True) and not it.get("family") and (weight >= floor or it.get("my_position")))
+            it["send"] = addresses.route(it, found) if it["wants_note"] and not it.get("closed") else {}
             old = old_file(it, self.today, self.state.get("dockets"))
             if old and not it.get("docket_note") and not it.get("family") and not self.quiet:
                 self.state["news"].append({"key": it["key"], "kind": "old", "text": old, "at": self.day})

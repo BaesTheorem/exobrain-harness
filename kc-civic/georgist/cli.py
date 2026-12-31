@@ -3,6 +3,7 @@
     georgist-watch run [--force] [--no-send] [--no-walled]   one pass, when it is due
     georgist-watch backfill --since 2026-01-01 [--workers 3]  read a past period, with no digest
     georgist-watch read [--reads 500] [--workers 3]           do the full readings that wait, and write the notes
+    georgist-watch draft [KEY ...] [--again] [--workers 3]    write the testimony drafts that wait, or those of the named items
     georgist-watch list [--all]                               open items by date and weight
     georgist-watch show KEY                                   everything that is stored on one item
     georgist-watch events [--days 90] [--weight 4]            open houses and important hearings as JSON, for the local events scan
@@ -10,7 +11,7 @@
     georgist-watch drop KEY                                   stop tracking an item
     georgist-watch check                                      compare the sort with the city's incentive map
     georgist-watch render                                     write the notes again from the stored data
-    georgist-watch intro [--no-send]                          one digest of the open items and the dates of the next three weeks
+    georgist-watch intro [--days 21] [--no-send]              one digest of the dates that come, with the state of each testimony
     georgist-watch status
 
 Exit codes: 0 done or not due, 75 a source or the model did not answer (the run
@@ -27,10 +28,11 @@ import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 
-from . import city, digest, judge, store, vault, watch, weekly
+from . import city, digest, judge, store, testimony, vault, watch, weekly
 
 DUE = (17, 30)
 READS = 30
+DRAFTS = 40          # testimony drafts in one run. The rest waits for the next slot
 DEFER = 75
 
 
@@ -61,7 +63,7 @@ def take_owner(p: watch.Pass) -> dict[str, dict]:
 
 
 def write_vault(p: watch.Pass, notes: dict[str, dict]) -> None:
-    n = vault.write_notes(p.items, notes)
+    n = vault.write_notes(p.items, notes, p.day, say)
     vault.write_base()
     vault.write_table("Council votes.md", vault.votes_note(p.items))
     say(f"{n} notes changed in the vault")
@@ -76,32 +78,29 @@ def note_faults(p: watch.Pass) -> None:
         say(f"FAULT {f}")
 
 
-def fault_lines(p: watch.Pass) -> list[str]:
-    out = []
-    for name, f in (p.state.get("faults") or {}).items():
-        if (p.today - datetime.fromisoformat(f["since"]).date()).days >= 3:
-            out.append(f"No data from {name} since {vault.nice(f['since'])}.")
+def fault_lines(p: watch.Pass) -> list[dict]:
+    """A source that gave nothing for three days gets a line one time a week."""
+    week = p.today.strftime("%G-%V")
+    out = [{"key": "", "kind": "fault", "at": p.day, "text": f"{name} gave no data since {vault.nice(f['since'])}: {f['text'].partition(': ')[2]}"}
+           for name, f in (p.state.get("faults") or {}).items() if (p.today - date.fromisoformat(f["since"])).days >= 3]
+    if not out or p.state.get("fault_told") == week:
+        return []
+    p.state["fault_told"] = week
     return out
 
 
 def tell_owner(p: watch.Pass, send: bool) -> None:
-    p.state["news"] += digest.reminders(p.items, p.state["reminded"], p.today)
+    p.state["news"] += digest.reminders(p.items, p.state["reminded"], p.today) + fault_lines(p)
     p.save()
-    banner, text = digest.compose(p.state["news"], p.items, p.today)
-    broken = fault_lines(p)
-    if broken and p.state.get("fault_told") != p.today.strftime("%G-%V"):
-        p.state["fault_told"] = p.today.strftime("%G-%V")
-        text = "\n".join([text, *broken]).strip()
-        banner = banner or broken[0]
-    if not banner:
-        say(f"no message: {len(p.state['news'])} small changes")
+    banner, parts = digest.compose(p.state["news"], p.items, p.today)
+    if not parts:
         p.state["news"] = []
-    elif digest.send(banner, text, p.today, dry=not send):
-        if send:
-            p.state["news"] = []
-            say(f"sent: {banner}")
+        say("no message, because nothing changed")
     else:
-        say("the message did not go out, so the next run sends it again")
+        left = digest.send(banner, parts, p.today, dry=not send)
+        if send:
+            p.state["news"] = left
+            say(f"sent {len(parts)} messages: {banner}" if not left else f"{len(left)} lines did not go out, so the next slot sends them")
     p.save()
 
 
@@ -125,8 +124,10 @@ def one_pass(p: watch.Pass, matters: list[dict], index: dict, notes: dict, *, wa
     p.board_dates()
     watch.families(p.items)
     p.save()
+    p.find_addresses()
     p.read_all(limit)
     p.settle()
+    p.draft_all(DRAFTS)
     if week:
         weekly.run(p)
     note_faults(p)
@@ -134,11 +135,24 @@ def one_pass(p: watch.Pass, matters: list[dict], index: dict, notes: dict, *, wa
     p.save()
 
 
+def between(send: bool) -> int:
+    """A slot with no pass due. It reads the owner's edits, writes the drafts that wait, and sends each reminder and each line that did not go out."""
+    t0 = time.time()
+    p = watch.Pass(log=say)
+    notes = take_owner(p)
+    p.settle()
+    p.draft_all(DRAFTS)
+    write_vault(p, notes)                              # also with no new draft, because the mail link in a note must follow the owner's edit
+    tell_owner(p, send)
+    if p.count["drafts"] or p.faults:
+        finish(p, "between", t0)
+    return 0
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     state = store.load("state.json", {})
     if not args.force and not due(state.get("last_success"), store.now()):
-        say("not due")
-        return 0
+        return between(send=not args.no_send)
     t0 = time.time()
     p = watch.Pass(log=say)
     notes = take_owner(p)
@@ -185,6 +199,27 @@ def cmd_read(args: argparse.Namespace) -> int:
     write_vault(p, notes)
     p.save()
     finish(p, "read", t0)
+    return 0
+
+
+def cmd_draft(args: argparse.Namespace) -> int:
+    """Write the testimony of the named items, or of each item that needs one. A text that the owner changed or sent stays."""
+    t0 = time.time()
+    p = watch.Pass(log=say, workers=args.workers, quiet=True)
+    notes = take_owner(p)
+    p.settle()
+    for key in args.keys:
+        it = p.items.get(key)
+        why = ("it is not tracked" if it is None else "its note has your own text. Remove the text there to get a new one" if (it.get("draft") or {}).get("mine")
+               else "you sent the text. Clear `testified` in the note to get a new one" if testimony.sent(it) else "")
+        if it is None or why:
+            say(f"{key}: no draft, because {why}")
+        elif args.again and it.get("draft"):
+            it["draft"]["basis"] = ""
+    p.draft_all(args.limit, args.keys)
+    write_vault(p, notes)
+    p.save()
+    finish(p, "draft", t0)
     return 0
 
 
@@ -256,6 +291,7 @@ def cmd_add(args: argparse.Namespace) -> int:
         p.items[args.file].setdefault("fixed", {}).setdefault("importance", max(3, digest.weight(p.items[args.file])))
     p.read_all(3)
     p.settle()
+    p.draft_all(1, [args.file])
     store.save("seen.json", p.seen)
     write_vault(p, notes)
     p.save()
@@ -301,23 +337,27 @@ def cmd_render(_: argparse.Namespace) -> int:
 def cmd_intro(args: argparse.Namespace) -> int:
     p = watch.Pass(log=say, quiet=True)
     live = [it for it in p.items.values() if it.get("wants_note") and not it.get("closed")]
-    last = (p.today + timedelta(days=21)).isoformat()
+    last = (p.today + timedelta(days=args.days)).isoformat()
     marks = dict(p.state["reminded"])
     news = digest.reminders(p.items, marks, p.today)
     soon = {n["key"] for n in news}
-    news += [{"key": it["key"], "kind": "hearing", "at": p.day, "text": vault.when(n)}
-             for it in live if (n := it.get("next")) and n["date"] <= last and digest.weight(it) >= 3 and it["key"] not in soon
-             and n["kind"] not in vault.NO_ACTION
+    news += [{"key": it["key"], "kind": "reminder", "at": p.day, "on": n["date"], "text": ""}
+             for it in live if (n := it.get("next")) and n["date"] <= last and it["key"] not in soon and n["kind"] not in vault.NO_ACTION
              and (vault.position(it) != "watch" or n["kind"] in digest.INVITES)]
-    _, text = digest.compose(news, p.items, p.today)
+    _, parts = digest.compose(news, p.items, p.today)
     tally = {k: sum(1 for it in live if vault.position(it) == k) for k in ("support", "amend", "oppose", "watch")}
-    head = (f"The tracker is ready. It follows {len(live)} open items: {tally['support']} to support, {tally['amend']} to amend, "
-            f"{tally['oppose']} to oppose and {tally['watch']} to watch.")
-    ok = digest.send(f"{len(live)} open items are in the base", f"{head}\n{text}", p.today, dry=args.no_send)
-    if ok and not args.no_send:
+    drafts = sum(1 for it in live if testimony.shown(it))
+    head = (f"The base has {len(live)} open items: {tally['support']} to support, {tally['amend']} to amend, {tally['oppose']} to oppose and {tally['watch']} to watch. "
+            f"{drafts} of them have a testimony draft in the note. These are the dates to {vault.nice(last)}.")
+    if parts and len(head) + len(parts[0][0]) < digest.ROOM:
+        parts[0] = (f"{head}\n{parts[0][0]}", parts[0][1])
+    else:
+        parts.insert(0, (head, []))
+    left = digest.send(f"{drafts} testimony drafts are in the notes", parts, p.today, dry=args.no_send)
+    if not left and not args.no_send:
         p.state["reminded"] = marks                    # the next run does not send the same reminders again
         p.save()
-    return 0 if ok else 1
+    return 1 if left else 0
 
 
 def cmd_status(_: argparse.Namespace) -> int:
@@ -358,7 +398,14 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--weight", type=int, default=4)
     sub.add_parser("add").add_argument("file")
     sub.add_parser("drop").add_argument("key")
-    sub.add_parser("intro").add_argument("--no-send", action="store_true")
+    s = sub.add_parser("draft")
+    s.add_argument("keys", nargs="*", metavar="KEY")
+    s.add_argument("--again", action="store_true")
+    s.add_argument("--workers", type=int, default=3)
+    s.add_argument("--limit", type=int, default=500)
+    s = sub.add_parser("intro")
+    s.add_argument("--days", type=int, default=21)
+    s.add_argument("--no-send", action="store_true")
     for name in ("check", "render", "status"):
         sub.add_parser(name)
     args = ap.parse_args(argv)
@@ -369,7 +416,7 @@ def main(argv: list[str] | None = None) -> int:
         pass
     store.data_dir().mkdir(parents=True, exist_ok=True)
     with (store.data_dir() / "lock").open("w") as lock:
-        if args.cmd in ("run", "backfill", "read", "add", "drop", "render", "intro"):
+        if args.cmd in ("run", "backfill", "read", "draft", "add", "drop", "render", "intro"):
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
