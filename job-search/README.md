@@ -46,7 +46,11 @@ Daily unattended discovery scan for the `/job-search` skill.
   required JD lines and ghost-posting flags). `liveness.py` checks that a posting is open through the ATS
   API first (Greenhouse/Lever 404, Ashby board membership, Workday `canApply` or `403 S22`), and
   `--sweep --write` closes dead candidate notes; the first sweep (2026-10-23) closed 45. `runlog.py wrap
-  <lane> -- <cmd>` records each lane run in `state/runs.jsonl`; `runlog.py yield` reports yield per lane.
+  <lane> -- <cmd>` records each lane run in `state/runs.jsonl`; `runlog.py yield` reports yield per lane,
+  the funnel from application to invitation to interview, the discovery delay (`date_added` minus
+  `posted`) and the recall on postings that `workday_wide.py` sees for the first time. The funnel
+  marks a source LOW when the 95% interval of its applications per tracked posting is wholly below
+  the rate of all other sources.
   `jobprofile.py` reads the gitignored `profile.yaml` at the harness root (metro, titles, paths); the
   floors still come from `.env`. Keep these four files the same as the package copies.
 - **`fit-gate.py`** (added 2026-10-09) -- gate 4 (strong fit) as arithmetic. Each listing
@@ -60,7 +64,8 @@ Daily unattended discovery scan for the `/job-search` skill.
   at roughly 50% real overlap: the audit matched topics, not verbs.
 - **`nicheboards.py`** (added 2026-08-14) -- niche-board lane through the boards' own data
   paths instead of Google X-ray (whose lagged index + silent wrong-domain results kept the
-  lane looking dry). Himalayas public JSON API (search param ignored, `limit` silently
+  lane looking dry). Himalayas is off by default since 2026-12-30, because the yield report
+  marks it LOW; `--with-himalayas` runs it. Himalayas public JSON API (search param ignored, `limit` silently
   capped at 20 -- both handled), Remotive API, WeWorkRemotely RSS (no salary in feed, so
   its hits surface as LEADS, never survivors), BuiltIn server-rendered scrape. Applies the
   gates on structured fields; prints survivors / leads / declines. Fetches retry three times
@@ -78,6 +83,44 @@ Daily unattended discovery scan for the `/job-search` skill.
   Zero index lag; covers postings that never crosspost. First poll per board is a baseline.
   State (snapshot + employer list) is gitignored under `state/` -- it reveals where Alex
   applies. Pin extra boards in `state/watchlist-extra.json`.
+- **`workday_wide.py`** + **`com.exobrain.workday-wide.plist`** (added 2026-12-30) -- the Workday
+  boards that no lane picked. `workday.py` reads the boards of employers that the tracker already
+  holds. This lane reads a public list of about 6,700 boards (the Workday list of the
+  job-board-aggregator project, which cannot read most of them itself from cloud addresses).
+  - **`poll`** is the launchd job. Each day it reads one slice, oldest read first, so the list
+    turns over in 14 days: two searches per board, a strict title filter, the location test, then
+    the detail request and `workday.gate()` for each row that is left. Rows that pass go into a
+    queue in `state/workday-wide.json`. One request per second, at most 12 detail requests per
+    board per read. A row from an employer on the blocklist (`employer_block.py`) does not go into
+    the queue: the test uses the employer name of the detail page, the tenant name and the host.
+  - **`show`** is the lane of the daily scan. It sends no request and prints the 6 newest queued
+    rows that the tracker does not hold, each with the employer name from the detail page. A row
+    leaves when a note or a ledger row exists for it, when its employer goes on the blocklist, or
+    after 7 days. Notes from this lane use `source: workday` and `lane: workday-wide`.
+  - **`status`** prints the rotation: boards read, boards that Workday does not know, the queue,
+    a hold.
+  - **Challenge pages.** The poll never works around one. Five in a row, or ten in one run, stop
+    the run and start a hold of 3 days, then 6, 12 and 24. `workday.py` and a person's own
+    applications use the same address, so this lane is the one that stops.
+  - **A board that does not answer.** A board that fails one time (a timeout, a 5xx, data of an
+    unknown shape) is read first by the next run. After a second failure in a row, one challenge
+    page, or Workday's own 403 answer (a board that is not public: 23 of the 479 boards in the first
+    poll), the board
+    goes to the back of the rotation. Thus boards that never answer cannot collect at the front and
+    stop each run there. A bad answer from one board does not end a run.
+  - **A missed run is permitted.** The rotation is by last read date, so a day with no poll makes
+    the cycle one day longer and loses no board. The job has six slots each day and goes through
+    `bin/net-gate`. The state is saved every 25 boards, so a poll that dies when the laptop sleeps
+    loses little, and the next slot reads the rest of the slice. After the slice is complete, the
+    later slots exit at once. The lane never reads two slices in one day to catch up.
+  - **Recall.** An in-lane posting that is older than 7 days when the lane first sees it was open
+    to every keyword lane for that long. The poll writes one line per such posting to
+    `state/recall.jsonl`, and `runlog.py yield` prints the share that the tracker already held.
+  - The module text has the measurements behind the two searches, the cycle and the title filter.
+  - Install: `bin/procname make workday-wide /opt/homebrew/bin/python3` (the plist names that
+    interpreter, so Activity Monitor shows the job by name), then copy the plist to
+    `~/Library/LaunchAgents/` and bootstrap it as shown below for the scan.
+  - Log: `~/Library/Logs/exobrain/workday-wide.log`.
 - **`workday.py`** (added 2026-08-26) -- the Workday half of the ATS-direct lane. `ats-watchlist.py`
   covers Greenhouse/Lever/Ashby; a large share of mid-market and enterprise employers host on
   Workday instead, and those postings often never crosspost. Polls each tenant's unauthenticated
@@ -186,6 +229,9 @@ Daily unattended discovery scan for the `/job-search` skill.
   prints instructions and exits 0 so the headless scan logs the lane as skipped, not failed.
   `--control ID ...` prints the full record for known postings (the JD-read path; the API
   ignores a `ControlNumber` parameter, so the script matches by keyword and checks the ID).
+  Since 2026-12-30 it leaves out a General Schedule posting whose lowest grade is above GS-12
+  (`MAX_LOW_GRADE`) and prints the count: of the 92 postings from the lane that had a JD read,
+  the 51 that started at GS-13 or higher all failed.
 - **`nearby.py`** + **`nearby_report.py`** (added 2026-12-02) -- each posting that has a work
   site in a circle around the home point. The lane keeps each title and each industry. The
   other lanes look for one type of work in the full metro area. This lane gives an answer to
