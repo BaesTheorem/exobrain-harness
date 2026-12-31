@@ -112,6 +112,8 @@ FAULTS = [
     ("the testimony of the owner gets no link", VAULT, 'MEETINGS = ("Meeting Prep", "Testimony")', 'MEETINGS = ("Meeting Prep",)'),
     ("a comment period ends with no reminder", DIGEST, ' and weight(it) < 4 and n["kind"] not in INVITES:', " and weight(it) < 4:"),
     ("the intro sends its reminders again the next day", CLI, '        p.state["reminded"] = marks', '        p.state["reminded"] = {}'),
+    ("a reminder that waits goes out again after the intro", CLI, ' or (n["key"], n["on"]) not in told]', "]"),
+    ("the intro empties the whole queue", CLI, 'if n["kind"] != "reminder" or (n["key"], n["on"]) not in told]', "if False]"),
     ("the weight of the owner goes away", VAULT,
      "    return (it.get(\"fixed\") or {}).get(field, it.get(field))", "    return it.get(field)"),
     # --- the message ---

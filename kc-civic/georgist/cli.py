@@ -356,6 +356,8 @@ def cmd_intro(args: argparse.Namespace) -> int:
     left = digest.send(f"{drafts} testimony drafts are in the notes", parts, p.today, dry=args.no_send)
     if not left and not args.no_send:
         p.state["reminded"] = marks                    # the next run does not send the same reminders again
+        told = {(n["key"], n["on"]) for n in news}
+        p.state["news"] = [n for n in p.state["news"] if n["kind"] != "reminder" or (n["key"], n["on"]) not in told]
         p.save()
     return 1 if left else 0
 

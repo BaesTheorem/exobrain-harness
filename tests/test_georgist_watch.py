@@ -1596,8 +1596,13 @@ def test_the_intro_holds_the_reminders_and_the_next_run_does_not_repeat_them(tow
     out: list[str] = []
     monkeypatch.setenv("GEORGIST_NOW", "2026-12-30T19:00:00")
     monkeypatch.setattr(digest, "send", lambda banner, parts, today, dry=False: out.append("\n".join(text for text, _ in parts)) or [])
-    assert cli.main(["intro", "--no-send"]) == 0 and not store.load("state.json", {}).get("reminded")
+    waiting = [{"key": "260900", "kind": "reminder", "at": "2026-12-30", "on": "2026-12-31", "text": ""},
+               {"key": "260902", "kind": "reminder", "at": "2026-12-30", "on": "2027-03-02", "text": ""},
+               {"key": "260900", "kind": "new", "at": "2026-12-30", "text": ""}]
+    store.save("state.json", {"news": waiting})
+    assert cli.main(["intro", "--no-send"]) == 0 and store.load("state.json", {}) == {"news": waiting}
     assert cli.main(["intro"]) == 0
+    assert store.load("state.json", {})["news"] == waiting[1:]              # only the reminder that this digest holds goes out of the queue
     assert "3 to support" in out[1] and out[1].index("260900") < out[1].index("260901") and "260902" not in out[1] and out[1].count("260900](") == 1
     assert set(store.load("state.json", {})["reminded"]) == {"260900|2026-12-31|4", "260900|2026-12-31|1"}
 
