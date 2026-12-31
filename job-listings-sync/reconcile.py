@@ -11,6 +11,12 @@ Triggered when files in Projects/Get new job/Job Listings/ change. Logic:
   → set rejection_date=today
   Captures rejection-email confirmations.
 
+- status in {interviewing, offer} AND no invite_date
+  → set invite_date=today
+  The status moves when the employer asks for a screen or an interview, so
+  the day of the move stands in for the invitation date when nobody wrote the
+  real one. `interviewed` is not touched: an invitation is not an interview.
+
 We intentionally do NOT stamp application_date when status is already
 {applied, rejected, withdrawn, closed, interviewing, offer} -- those records
 either have a real historical date already, or had an unknown date at
@@ -98,6 +104,11 @@ def reconcile_file(path: Path, today: str) -> list[str]:
     if status == "rejected" and not rejection_date:
         updates["rejection_date"] = today
         changes.append(f"set rejection_date={today}")
+
+    # Rule 3: interviewing or offer with no invite_date → set today.
+    if status in ("interviewing", "offer") and not fields.get("invite_date", "").strip():
+        updates["invite_date"] = today
+        changes.append(f"set invite_date={today}")
 
     # We deliberately do NOT auto-stamp application_date when applied=true but
     # status is already in {applied, rejected, withdrawn, closed, interviewing,

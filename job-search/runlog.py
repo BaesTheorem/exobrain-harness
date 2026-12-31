@@ -14,10 +14,14 @@ Three ways in:
   - the report:             runlog.py yield [--days 30]
 
 The yield report counts, per lane: runs, failed runs, rows, survivors, leads
-(from runs.jsonl), and then the tracker funnel by the notes' `source:` field:
-notes, applied, interviewing, offer. A lane with many runs and no applied notes
-is a candidate to demote; a lane that fails often is a tooling problem, not a
-dry source, and the report keeps the two apart.
+(from runs.jsonl), and then the tracker funnel by the notes' `source:` field
+(the board or ATS that holds the posting) and by their `lane:` field (the
+discovery lane that showed it first): notes, applied, invited, interviewed,
+offer. A lane with many runs and no applied notes is a candidate to demote; a
+lane that fails often is a tooling problem, not a dry source, and the report
+keeps the two apart. Two more blocks measure the search itself: the discovery
+delay (how long a posting was open before the tracker took it in) and the
+recall on postings that the wide Workday lane sees for the first time.
 
 INVARIANTS
 - A wrapped command's output passes through unchanged, and its exit code is
@@ -31,6 +35,7 @@ import argparse
 import collections
 import datetime as dt
 import json
+import math
 import os
 import re
 import subprocess
@@ -120,72 +125,163 @@ def wrap(lane: str, cmd: list[str]) -> int:
     return run.exit
 
 
-def tracker_funnel() -> dict[str, collections.Counter]:
-    """{source: Counter(status)} over every job-listing note."""
-    funnel: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+LATE_DAYS = 7  # the keyword lanes search this many days back (angles.WINDOW)
+SMALL_SOURCE = 5  # the funnel table folds a source with fewer notes into one line
+KEY_RE = re.compile(r"^([A-Za-z_]\w*):[ \t]*(.*)$", re.M)
+
+
+def fields(text: str) -> dict[str, str]:
+    """Frontmatter of a note, or of a ledger row's saved text, as plain strings."""
+    if text.startswith("---"):
+        text = text[3:]
+    fm = text.split("\n---", 1)[0]
+    return {k: v.strip().strip("'\"").strip() for k, v in KEY_RE.findall(fm)}
+
+
+def tracker_rows() -> list[dict[str, str]]:
+    """Every tracked posting: the job-listing notes, then the near-miss ledger."""
+    rows = []
     for root, dirs, files in P.walk_roots():
         dirs[:] = [d for d in dirs if not d.startswith(".")]
         for name in files:
             if not name.endswith(".md"):
                 continue
             try:
-                head = (Path(root) / name).read_text(encoding="utf-8", errors="replace")[:3000]
+                f = fields((Path(root) / name).read_text(encoding="utf-8", errors="replace"))
             except OSError:
                 continue
-            fm = head.split("\n---", 1)[0]
-            if not re.search(r"^type:\s*['\"]?job-listing\b", fm, re.M):
-                continue
-            src = re.search(r"^source:\s*['\"]?([^'\"\n]+)", fm, re.M)
-            st = re.search(r"^status:\s*['\"]?([\w-]+)", fm, re.M)
-            source = src.group(1).strip().lower() if src else "unknown"
-            if source.startswith("http"):
-                source = "url"
-            funnel[source][st.group(1).lower() if st else "unknown"] += 1
+            if f.get("type", "").startswith("job-listing"):
+                rows.append(f)
     # retired near-miss notes still count in the funnel
     for r in listings.load_ledger():
-        source = (r["source"] or "unknown").lower()
-        funnel["url" if source.startswith("http") else source]["skipped"] += 1
-    return funnel
+        f = fields(r.get("text") or "")
+        f.update(status="skipped", applied="false", source=r.get("source") or f.get("source", ""),
+                 date_added=r.get("date_added") or f.get("date_added", ""))
+        rows.append(f)
+    return rows
 
 
-SCREEN_KEY = re.compile(r"^(?:phone_screen_\w+|interview\w*|reinterview_\w+):\s*\S", re.M)
+def stage(f: dict[str, str]) -> set[str]:
+    """How far one posting got: applied, invited, interviewed, offer.
 
-
-def employer_funnel() -> dict[str, collections.Counter]:
-    """{"law firm"|"other": Counter} over every job-listing note.
-
-    Law firm = `law_firm: true` in the frontmatter, else lawfirm.is_law_firm()
-    on `company`. `screened` counts a note that is interviewing or has an
-    offer now, OR carries `interviewed: true` or a phone-screen/interview
-    field, so a screen that later ended in a rejection still counts.
+    `invited` is the employer's answer to the application: it asked for a
+    screen, an interview, a recorded video or a work test (`invite_date`). An
+    invitation that Alex declined counts, because the application passed the
+    resume filter. `interviewed` needs `interviewed: true`, and `interviewed:
+    false` is not a screen: until 2026-12-30 a loose key match counted it as
+    one, and the screen column was several times too high.
     """
+    if f.get("applied", "").lower() != "true":
+        return set()  # a closed or withdrawn note is not an application
+    status = f.get("status", "").lower()
+    talked = f.get("interviewed", "").lower() == "true"
+    got = {"applied"}
+    if f.get("invite_date") or talked or status in ("interviewing", "offer"):
+        got.add("invited")
+    if talked:
+        got.add("interviewed")
+    if status == "offer":
+        got.add("offer")
+    return got
+
+
+def source_of(f: dict[str, str]) -> str:
+    s = (f.get("source") or "unknown").lower()
+    return "url" if s.startswith("http") else s
+
+
+def employer_kind(f: dict[str, str]) -> str:
+    """Law firm = `law_firm: true` in the frontmatter, else lawfirm.is_law_firm() on `company`."""
+    flag = f.get("law_firm", "").lower()
+    law = flag == "true" if flag in ("true", "false") else is_law_firm(f.get("company", ""))
+    return "law firm" if law else "other"
+
+
+def funnel(rows: list[dict[str, str]], key) -> dict[str, collections.Counter]:
+    """{key(row): Counter(notes, skipped, applied, invited, interviewed, offer)}"""
     out: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
-    for root, dirs, files in P.walk_roots():
-        dirs[:] = [d for d in dirs if not d.startswith(".")]
-        for name in files:
-            if not name.endswith(".md"):
-                continue
-            try:
-                head = (Path(root) / name).read_text(encoding="utf-8", errors="replace")[:5000]
-            except OSError:
-                continue
-            fm = head.split("\n---", 1)[0]
-            if not re.search(r"^type:\s*['\"]?job-listing\b", fm, re.M):
-                continue
-            flag = re.search(r"^law_firm:\s*(true|false)\b", fm, re.M | re.I)
-            co = re.search(r"^company:\s*['\"]?([^'\"\n]+)", fm, re.M)
-            law = (flag.group(1).lower() == "true") if flag else is_law_firm(co.group(1) if co else "")
-            st = re.search(r"^status:\s*['\"]?([\w-]+)", fm, re.M)
-            status = st.group(1).lower() if st else "unknown"
-            c = out["law firm" if law else "other"]
-            c["notes"] += 1
-            if status in ("applied", "interviewing", "offer", "rejected", "withdrawn", "closed"):
-                c["applied+"] += 1
-                if (status in ("interviewing", "offer")
-                        or re.search(r"^interviewed:\s*true\b", fm, re.M | re.I)
-                        or SCREEN_KEY.search(fm)):
-                    c["screened"] += 1
+    for f in rows:
+        c = out[key(f)]
+        c["notes"] += 1
+        c["skipped"] += f.get("status", "").lower() == "skipped"
+        c.update(stage(f))
     return out
+
+
+def wilson_upper(k: int, n: int, z: float = 1.96) -> float:
+    """Upper end of the 95% Wilson interval for k of n."""
+    if not n:
+        return 1.0
+    p = k / n
+    return (p + z * z / (2 * n) + z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (1 + z * z / n)
+
+
+def low_yield(c: collections.Counter, total: collections.Counter) -> bool:
+    """True when the applications per tracked posting of one source are below
+    the rate of all other sources, with the 95% interval wholly under it. A
+    source with a small number of postings cannot get this mark."""
+    rest = total["notes"] - c["notes"]
+    return rest > 0 and wilson_upper(c["applied"], c["notes"]) < (total["applied"] - c["applied"]) / rest
+
+
+def delay(f: dict[str, str]) -> int | None:
+    """Days from the employer's posting date to the day the tracker took the posting in."""
+    try:
+        days = (dt.date.fromisoformat(f["date_added"][:10]) - dt.date.fromisoformat(f["posted"][:10])).days
+    except (KeyError, ValueError):
+        return None
+    return max(days, 0)
+
+
+def delay_table(rows: list[dict[str, str]], since: str) -> tuple[dict[str, list[int]], int]:
+    """({source: [delay, ...]} plus "ALL", count of rows with no usable dates) for rows added since `since`."""
+    by: dict[str, list[int]] = collections.defaultdict(list)
+    undated = 0
+    for f in rows:
+        if (f.get("date_added") or "") < since:
+            continue
+        d = delay(f)
+        if d is None:
+            undated += 1
+            continue
+        by[source_of(f)].append(d)
+        by["ALL"].append(d)
+    return by, undated
+
+
+def recall_file() -> Path:
+    return P.state_dir() / "recall.jsonl"
+
+
+def recall_counts(since: str) -> dict[str, list[int]]:
+    """{"window"|"all": [postings, already tracked]} from the first-sighting checks.
+
+    workday_wide.py writes one line per in-lane posting that was older than
+    LATE_DAYS when that lane saw it for the first time. The keyword lanes had
+    that long to find it, so "already tracked" is their recall on a sample
+    that no lane picked. A posting counts one time: a poll that died after it
+    wrote its lines writes them again on the next read.
+    """
+    out = {"window": [0, 0], "all": [0, 0]}
+    f = recall_file()
+    seen = set()
+    for line in f.read_text().splitlines() if f.exists() else []:
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        key = (r.get("board"), r.get("req"))
+        if r.get("req") and key in seen:
+            continue
+        seen.add(key)
+        for k in ("all", "window") if r.get("ts", "") >= since else ("all",):
+            out[k][0] += 1
+            out[k][1] += bool(r.get("tracked"))
+    return out
+
+
+def pct(n: int, d: int) -> str:
+    return f"{n / d:.0%}" if d else "-"
 
 
 def report(days: int) -> None:
@@ -215,19 +311,77 @@ def report(days: int) -> None:
     if not lanes:
         print("  (no runs recorded yet: wrap the lanes with `runlog.py wrap <lane> -- <cmd>`)")
 
+    rows = tracker_rows()
+    cols = ("notes", "skipped", "applied", "invited", "interviewed", "offer")
     print("\nTRACKER FUNNEL by note `source:` (all time)")
-    print(f"  {'source':22}{'notes':>7}{'skipped':>9}{'applied+':>10}{'interview':>11}{'offer':>7}")
-    later = ("applied", "interviewing", "offer", "rejected", "withdrawn", "closed")
-    for src, c in sorted(tracker_funnel().items(), key=lambda kv: -sum(kv[1].values())):
-        print(f"  {src[:21]:22}{sum(c.values()):>7}{c['skipped']:>9}{sum(c[s] for s in later):>10}"
-              f"{c['interviewing'] + c['offer']:>11}{c['offer']:>7}")
+    print(f"  {'source':22}" + "".join(f"{c:>12}" for c in cols) + f"{'per 100':>9}")
+    by_source = funnel(rows, source_of)
+    total: collections.Counter = collections.Counter()
+    for c in by_source.values():
+        total.update(c)
+    small: collections.Counter = collections.Counter()
+    folded = 0
 
-    # Is law-firm IT really Alex's strongest lane? The screen rate answers it.
+    def cells(name: str, c: collections.Counter, mark: str = "") -> str:
+        return (f"  {name[:21]:22}" + "".join(f"{c[k]:>12}" for k in cols)
+                + f"{100 * c['applied'] / max(c['notes'], 1):>9.1f}{mark}")
+
+    for src, c in sorted(by_source.items(), key=lambda kv: (-kv[1]["applied"], -kv[1]["notes"])):
+        if c["notes"] < SMALL_SOURCE:
+            small.update(c)
+            folded += 1
+            continue
+        print(cells(src, c, "  LOW" if low_yield(c, total) else ""))
+    if folded:
+        print(cells(f"({folded} small sources)", small))
+    print(cells("ALL", total))
+    print("  invited = the employer asked for a screen, an interview or a work test (declined ones count).")
+    print("  per 100 = applications per 100 tracked postings. LOW = the 95% interval of that rate is")
+    print("  wholly below the rate of all other sources: the JD reads of this source give less.")
+
+    # `source` names the board or the ATS, and several lanes feed one ATS. `lane` names what found the posting.
+    by_lane = funnel([f for f in rows if f.get("lane")], lambda f: f["lane"].lower())
+    if by_lane:
+        lane_total: collections.Counter = collections.Counter()
+        for c in by_lane.values():
+            lane_total.update(c)
+        print("\nTRACKER FUNNEL by discovery lane (`lane:` field, on notes from 2026-12-31)")
+        print(f"  {'lane':22}" + "".join(f"{c:>12}" for c in cols) + f"{'per 100':>9}")
+        for name, c in sorted(by_lane.items(), key=lambda kv: (-kv[1]["applied"], -kv[1]["notes"])):
+            print(cells(name, c, "  LOW" if low_yield(c, lane_total) else ""))
+        print(cells("ALL", lane_total))
+
+    # Is law-firm IT really Alex's strongest lane? The invitation rate answers it.
     print("\nTRACKER FUNNEL by employer type (law_firm field, else name match)")
-    print(f"  {'employer':22}{'notes':>7}{'applied+':>10}{'screened':>10}{'rate':>7}")
-    for kind, c in sorted(employer_funnel().items()):
-        rate = f"{c['screened'] / c['applied+']:.0%}" if c["applied+"] else "-"
-        print(f"  {kind:22}{c['notes']:>7}{c['applied+']:>10}{c['screened']:>10}{rate:>7}")
+    print(f"  {'employer':22}{'notes':>8}{'applied':>10}{'invited':>10}{'rate':>7}")
+    for kind, c in sorted(funnel(rows, employer_kind).items()):
+        print(f"  {kind:22}{c['notes']:>8}{c['applied']:>10}{c['invited']:>10}{pct(c['invited'], c['applied']):>7}")
+
+    day = since[:10]
+    by, undated = delay_table(rows, day)
+    late = f"{LATE_DAYS + 1}+ d"
+    print(f"\nDISCOVERY DELAY, postings added in the last {days} days (date_added minus posted)")
+    print(f"  {'source':22}{'n':>6}{'median':>8}{'0-1 d':>8}{'2-' + str(LATE_DAYS) + ' d':>8}{late:>8}")
+    for src, ds in sorted(by.items(), key=lambda kv: (kv[0] == "ALL", -len(kv[1]))):
+        if len(ds) < 5 and src != "ALL":
+            continue
+        ds.sort()
+        n = len(ds)
+        print(f"  {src[:21]:22}{n:>6}{ds[n // 2]:>8}{pct(sum(d <= 1 for d in ds), n):>8}"
+              f"{pct(sum(1 < d <= LATE_DAYS for d in ds), n):>8}{pct(sum(d > LATE_DAYS for d in ds), n):>8}")
+    print(f"  {undated} rows have no posted date and are left out. The {late} column is a floor for what the")
+    print("  lanes miss in the first week: a posting that no lane found is not in any row.")
+
+    rc = recall_counts(day)
+    print(f"\nRECALL (in-lane postings older than {LATE_DAYS} days when the wide Workday lane first saw them)")
+    if not rc["all"][0]:
+        print(f"  (no checks recorded yet: workday_wide.py writes {recall_file().name})")
+    else:
+        print(f"  {'window':22}{'postings':>10}{'tracked':>10}{'recall':>8}")
+        for label, k in ((f"last {days} days", "window"), ("all time", "all")):
+            print(f"  {label:22}{rc[k][0]:>10}{rc[k][1]:>10}{pct(rc[k][1], rc[k][0]):>8}")
+        print("  The sample holds Workday employers only, and only postings that stayed open, so the")
+        print("  real recall is lower than this figure.")
 
 
 def main() -> int:

@@ -7,13 +7,16 @@ listings stay accurate without manual bookkeeping.
 ## What it does
 
 `reconcile.py` scans every `*.md` note with `type: job-listing` in the vault's
-job-listings folder and applies two idempotent rules:
+job-listings folder and applies three idempotent rules:
 
 1. **`applied: true` + `status: candidate`** -> set `status: applied`, and stamp
    `application_date: <today>` if it's empty. This is the "Alex just flipped the
    applied checkbox" case.
 2. **`status: rejected` + no `rejection_date`** -> stamp `rejection_date: <today>`
    (captures rejection-email confirmations).
+3. **`status: interviewing` or `offer` + no `invite_date`** -> stamp
+   `invite_date: <today>`. The yield report counts an invitation from this field.
+   The rule leaves `interviewed` alone, because an invitation is not an interview.
 
 It deliberately does **not** backfill `application_date` for notes already in
 `{applied, rejected, withdrawn, closed, interviewing, offer}` -- those either
