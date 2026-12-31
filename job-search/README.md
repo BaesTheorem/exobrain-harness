@@ -149,7 +149,9 @@ Daily unattended discovery scan for the `/job-search` skill.
 - **`angles.py`** + **`angles.json`** (added 2026-10-13) -- the keyword rotation. `next` takes
   the 3 titles and 2 duty phrases used least recently, prints the command line for every
   keyword lane, and records the date in `state/angles-used.json`; a same-day rerun reprints
-  the same set. With 12 titles and 9 phrases every angle runs at least once every 5 days.
+  the same set. With 14 titles and 12 phrases a title runs
+  every 5 days and a phrase every 6. The keyword lanes search `WINDOW` (7) days, which must stay
+  longer than that, and every lane gets all three titles.
 - **`indeed.py`** (rewritten 2026-10-13) -- real Chrome in new headless mode through patchright.
   Logged-out Indeed shows page 1 only (page 2 and later redirect to the sign-in page), so
   each query loads page 1 sorted by date, with a remote pass and a KC-local pass, and prints
@@ -166,6 +168,8 @@ Daily unattended discovery scan for the `/job-search` skill.
   (github.com/Feashliaa/job-board-aggregator, about 1.4M postings from seven ATS platforms,
   rebuilt daily). Streams one gzip chunk at a time and keeps remote-US and KC-metro titles
   first seen in the window. Its salary field is an estimate, so every row is a lead.
+  Prints a COVERAGE block per platform, and in-lane titles without a usable location (all iCIMS
+  rows, Workday "3 Locations") under LOCATION UNKNOWN.
 - **`lawfirms.py`** (added 2026-11-02) -- law-firm careers boards polled directly. Most law
   firms post staff roles on viRecruit (the law-firm ATS), UltiPro, iCIMS, ADP, Paycor, UKG
   Ready, SuccessFactors or Paylocity, which no other lane reads for these firms. viRecruit pages are server-rendered with the full JD inline, one page per

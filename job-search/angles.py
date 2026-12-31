@@ -14,8 +14,9 @@ Two pools, in angles.json next to this file:
 `next` takes the least recently used angles from each pool (3 titles,
 2 phrases), records today's date on them, and prints the exact command line
 for every keyword-driven lane. A second `next` on the same day reprints the
-same set, so a retry of the scan does not advance the rotation. With 12 titles
-and 9 phrases, every angle runs at least once every 5 days.
+same set, so a retry of the scan does not advance the rotation. With 14 titles
+and 12 phrases, a title runs every 5 days and a phrase every 6. WINDOW is the
+`--days` value for the keyword lanes and must stay above that.
 
 State (gitignored): state/angles-used.json, {angle: last date used}, plus the
 set chosen for today.
@@ -28,6 +29,7 @@ Usage:
 import argparse
 import datetime as dt
 import json
+import math
 import shlex
 from pathlib import Path
 from typing import Any
@@ -36,6 +38,16 @@ HERE = Path(__file__).resolve().parent
 POOLS = HERE / "angles.json"
 STATE = HERE / "state" / "angles-used.json"
 PICK = {"titles": 3, "phrases": 2}
+# Search window in days for the keyword lanes. It must be longer than the
+# rotation plus one failed scan, or a posting that opens between two runs of its
+# angle is never seen (a req opened 2026-12-03 and was found 2026-12-28). Dice
+# accepts only 1, 3 or 7.
+WINDOW = 7
+
+
+def rotation_days(pools: dict) -> int:
+    """Longest wait between two runs of the same angle."""
+    return max(math.ceil(len(pools[p]) / n) for p, n in PICK.items())
 
 
 def load() -> tuple[dict, dict]:
@@ -71,13 +83,16 @@ def cmd_next() -> None:
     t, ph = p["titles"], p["phrases"]
     print(f"ANGLES {p['date']}: titles {t} | phrases {ph}\n")
     print("Run each lane with exactly these arguments, and record the angles in the hub-log entry.\n")
-    print(f"hiringcafe   python3 job-search/hiringcafe.py {q(t[0], ph[0], ph[1])} --days 3")
-    print(f"dice         python3 job-search/dice.py {q(t[1], ph[0], t[2])} --days 3")
-    print(f"nicheboards  python3 job-search/nicheboards.py {q(t[0], t[1])} --days 3")
-    print(f"indeed       python3 job-search/indeed.py {q(*t)} --days 3")
-    print(f"moreboards   python3 job-search/moreboards.py {q(*t)} --days 3")
-    print(f"jobspy       python3 job-search/jobspy_lane.py {q(t[0], t[1])} --days 3")
-    print(f"linkedin     search_jobs keywords: {t[0]!r}, {t[1]!r}, {t[2]!r} (remote, full_time, past_24_hours)")
+    # Every lane gets all three titles. An angle keeps the same slot on every
+    # turn, so a lane that took only t[0] and t[1] never ran the t[2] titles.
+    print(f"hiringcafe   python3 job-search/hiringcafe.py {q(*t, *ph)} --days {WINDOW}")
+    print(f"dice         python3 job-search/dice.py {q(*t, ph[0])} --days {WINDOW}")
+    print(f"nicheboards  python3 job-search/nicheboards.py {q(*t)} --days {WINDOW}")
+    print(f"indeed       python3 job-search/indeed.py {q(*t)} --days {WINDOW}")
+    print(f"moreboards   python3 job-search/moreboards.py {q(*t)} --days {WINDOW}")
+    print(f"jobspy       python3 job-search/jobspy_lane.py {q(*t)} --days {WINDOW}")
+    print(f"freehire     python3 job-search/freehire.py {q(*t)} --days {WINDOW} --json tmp/freehire-today.json")
+    print(f"linkedin     search_jobs keywords: {t[0]!r}, {t[1]!r}, {t[2]!r} (remote, full_time, past_week, sort_by date)")
     print(f"x-ray        WebSearch {ph[0]!r} remote analyst, allowed_domains Greenhouse; "
           f"{ph[1]!r} remote, allowed_domains jobs.lever.co")
     print("fixed        usajobs.py \"IT specialist\" \"security analyst\" --days 7 (unchanged)")
