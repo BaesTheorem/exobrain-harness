@@ -10,6 +10,7 @@ Usage:
     python3 imessage-reader.py search "keyword" [--days N] [--limit N]
     python3 imessage-reader.py unread
     python3 imessage-reader.py dump [--hours N] [--limit N]
+    python3 imessage-reader.py json [--hours N] [--limit N]   (JSON lines, for scripts)
 
 INVARIANTS (do not break these in an edit):
   - Strictly read-only against chat.db; prefer the synced cache snapshot so
@@ -534,6 +535,37 @@ def dump_messages(hours=24):
     conn.close()
 
 
+def json_messages(hours=24, limit=5000):
+    """Print the newest `limit` messages as JSON lines, oldest first.
+
+    Tapbacks are included (kind "tapback"), because a thumbs-up on a proposal
+    is how many plans get agreed. chat_id is the stable key of a thread.
+    """
+    conn = get_db()
+    query = f"""
+        SELECT m.guid, m.associated_message_type AS assoc, {MSG_QUERY_COLS}
+        {MSG_JOINS}
+        WHERE m.date > ?
+            AND (m.associated_message_type = 0 OR m.associated_message_type BETWEEN 2000 AND 2006)
+        ORDER BY m.date DESC
+        LIMIT ?
+    """
+    rows = conn.execute(query, (utc_cutoff_ts(hours=hours), limit)).fetchall()
+    conn.close()
+    for row in reversed(rows):
+        text = _row_text(row)
+        when = apple_ts_to_datetime(row["msg_date"])
+        if not text or when is None or row["chat_rowid"] is None:
+            continue
+        print(json.dumps({
+            "id": row["guid"], "chat_id": row["chat_rowid"], "chat": chat_label(row),
+            "from_me": bool(row["is_from_me"]),
+            "sender": "Alex" if row["is_from_me"] else resolve_sender(row["sender_id"]),
+            "time": when.isoformat(timespec="seconds"),
+            "kind": "tapback" if row["assoc"] else "message", "text": text,
+        }, ensure_ascii=False))
+
+
 def _print_messages(rows):
     # Start a new block on a change of chat ROWID, not of the printed name:
     # two different chats must never share a header, even if both names
@@ -582,6 +614,10 @@ def main():
     p_dump = subparsers.add_parser("dump", help="Dump all conversations to Google Drive as JSON")
     p_dump.add_argument("--hours", type=int, default=24)
 
+    p_json = subparsers.add_parser("json", help="Newest messages as JSON lines, tapbacks included")
+    p_json.add_argument("--hours", type=int, default=24)
+    p_json.add_argument("--limit", type=int, default=5000)
+
     args = parser.parse_args()
 
     if args.command == "recent":
@@ -598,6 +634,8 @@ def main():
         show_status()
     elif args.command == "dump":
         dump_messages(hours=args.hours)
+    elif args.command == "json":
+        json_messages(hours=args.hours, limit=args.limit)
     else:
         parser.print_help()
 

@@ -837,6 +837,8 @@ UNATTENDED_RUNNERS = [
     "kc-civic/run-georgist.sh",
     "kc-civic/georgist/judge.py",
     "mychart/com.exobrain.mychart-sync.plist",
+    "plan-watch/plan_watch.py",
+    "plan-watch/run-watch.sh",
 ]
 
 

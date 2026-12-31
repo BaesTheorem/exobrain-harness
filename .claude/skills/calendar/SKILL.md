@@ -103,6 +103,10 @@ If a `list_events` call fails opaquely, **first suspect**: param-name drift. Re-
 
 Every calendar event gets a vault note in `Calendar/<year>/`, a `📓 Obsidian note` link at the end of its description, and a line in the `### Calendar` section of its daily note. The `com.exobrain.calnotes` job does this every 15 minutes for any event, whoever made it (see `calnotes/README.md`). So when you create an event, do not add the link or the note by hand. Run `calnotes/bin/calnotes` after you create one if Alex needs the note now. Meeting prep, transcript summaries, and action items for an event go in the body of its note, under `#### Notes`.
 
+### Plans agreed in messages (plan-watch)
+
+`com.exobrain.plan-watch` reads e-mail, iMessage and Discord every 15 minutes and adds each plan that Alex and the other side agreed on (see `plan-watch/README.md`). Its entries end with "Added by MIST (plan-watch)." Routines keep their own event routing as a second check. Rule 7 (duplicate check) covers the overlap.
+
 ## Calendar Review Patterns by Skill
 
 | Skill | Past window | Future window | Purpose |

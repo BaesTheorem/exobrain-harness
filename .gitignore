@@ -402,3 +402,9 @@ calnotes/secrets/*
 calnotes/data/*
 !calnotes/data/README.md
 calnotes/watch.log
+
+# plan-watch: calendar token and run state (message ids, plan times).
+plan-watch/secrets/*
+!plan-watch/secrets/README.md
+plan-watch/data/*
+!plan-watch/data/README.md
