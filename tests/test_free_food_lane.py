@@ -202,3 +202,13 @@ def test_meetup_runs_under_the_python_of_the_job(monkeypatch):
     monkeypatch.setattr(ff.subprocess, "run", lambda cmd, **k: seen.append(cmd) or type("P", (), {"stdout": "[]"}))
     ff.meetup_json("search", "pizza")
     assert seen[0][0] == sys.executable
+
+
+def test_the_second_listing_of_a_sent_event_is_not_sent(desk):
+    """The two listings have different names, and one source can fail in the first run."""
+    _, sent, found = desk
+    first, second = made(1), made(1, id="eb-1", name="A different name")
+    for listed in ([first], [second, first], [second]):
+        found["events"] = ff.merge([dict(e) for e in listed])
+        ff.watch(LANE, NOW, False)
+    assert len(sent) == 1

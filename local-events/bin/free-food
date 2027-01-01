@@ -282,7 +282,14 @@ def merge(events: list[Event]) -> list[Event]:
                      and math.hypot((k["lat"] - e["lat"]) * 111.32, (k["lon"] - e["lon"]) * 86.4) < 0.15 and k["verdict"] == e["verdict"]), None)
         if twin is None:
             kept.append(e)
+        else:
+            twin["twins"] = {**twin.get("twins", {}), e["id"]: same(e["name"], e["date"])}
     return kept
+
+
+def listings(e: Event) -> dict[str, str]:
+    """Each listing of the event, by id. A later run can find only one of them."""
+    return {e["id"]: same(e["name"], e["date"]), **e.get("twins", {})}
 
 
 def collect(lane: dict[str, Any], today: dt.date) -> dict[str, Any]:
@@ -404,8 +411,8 @@ def watch(lane: dict[str, Any], now: dt.datetime, dry: bool) -> int:
     today = now.date().isoformat()
     state = load(STATE, {"alerted": {}, "ok": {}, "stale": []})
     horizon = (now.date() + dt.timedelta(days=lane["alert_days"])).isoformat()
-    new = [e for e in out["events"] if e["verdict"] == "yes" and e["date"] <= horizon and e["id"] not in state["alerted"]
-           and same(e["name"], e["date"]) not in state["alerted"].values()]
+    new = [e for e in out["events"] if e["verdict"] == "yes" and e["date"] <= horizon
+           and not any(i in state["alerted"] or key in state["alerted"].values() for i, key in listings(e).items())]
     near, far = [e for e in new if e["near"]], [e for e in new if not e["near"]]
     limit = (now.date() - dt.timedelta(days=STALE_DAYS)).isoformat()
     ok = {s: today if s not in bad else state["ok"].get(s, today) for s in SOURCES}
@@ -426,7 +433,8 @@ def watch(lane: dict[str, Any], now: dt.datetime, dry: bool) -> int:
         except (subprocess.SubprocessError, OSError) as e:
             print(f"{now:%Y-%m-%d %H:%M} deferred: the digest was not sent ({str(e)[:120]}), the next run sends it")
             return 0
-    alerted = {k: v for k, v in state["alerted"].items() if v[:10] >= today} | {e["id"]: same(e["name"], e["date"]) for e in new}
+    alerted = {k: v for k, v in state["alerted"].items() if v[:10] >= today} | {i: key for e in out["events"] if e in new or listings(e).keys() & state["alerted"].keys()
+              for i, key in listings(e).items()}
     save(STATE, {"alerted": alerted, "ok": ok, "stale": stale, "last_success": now.isoformat(timespec="seconds")})
     return 0
 
