@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""gdoc-edit: change words in a Google Doc in place.
+
+The link, the formatting and the owner's own edits stay, because only the words
+that differ are written. A new upload loses the owner's edits, and the Drive
+connector cannot change the text of a Doc.
+
+    gdoc-edit DOC EDITS.json            show each change, write nothing
+    gdoc-edit DOC EDITS.json --apply    make the changes, then read them back
+
+DOC is a document ID or its URL. EDITS.json holds a list of edits:
+
+    [{"find": "old words", "replace": "new words", "count": 1}]
+
+It reads the body of the first tab, tables included. It does not read headers,
+footers or footnotes.
+
+INVARIANTS
+- Each "find" occurs exactly "count" times (default 1), each time inside one
+  paragraph, or nothing is written.
+- The write names the revision that was read, so an edit that somebody makes in
+  between stops it.
+- New words take the style of the words directly before them.
+- The token file belongs to the backup project. This script never writes it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+ENV = Path(__file__).resolve().parent.parent / ".env"
+TOKEN = Path.home() / "Exobrain backup staging" / ".drive-token.json"
+DOCS = "https://docs.googleapis.com/v1/documents/"
+
+Paragraph = tuple[str, list[int]]
+
+
+def env(name: str) -> str:
+    for line in ENV.read_text(encoding="utf-8").splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() == name:
+            return value.strip().strip("\"'")
+    sys.exit(f"{name} is not in .env")
+
+
+def call(url: str, token: str = "", body: dict[str, Any] | None = None, form: dict[str, str] | None = None) -> Any:
+    headers = {"User-Agent": "exobrain-harness/1.0"}
+    data = None
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(body).encode()
+    if form is not None:
+        data = urllib.parse.urlencode(form).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=45) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        # The body has the real reason, for example an API that is not enabled.
+        sys.exit(f"Google refused the call ({e.code}): {e.read().decode('utf-8', 'replace')[:600]}")
+
+
+def mint() -> str:
+    refresh = json.loads(TOKEN.read_text(encoding="utf-8"))["refresh_token"]
+    form = {
+        "client_id": env("GOOGLE_OAUTH_CLIENT_ID"),
+        "client_secret": env("GOOGLE_OAUTH_CLIENT_SECRET"),
+        "refresh_token": refresh,
+        "grant_type": "refresh_token",
+    }
+    return call("https://oauth2.googleapis.com/token", form=form)["access_token"]
+
+
+def paragraphs(content: list[dict[str, Any]]) -> Iterator[Paragraph]:
+    """The text of each paragraph, tables included, with the index of each character."""
+    for block in content:
+        if "paragraph" in block:
+            text, where, at = "", [], block.get("startIndex", 0)
+            for e in block["paragraph"]["elements"]:
+                at = e.get("startIndex", 0)
+                run = e.get("textRun", {}).get("content")
+                for ch in run if run is not None else "\ufffc" * (e["endIndex"] - at):
+                    text += ch
+                    where.append(at)
+                    at += len(ch.encode("utf-16-le")) // 2  # Docs counts UTF-16 units
+            yield text, [*where, at]
+        for row in block.get("table", {}).get("tableRows", []):
+            for cell in row["tableCells"]:
+                yield from paragraphs(cell["content"])
+
+
+def plan(paras: list[Paragraph], edits: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+    """The requests, last position first, and the text that each paragraph must have after them."""
+    steps: list[tuple[int, int, str]] = []
+    spans: list[tuple[int, int]] = []
+    after = [text for text, _ in paras]
+    for edit in edits:
+        find, new, want = edit["find"], edit["replace"], edit.get("count", 1)
+        hits = [(n, m.start()) for n, (text, _) in enumerate(paras) for m in re.finditer(re.escape(find), text)]
+        if len(hits) != want:
+            sys.exit(f"found {len(hits)} times, expected {want}: {find!r}")
+        a, b = re.findall(r"\w+|\W", find), re.findall(r"\w+|\W", new)
+        for n, start in hits:
+            where = paras[n][1]
+            spans.append((where[start], where[start + len(find)]))
+            after[n] = after[n].replace(find, new)
+            for op, i, j, x, y in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+                if op != "equal":
+                    p, q = start + len("".join(a[:i])), start + len("".join(a[:j]))
+                    steps.append((where[p], where[q], "".join(b[x:y])))
+    spans.sort()
+    if any(one[1] > two[0] for one, two in zip(spans, spans[1:], strict=False)):
+        sys.exit("two edits touch the same words")
+    requests: list[dict[str, Any]] = []
+    for p, q, text in sorted(steps, reverse=True):
+        if text:
+            requests.append({"insertText": {"location": {"index": q}, "text": text}})
+        if q > p:
+            requests.append({"deleteContentRange": {"range": {"startIndex": p, "endIndex": q}}})
+    return requests, after
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Change words in a Google Doc in place.")
+    ap.add_argument("doc", help="document ID or URL")
+    ap.add_argument("edits", type=Path, help="JSON list of {find, replace, count}")
+    ap.add_argument("--apply", action="store_true", help="write the changes")
+    args = ap.parse_args()
+    found = re.search(r"/d/([\w-]+)", args.doc)
+    url = DOCS + (found.group(1) if found else args.doc)
+    edits = json.loads(args.edits.read_text(encoding="utf-8"))
+
+    token = mint()
+    doc = call(url, token)
+    paras = list(paragraphs(doc["body"]["content"]))
+    requests, after = plan(paras, edits)
+    changed = [(old, new) for (old, _), new in zip(paras, after, strict=True) if old != new]
+    print(f"{doc['title']}: {len(changed)} paragraphs change, {len(requests)} requests")
+    for old, new in changed:
+        print(f"  - {old.strip()[:400]}\n  + {new.strip()[:400]}")
+    if not args.apply:
+        print("nothing written (add --apply)")
+        return
+    call(f"{url}:batchUpdate", token, {"requests": requests, "writeControl": {"requiredRevisionId": doc["revisionId"]}})
+    now = [text for text, _ in paragraphs(call(url, token)["body"]["content"])]
+    if now != after:
+        sys.exit("the document does not have the expected text after the write: use its version history")
+    print("written and read back: each paragraph has the expected text")
+
+
+if __name__ == "__main__":
+    main()
