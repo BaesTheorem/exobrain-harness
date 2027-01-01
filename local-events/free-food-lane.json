@@ -1,0 +1,19 @@
+{
+  "about": "The free food lane of the local events scan: events where the host gives food to the people who come. bin/free-food reads the sources. Method: Freedom 35 Blog, 'How to Never Pay for Food Ever Again' (2017-03-27), https://web.archive.org/web/20220520142638/https://www.freedomthirtyfiveblog.com/2017/03/free-food-eventbrite.html",
+  "days": 60,
+  "alert_days": 21,
+  "reach_km": 5,
+  "line": [[39.1100, -94.5830], [39.0850, -94.5855], [39.0340, -94.5810]],
+  "eventbrite": {
+    "place": "mo--kansas-city",
+    "pages": 2,
+    "searches": ["free--events/free-food", "free--food-and-drink--events", "free--business--events", "free--events/pizza", "free--events/lunch-and-learn",
+                 "free--events/complimentary-lunch", "free--events/complimentary-dinner", "free--events/refreshments", "free--events/appetizers",
+                 "free--events/networking", "free--events/happy-hour", "free--events/grand-opening", "free--events/open-house", "free--events/conference"]
+  },
+  "meetup": ["free food", "free pizza", "lunch provided", "light refreshments", "food provided", "community dinner", "grand opening", "tech meetup"],
+  "luma": {"latitude": 39.09, "longitude": -94.58},
+  "livewhale": [{"name": "UMKC", "url": "https://calendar.umkc.edu", "latitude": 39.0340, "longitude": -94.5780}],
+  "skip": ["\\bvendors?\\b.*\\b(?:wanted|festival|application)", "restaurant week", "\\bbible\\b", "\\bworship\\b", "\\bchurch\\b", "\\bramadan\\b", "\\biftar\\b", "\\bprayer\\b", "\\bministr(?:y|ies)\\b",
+           "\\bkids?\\b", "\\btoddlers?\\b", "\\bteens?\\b", "\\byouth\\b", "\\bscouts?\\b", "\\borientation\\b", "\\bnew employee\\b", "\\bshadowing\\b", "\\b5k\\b", "\\bzoo\\b", "\\baquarium\\b"]
+}

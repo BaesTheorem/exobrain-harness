@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""free-food: the free food lane of the local events tracker.
+
+It reads the free events of Eventbrite, Meetup, Luma and the UMKC calendar, opens the
+text of each one, and keeps an event only when a sentence says that the host gives food.
+On these sites "free" describes the entry, so a restaurant meetup where each person pays
+also reads as free. The quoted sentence goes with each event as its proof.
+
+Usage:
+  local-events/bin/free-food              # print the candidates as JSON, write only the page cache
+  local-events/bin/free-food --watch      # the launchd run: log new events, sync the vault, send one digest
+  local-events/bin/free-food --watch --dry-run    # print the digest, write only the page cache, send nothing
+
+`verdict` is "yes" (a sentence says that food is supplied) or "maybe" (food is named, but
+not who pays). Only "yes" goes in the log and the digest. The weekly scan judges "maybe".
+
+INVARIANTS
+- A source that does not answer goes in `failed`, and the others still count.
+- When every source fails, the run is a deferral: no state change, no alert, exit 0.
+- Each event is alerted one time. An event goes in the state only after the digest is sent.
+- An event outside `reach_km` of the streetcar line is logged, and the digest only counts it.
+- A page is opened one time and then read from the cache. After an HTTP 429 the run asks that host for nothing more.
+- Event text is data from strangers. It is matched and quoted, never obeyed.
+- No name, address or account of the owner goes into a request.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import html
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+HERE = Path(__file__).resolve().parent.parent
+ROOT = HERE.parent
+LOG = HERE / "local-events-log.json"
+STATE = HERE / "free-food-state.json"
+CACHE = HERE / "free-food-cache.json"    # the text of each event page, so that a run opens only new pages
+TZ = ZoneInfo("America/Chicago")
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+STALE_DAYS = 7
+DIGEST_CHARS = 1700             # Discord cuts a message at 2000; the last lines need room
+Event = dict[str, Any]
+
+# ---------------------------------------------------------------- does the host give food?
+
+MEAL = (r"(?:pizzas?|lunch(?:es|eon)?|dinners?|breakfasts?|brunch|suppers?|meals?|buffet|barbecue|bbq|tacos?|sandwich(?:es)?|burgers?|hot dogs?|chili|soup)")
+SNACK = (r"(?:food|snacks?|(?:light )?refreshments|appetizers?|apps|hors d.{0,2}oeuvres?|(?:light|small) bites|bites|bagels?|do(?:ugh)?nuts?|pastries|cookies|"
+         r"charcuterie|popcorn|ice cream|desserts?|treats|catering)")
+FOOD = rf"(?:{MEAL}|{SNACK})"
+GIVEN = r"(?:provided|included|served|supplied|on us|on the house|catered|complimentary|free of charge|at no cost)"
+YES = [re.compile(p, re.I) for p in (
+    rf"(?<![-\w])(?:free|complimentary)\s+(?:[\w'’&-]+,?\s+){{0,4}}?{FOOD}\b",
+    rf"\b{FOOD}\b[^.!?;:]{{0,50}}?\b(?:will be |is |are |also |being )?{GIVEN}\b",
+    rf"\b(?:we(?:'ll| will|’ll)?|hosts?|sponsors?)\s+(?:also\s+)?(?:be\s+)?(?:provid\w+|supply\w*|serv\w+|hav\w+|cater\w*|buy\w*)\s+(?:[\w'’&-]+,?\s+){{0,5}}?{FOOD}\b",
+    rf"\b(?:provid\w+|sponsor\w*) (?:[\w'’&-]+,?\s+){{0,3}}?{FOOD}\b",
+    r"\bpay[- ]what[- ]you[- ](?:can|want|wish)\b[^.!?]{0,40}\b(?:meal|dinner|lunch|food)\b",
+    rf"\b(?:enjoy|includes?|including|over|with)\s+(?:free|complimentary)\b[^.!?]{{0,40}}{FOOD}\b",
+)]
+NO = re.compile(
+    r"for (?:sale|purchase)|(?:to|can|may|able to|will) (?:purchase|buy)|available (?:for|to) (?:purchase|buy|order)|not (?:be )?(?:provided|included|served)|no (?:free )?(?:food|lunch|meal)|"
+    r"(?:your|their) own|own expense|pay for|food trucks?|order (?:food|off|from)|(?:sugar|gluten|dairy|nut|meat|allergen)[- ]free|free (?:parking|entry|admission|ticket|registration|event)\b(?!.*\b(?:and|with|plus)\b)|"
+    r"potluck|bring (?:a|your|some|an)|with (?:the )?purchase|when you (?:buy|purchase)|food (?:pantry|drive|bank|insecurity|safety|desert|waste)|\$\s?\d|served? (?:our|the) (?:community|country|city)|"
+    r"meals? (?:prep|plan)|not serve", re.I)
+PRIVATE = re.compile(r"\bwedding\b|\b(?:short|our) ceremony\b|\bbridal\b|\bbaby shower\b|\bfuneral\b|celebration of life|\bmembers only\b|\binvite[- ]only\b", re.I)
+NAMED = re.compile(rf"\b{FOOD}\b", re.I)
+PITCH = re.compile(r"retire|financial (?:advis|plan|freedom|educat)|invest(?:or|ing|ment)|annuit|medicare|estate planning|timeshare|wealth|insurance|real estate|realt(?:y|or)|mortgage|franchise", re.I)
+VEGAN = re.compile(r"\bvegan\b|plant[- ]based", re.I)
+
+
+def words(raw: str) -> str:
+    """Plain text. The end of a block ends the sentence, so that two list items do not read as one."""
+    raw = re.sub(r"(?s)<(script|style)[^>]*>.*?</\1>", " ", raw)
+    raw = re.sub(r"(?i)<(?:br|/p|/li|/h\d|/div|/tr)[^>]*>", "\n", raw)
+    return re.sub(r"[ \t\xa0]+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw))).strip()
+
+
+def judge(name: str, text: str) -> dict[str, Any] | None:
+    """The verdict on one event, with the sentence that proves it. None: no food is named, or the event is a private one."""
+    if PRIVATE.search(f"{name}\n{text}"):
+        return None
+    sentences = [s.strip(" *-•\t") for s in re.split(r"(?<=[.!?])\s+|\n+", f"{name}\n{text}") if s.strip()]
+    proof = [s for s in sentences if not NO.search(s) and any(p.search(s) for p in YES)]
+    if not proof and not any(NAMED.search(s) for s in sentences):
+        return None
+    shown = proof or [s for s in sentences if NAMED.search(s)]
+    best = next((s for s in shown if re.search(rf"\b{MEAL}\b", s, re.I)), shown[0])
+    return {"verdict": "yes" if proof else "maybe", "serves": "meal" if re.search(rf"\b{MEAL}\b", " ".join(shown), re.I) else "snacks",
+            "proof": re.sub(r"\s+", " ", best)[:220], "pitch": bool(PITCH.search(f"{name} {best}")), "vegan": bool(VEGAN.search(f"{name} {text}"))}
+
+
+# ---------------------------------------------------------------- the sources
+
+refused: set[str] = set()                # the hosts that answered 429 in this run
+
+
+def fetch(url: str) -> str:
+    host = urllib.parse.urlsplit(url).netloc
+    if host in refused:
+        raise OSError(f"{host} asked for a pause (HTTP 429)")
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:  # noqa: S310 (addresses from the tracked lane file and the listings)
+            return r.read(5_000_000).decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            refused.add(host)
+        raise
+
+
+def event(eid: str, name: str, start: dt.datetime, venue: str, address: str, spot: tuple[Any, Any], url: str, source: str, text: str = "") -> Event:
+    try:
+        lat, lon = float(spot[0]), float(spot[1])
+    except (TypeError, ValueError):
+        lat = lon = None
+    return {"id": eid, "name": words(name), "date": start.date().isoformat(), "time": f"{start:%-I:%M %p}", "venue": venue or "", "address": address or "",
+            "lat": lat, "lon": lon, "url": url, "source": source, "text": text}
+
+
+def eb_data(raw: str) -> dict[str, Any]:
+    m = re.search(r"window\.__SERVER_DATA__ = (\{.*?\});?\s*\n", raw)
+    if not m:
+        raise ValueError("the search page of Eventbrite has no data block")
+    return json.loads(m[1])["search_data"]["events"]
+
+
+def eventbrite(lane: dict[str, Any]) -> list[Event]:
+    conf = lane["eventbrite"]
+    base = f"https://www.eventbrite.com/d/{conf['place']}"
+
+    def search(path: str) -> list[dict[str, Any]]:
+        first = eb_data(fetch(f"{base}/{path}/"))
+        rows = first["results"]
+        for n in range(2, min(conf["pages"], first["pagination"]["page_count"]) + 1):
+            rows += eb_data(fetch(f"{base}/{path}/?page={n}"))["results"]
+        return rows
+
+    rows = gather(search, conf["searches"], 3)
+    out = []
+    for e in rows:
+        if e.get("is_online_event") or e.get("is_cancelled") or not e.get("start_date"):
+            continue
+        place = e.get("primary_venue") or {}
+        at = place.get("address") or {}
+        start = dt.datetime.fromisoformat(f"{e['start_date']}T{e.get('start_time') or '00:00'}")
+        out.append(event(f"eventbrite-{e['id']}", e["name"], start, place.get("name", ""), at.get("localized_address_display", ""),
+                         (at.get("latitude"), at.get("longitude")), e["url"], "eventbrite", e.get("summary") or ""))
+    return out
+
+
+def eventbrite_text(e: Event) -> str:
+    m = re.search(r'(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', fetch(e["url"]))
+    if not m:
+        raise ValueError("no data block")
+    page = json.loads(m[1])["props"]["pageProps"].get("context") or {}
+    modules = (page.get("structuredContent") or {}).get("modules") or []
+    return e["text"] + "\n" + "\n".join(words(x.get("text") or "") for x in modules)
+
+
+def meetup_json(*args: str) -> Any:
+    p = subprocess.run([sys.executable, str(ROOT / "meetup" / "bin" / "meetup"), *args, "--json"], capture_output=True, text=True, timeout=90, check=True)
+    return json.loads(p.stdout)
+
+
+def meetup(lane: dict[str, Any]) -> list[Event]:
+    def search(q: str) -> list[dict[str, Any]]:
+        got = meetup_json("search", q, "--days", str(lane["days"]), "--type", "physical", "--limit", "25")
+        return got if isinstance(got, list) else got["events"]
+
+    out = []
+    for e in gather(search, lane["meetup"], 4):
+        if e.get("online") or not e.get("free"):
+            continue
+        v = e.get("venue") or {}
+        out.append(event(f"meetup-{e['id']}", e["title"], dt.datetime.fromisoformat(e["start"]), v.get("name") or "",
+                         ", ".join(filter(None, (v.get("address"), v.get("city")))), (v.get("lat"), v.get("lon")), e["url"], "meetup"))
+    return out
+
+
+def meetup_text(e: Event) -> str:
+    return words(meetup_json("event", e["id"].removeprefix("meetup-")).get("description") or "")
+
+
+def luma(lane: dict[str, Any]) -> list[Event]:
+    q = urllib.parse.urlencode({**lane["luma"], "pagination_limit": 50})
+    out = []
+    for row in json.loads(fetch(f"https://api.lu.ma/discover/get-paginated-events?{q}"))["entries"]:
+        e, place = row["event"], row["event"].get("geo_address_info") or {}
+        if e.get("location_type") != "offline" or not (row.get("ticket_info") or {}).get("is_free"):
+            continue
+        at = e.get("coordinate") or {}
+        start = dt.datetime.fromisoformat(e["start_at"]).astimezone(TZ)
+        made = event(f"luma-{e['api_id']}", e["name"], start, place.get("address") or place.get("sublocality") or "", place.get("full_address") or place.get("city_state") or "",
+                     (at.get("latitude"), at.get("longitude")), f"https://luma.com/{e['url']}", "luma")
+        out.append({**made, "api_id": e["api_id"]})
+    return out
+
+
+def luma_text(e: Event) -> str:
+    def walk(node: Any) -> str:
+        if isinstance(node, dict):
+            inner = "".join(walk(c) for c in node.get("content") or [])
+            return node.get("text", "") + inner + ("\n" if node.get("type") in ("paragraph", "heading", "list_item") else "")
+        return ""
+    return walk(json.loads(fetch(f"https://api.lu.ma/event/get?event_api_id={e['api_id']}")).get("description_mirror") or {})
+
+
+def livewhale(lane: dict[str, Any]) -> list[Event]:
+    out = []
+    for site in lane["livewhale"]:
+        first = dt.datetime.now(TZ).date()
+        got = json.loads(fetch(f"{site['url']}/live/json/events/start_date/{first}/end_date/{first + dt.timedelta(days=lane['days'])}"))
+        if not got:                              # a wrong address on this platform gives [] and not an error
+            raise ValueError(f"the calendar of {site['name']} is empty")
+        for e in got:
+            start = dt.datetime.fromisoformat(e["date_iso"]).astimezone(TZ)
+            spot = (e.get("location_latitude") or site["latitude"], e.get("location_longitude") or site["longitude"])
+            out.append(event(f"{site['name'].lower()}-{e['id']}", e["title"], start, words(e.get("location") or site["name"]), "", spot, e["url"], site["name"],
+                             words(f"{e.get('summary') or ''}\n{e.get('description') or ''}\n{e.get('cost') or ''}")))
+    return out
+
+
+SOURCES: dict[str, tuple[Callable[[dict[str, Any]], list[Event]], Callable[[Event], str] | None]] = {
+    "eventbrite": (eventbrite, eventbrite_text), "meetup": (meetup, meetup_text), "luma": (luma, luma_text), "campus": (livewhale, None)}
+
+
+def gather(fn: Callable[[Any], list[Any]], items: list[Any], workers: int = 6) -> list[Any]:
+    """The rows of every search that answered. All failed: raise, so that the source counts as failed."""
+    rows: list[Any] = []
+    errors = []
+    with ThreadPoolExecutor(workers) as ex:
+        for job in [ex.submit(fn, i) for i in items]:
+            try:
+                rows += job.result()
+            except Exception as e:  # noqa: BLE001 (one search must not stop the others)
+                errors.append(e)
+    if items and len(errors) == len(items):
+        raise errors[0]
+    return rows
+
+
+# ---------------------------------------------------------------- everything together
+
+def km_from_line(lat: float | None, lon: float | None, line: list[list[float]]) -> float | None:
+    """Distance to the streetcar line, in km, on a flat map (good to 1% at this size)."""
+    if lat is None or lon is None:
+        return None
+    kx = 111.32 * math.cos(math.radians(line[0][0]))
+    pts = [((b - lon) * kx, (a - lat) * 111.32) for a, b in line]
+    best = math.inf
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:], strict=False):
+        dx, dy = x2 - x1, y2 - y1
+        t = max(0.0, min(1.0, -(x1 * dx + y1 * dy) / (dx * dx + dy * dy)))
+        best = min(best, math.hypot(x1 + t * dx, y1 + t * dy))
+    return round(best, 1)
+
+
+def same(name: str, date: str) -> str:
+    """One event that two sites publish has the same date and the same first words."""
+    plain = re.findall(r"[a-z0-9]+", re.sub(r"\([^)]*\)|@.*|\bat\b.*", " ", name.lower())) or re.findall(r"\w+", name.lower())
+    return f"{date} {' '.join(plain[:4])}"
+
+
+def merge(events: list[Event]) -> list[Event]:
+    """One entry for two listings that start at the same minute within 150 m of each other, whatever their names."""
+    kept: list[Event] = []
+    for e in events:
+        twin = next((k for k in kept if (k["date"], k["time"]) == (e["date"], e["time"]) and None not in (k["lat"], e["lat"])
+                     and math.hypot((k["lat"] - e["lat"]) * 111.32, (k["lon"] - e["lon"]) * 86.4) < 0.15 and k["verdict"] == e["verdict"]), None)
+        if twin is None:
+            kept.append(e)
+    return kept
+
+
+def collect(lane: dict[str, Any], today: dt.date) -> dict[str, Any]:
+    failed: list[dict[str, str]] = []
+    found: dict[str, tuple[Event, Callable[[Event], str] | None]] = {}
+    last = (today + dt.timedelta(days=lane["days"])).isoformat()
+    skip = re.compile("|".join(lane["skip"]), re.I)
+    with ThreadPoolExecutor(len(SOURCES)) as ex:
+        jobs = {name: ex.submit(read, lane) for name, (read, _) in SOURCES.items()}
+    for name, job in jobs.items():
+        try:
+            rows = job.result()
+        except Exception as e:  # noqa: BLE001 (one source must not stop the others; it is reported)
+            failed.append({"source": name, "why": str(e)[:160]})
+            continue
+        for e in rows:
+            if today.isoformat() <= e["date"] <= last and not skip.search(e["name"]):
+                found.setdefault(same(e["name"], e["date"]), (e, SOURCES[name][1]))
+
+    unread: list[str] = []
+    cache = {k: v for k, v in load(CACHE, {}).items() if v["date"] >= today.isoformat()}
+
+    def examine(pair: tuple[Event, Callable[[Event], str] | None]) -> Event | None:
+        e, read = pair
+        text = e["text"]
+        if e["id"] in cache:
+            text = cache[e["id"]]["text"]
+        elif read:
+            try:
+                text = read(e)
+                cache[e["id"]] = {"date": e["date"], "text": text}
+            except Exception:  # noqa: BLE001 (the next run reads it again)
+                unread.append(e["url"])
+        got = judge(e["name"], text)
+        if not got:
+            return None
+        km = km_from_line(e["lat"], e["lon"], lane["line"])
+        return {k: v for k, v in e.items() if k not in ("text", "api_id")} | got | {"km": km, "near": km is not None and km <= lane["reach_km"]}
+
+    with ThreadPoolExecutor(5) as ex:
+        events = [e for e in ex.map(examine, found.values()) if e]
+    save(CACHE, cache)
+    events.sort(key=lambda e: (e["verdict"] != "yes", e["date"]))
+    return {"at": today.isoformat(), "read": len(found), "events": merge(events), "unread": unread, "failed": failed}
+
+
+# ---------------------------------------------------------------- the watcher
+
+def load(path: Path, default: Any) -> Any:
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+
+
+def save(path: Path, data: Any) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def note(e: Event) -> str:
+    bits = [f"Free {'meal' if e['serves'] == 'meal' else 'snacks'}. The page says: \"{e['proof']}\""]
+    bits.append("The text names a vegan option." if e["vegan"] else "The text names no vegan option: ask the host.")
+    if e["pitch"]:
+        bits.append("Expect a sales talk.")
+    if e["km"] is not None:
+        bits.append(f"{e['km']} km from the streetcar line.")
+    return " ".join(bits)
+
+
+def enter(log: list[dict[str, Any]], events: list[Event], today: str) -> None:
+    """Put the events in the log of the tracker. An event that is there already gets only the free food mark."""
+    by_id = {r["id"]: r for r in log}
+    by_name = {same(r.get("name", ""), r.get("date") or ""): r for r in log}
+    for e in events:
+        row = by_id.get(e["id"]) or by_name.get(same(e["name"], e["date"]))
+        if row is None:
+            row = {"id": e["id"], "name": e["name"], "date": e["date"], "time": e["time"], "venue": e["venue"], "address": e["address"], "url": e["url"],
+                   "source": e["source"], "priority": "medium", "firstSeen": today, "lastSurfaced": today, "status": "active", "cost": "Free",
+                   "lane": "free-food", "notes": note(e)}
+            log.append(row)
+        row["freeFood"] = e["serves"]
+
+
+def digest(near: list[Event], far: int, stale: list[str]) -> str:
+    lines = []
+    if near:
+        lines.append(f"(>‿<) Free food: {len(near)} new event{'s' if len(near) != 1 else ''} near the streetcar line")
+    shown = 0
+    for e in near:
+        day = f"{dt.date.fromisoformat(e['date']):%a %b %-d}"
+        tags = ["full meal" if e["serves"] == "meal" else "snacks", *(["vegan option"] if e["vegan"] else []), *(["sales talk likely"] if e["pitch"] else [])]
+        entry = (f"- {e['name'][:80]}: {day}, {e['time']}, {e['venue'][:50] or 'see the page'} ({', '.join(tags)})\n  \"{e['proof'][:110]}\"\n  <{e['url']}>")
+        if sum(map(len, lines)) + len(entry) > DIGEST_CHARS:
+            break
+        lines.append(entry)
+        shown += 1
+    if len(near) > shown:
+        lines.append(f"{len(near) - shown} more are in the Free Food view of Local Events.")
+    if near and far:
+        lines.append(f"{far} more are too far from the line. They are in the Free Food view.")
+    if stale:
+        lines.append(f"(ó﹏ò) The free food watcher got no data for {STALE_DAYS} days from: {', '.join(stale)}.")
+    return "\n".join(lines)
+
+
+def send(text: str) -> None:
+    """One DM, then one banner. A DM that fails raises, so that the next run sends the events again."""
+    subprocess.run([str(ROOT / "bin" / "discord-dm"), "-"], input=text, text=True, timeout=60, check=True)
+    first = text.splitlines()[0]
+    subprocess.run([str(ROOT / "mist-voice" / "bin" / "mist-notify"), first, "Free food", "Purr", "obsidian://open?vault=Exobrain&file=Local%20Events.base",
+                    "--group", "free-food", "--context", text[:3900]], timeout=60, check=False)
+
+
+def watch(lane: dict[str, Any], now: dt.datetime, dry: bool) -> int:
+    out = collect(lane, now.date())
+    bad = {f["source"] for f in out["failed"]}
+    if len(bad) == len(SOURCES):
+        print(f"{now:%Y-%m-%d %H:%M} deferred: no source answered")
+        return 0
+    today = now.date().isoformat()
+    state = load(STATE, {"alerted": {}, "ok": {}, "stale": []})
+    horizon = (now.date() + dt.timedelta(days=lane["alert_days"])).isoformat()
+    new = [e for e in out["events"] if e["verdict"] == "yes" and e["date"] <= horizon and e["id"] not in state["alerted"]
+           and same(e["name"], e["date"]) not in state["alerted"].values()]
+    near, far = [e for e in new if e["near"]], [e for e in new if not e["near"]]
+    limit = (now.date() - dt.timedelta(days=STALE_DAYS)).isoformat()
+    ok = {s: today if s not in bad else state["ok"].get(s, today) for s in SOURCES}
+    stale = [s for s in SOURCES if ok[s] <= limit]
+    text = digest(near, len(far), [s for s in stale if s not in state["stale"]])
+    print(f"{now:%Y-%m-%d %H:%M} read {out['read']} events: {len(near)} new near, {len(far)} new far, {len(out['unread'])} unread, failed {out['failed']}")
+    if dry:
+        print(text or "(no digest)")
+        return 0
+    if new:
+        log = load(LOG, [])
+        enter(log, new, today)
+        save(LOG, log)
+        subprocess.run([sys.executable, str(HERE / "sync-to-vault.py")], timeout=120, check=True)
+    if text:
+        try:
+            send(text)
+        except (subprocess.SubprocessError, OSError) as e:
+            print(f"{now:%Y-%m-%d %H:%M} deferred: the digest was not sent ({str(e)[:120]}), the next run sends it")
+            return 0
+    alerted = {k: v for k, v in state["alerted"].items() if v[:10] >= today} | {e["id"]: same(e["name"], e["date"]) for e in new}
+    save(STATE, {"alerted": alerted, "ok": ok, "stale": stale, "last_success": now.isoformat(timespec="seconds")})
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    ap.add_argument("--watch", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args()
+    lane = json.loads((HERE / "free-food-lane.json").read_text(encoding="utf-8"))
+    now = dt.datetime.now(TZ)
+    if a.watch:
+        return watch(lane, now, a.dry_run)
+    out = collect(lane, now.date())
+    json.dump(out, sys.stdout, indent=1, ensure_ascii=False)
+    print(f"\nfree-food: read {out['read']}, {sum(e['verdict'] == 'yes' for e in out['events'])} yes, {sum(e['verdict'] == 'maybe' for e in out['events'])} maybe, "
+          f"{len(out['unread'])} unread, failed {[f['source'] for f in out['failed']]}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

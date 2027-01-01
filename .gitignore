@@ -45,6 +45,9 @@ phone/gcal-token.json
 cycle-tracker/
 local-events/local-events-log.json
 local-events/local-events-prefs.json
+local-events/free-food-state.json
+local-events/free-food-cache.json
+local-events/free-food.log
 sailboat-retro/retro-data.json
 discord/discord-digest-fetch.py
 reddit/data/

@@ -5,7 +5,7 @@ description: Discover upcoming Kansas City events (next 90 days) Alex would enjo
 
 # Local Events
 
-Scans multiple sources for Kansas City events in the next 90 days, filtered for Alex's evolving interests, with a separate lane for land use and tax events (source 7). Every scan, ad-hoc or the weekly scheduled run, covers the full 90-day window. The events log stops a repeat, so each weekly run surfaces only what is new in the window: events announced since the last run, and events that the window now reaches. Writes picks to the daily note.
+Scans multiple sources for Kansas City events in the next 90 days, filtered for Alex's evolving interests, with separate lanes for land use and tax events (source 7) and free food (source 8). Every scan, ad-hoc or the weekly scheduled run, covers the full 90-day window. The events log stops a repeat, so each weekly run surfaces only what is new in the window: events announced since the last run, and events that the window now reaches. Writes picks to the daily note.
 
 ## Evolving Preferences
 
@@ -189,6 +189,20 @@ Rules for the lane:
 - For the "Why" line, name the topic and what a person can do there: speak, ask, write a comment, or meet the group.
 - If no event counts, leave the lane out of the note.
 
+### 8. The free food lane
+This lane finds events where the host gives food to the people who come. The launchd job `com.exobrain.free-food` owns the clear cases: two times a day it logs them with `"lane": "free-food"` and sends its own Discord digest. Do not surface those again. The scan does the part that needs judgment:
+
+```bash
+local-events/bin/free-food > /tmp/free-food.json     # writes no state; `verdict` is "yes" or "maybe"
+```
+
+- Judge each `maybe` that is `near`. Open its page. It counts only if the host pays for the food. A restaurant meetup, a potluck, or a bar with a kitchen does not count.
+- Look for free food in the other sources too: r/kansascity, Instagram, the library, and gallery nights. The job does not read those.
+- For an event that counts, write `"lane": "free-food"` and `"freeFood": "meal"` or `"snacks"` in the log entry. For an event that is in the log for a different reason, add only `freeFood`. The view "Free Food" of the base reads that field.
+- Surface at most 5, under `#### Free Food`, on top of the maximum of 15. Include each one in the Discord message.
+- "Why" line: what food, who pays, and if a sales talk comes with it. Read the diet in the user profile, then name the option that fits it or say "ask the host". Do not drop an event because its text names no such option.
+- If a `yes` was wrong, correct the patterns in `bin/free-food` and add the sentence to `tests/test_free_food_lane.py`.
+
 ## Verification
 
 ### Favorite-artist tour claims are PRIMARY-SOURCE-ONLY (never from a search summary)
@@ -263,6 +277,9 @@ What's happening tonight in KC? Quick search focused on today's date only.
 
 ### 5. Georgist lane: `/local-events georgist`
 Run source 7 only, then log, sync and report. No other source runs.
+
+### 6. Free food: `/local-events free-food`
+Run source 8 only. For a quick answer, read the log for entries with `freeFood` and a date from today.
 
 ## Notifications
 
