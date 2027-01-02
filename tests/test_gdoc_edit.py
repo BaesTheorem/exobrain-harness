@@ -38,16 +38,20 @@ def _doc(*paras, cell=None):
     return content
 
 
-def _apply(content, requests):
-    """Run the requests in order on the UTF-16 text, as the Docs API does."""
-    units = [""] * 4000
+def _apply(content, requests, marks=None):
+    """Run the requests in order on the UTF-16 text, as the Docs API does. Marked words go to marks."""
+    units, marks = [""] * 4000, [] if marks is None else marks
     for text, where in gdoc.paragraphs(content):
         for ch, at in zip(text, where[:-1], strict=True):
             units[at] = ch
     for r in requests:
         if "insertText" in r:
             at, text = r["insertText"]["location"]["index"], r["insertText"]["text"]
-            units[at:at] = list(text)
+            units[at:at] = [part for ch in text for part in [ch] + [""] * (_units(ch) - 1)]
+        elif "updateTextStyle" in r:
+            change = r["updateTextStyle"]
+            words = "".join(units[change["range"]["startIndex"] : change["range"]["endIndex"]])
+            marks.append((words, "new" if change["textStyle"]["underline"] else "old"))
         else:
             span = r["deleteContentRange"]["range"]
             del units[span["startIndex"] : span["endIndex"]]
@@ -75,6 +79,27 @@ def test_shared_words_are_not_rewritten():
     requests, _ = gdoc.plan(list(gdoc.paragraphs(content)), [edit])
     assert [list(r) for r in requests] == [["insertText"]]
     assert requests[0]["insertText"]["text"] == " that is vacant"
+
+
+def test_a_marked_edit_keeps_the_old_words_and_marks_both():
+    content = _doc("😀 A fee for a house shall be revoked. If the fee is revoked, stop.\n")
+    edits = [
+        {"find": "for a house", "replace": "for a 😀 residential building", "mark": True},
+        {"find": "shall be revoked.", "replace": "shall be revoked, within the limits.", "mark": True},
+    ]
+    marks = []
+    requests, after = gdoc.plan(list(gdoc.paragraphs(content)), edits)
+    assert _apply(content, requests, marks) == "".join(after)
+    assert after == [
+        "😀 A fee for a house😀 residential building shall be revoked, within the limits. If the fee is revoked, stop.\n"
+    ]
+    assert marks == [(", within the limits", "new"), ("😀 residential building", "new"), ("house", "old")]
+
+
+def test_two_hits_in_one_paragraph():
+    content = _doc("a lot next to a lot\n")
+    requests, after = gdoc.plan(list(gdoc.paragraphs(content)), [{"find": "lot", "replace": "big lot", "count": 2}])
+    assert _apply(content, requests) == after[0] == "a big lot next to a big lot\n"
 
 
 @pytest.mark.parametrize(
